@@ -1,0 +1,242 @@
+// Pas de console noire en version finale sous Windows
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod store;
+mod txt;
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, Theme, WebviewWindow, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
+
+use store::{Note, Settings, Store};
+use txt::Block;
+
+type Db = Mutex<Store>;
+
+#[derive(Default)]
+struct Startup {
+    /// Note ouverte via un fichier passé au lancement ("Ouvrir avec Notes").
+    opened: Mutex<Option<u64>>,
+    welcome: Mutex<bool>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Boot {
+    notes: Vec<Note>,
+    settings: Settings,
+    welcome: bool,
+    opened: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct Saved {
+    path: Option<String>,
+    unlinked: bool,
+}
+
+fn lock(db: &Db) -> std::sync::MutexGuard<'_, Store> {
+    db.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn persist(store: &Store) -> Result<(), String> {
+    store.save().map_err(|e| format!("Impossible d'enregistrer les notes : {e}"))
+}
+
+#[tauri::command]
+fn boot(db: State<Db>, startup: State<Startup>) -> Boot {
+    let store = lock(&db);
+    Boot {
+        notes: store.data.notes.clone(),
+        settings: store.data.settings.clone(),
+        welcome: std::mem::take(&mut *startup.welcome.lock().unwrap()),
+        opened: startup.opened.lock().unwrap().take(),
+    }
+}
+
+#[tauri::command]
+fn app_ready(window: WebviewWindow) {
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+#[tauri::command]
+fn create_note(db: State<Db>) -> Result<Note, String> {
+    let mut store = lock(&db);
+    let note = store.create();
+    persist(&store)?;
+    Ok(note)
+}
+
+#[tauri::command]
+fn get_note(db: State<Db>, id: u64) -> Result<Note, String> {
+    let mut store = lock(&db);
+    let note = store.refresh_from_disk(id)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+#[tauri::command]
+fn update_note(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Result<Saved, String> {
+    let mut store = lock(&db);
+    let (path, unlinked) = store.update(id, title, blocks)?;
+    persist(&store)?;
+    Ok(Saved { path, unlinked })
+}
+
+#[tauri::command]
+fn delete_note(db: State<Db>, id: u64) -> Result<(), String> {
+    let mut store = lock(&db);
+    store.delete(id);
+    persist(&store)
+}
+
+#[tauri::command]
+fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Result<Saved, String> {
+    let mut store = lock(&db);
+    let path = store.save_to_desktop(id, title, blocks)?;
+    persist(&store)?;
+    Ok(Saved { path: Some(path), unlinked: false })
+}
+
+#[tauri::command]
+async fn open_file_dialog(app: AppHandle) -> Result<Option<Note>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Ouvrir une note")
+        .add_filter("Fichiers texte", &["txt", "note"])
+        .add_filter("Tous les fichiers", &["*"])
+        .blocking_pick_file();
+    let Some(file) = picked else { return Ok(None) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    open_path(&app, &path).map(Some)
+}
+
+#[tauri::command]
+fn set_settings(db: State<Db>, window: WebviewWindow, settings: Settings) -> Result<(), String> {
+    let _ = window.set_theme(Some(if settings.dark { Theme::Dark } else { Theme::Light }));
+    let mut store = lock(&db);
+    store.data.settings = settings;
+    persist(&store)
+}
+
+#[tauri::command]
+fn show_in_folder(path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer")
+            .arg(format!("/select,{path}"))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let dir = Path::new(&path).parent().map(Path::to_path_buf).unwrap_or_default();
+        std::process::Command::new("xdg-open").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
+fn open_path(app: &AppHandle, path: &Path) -> Result<Note, String> {
+    let db = app.state::<Db>();
+    let mut store = lock(&db);
+    let note = store.open_file(path)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+/// Fichier passé en argument (double-clic, "Ouvrir avec", glisser sur l'icône).
+fn file_arg(args: &[String], cwd: &Path) -> Option<PathBuf> {
+    args.iter()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .map(|a| {
+            let p = PathBuf::from(a);
+            if p.is_absolute() { p } else { cwd.join(p) }
+        })
+        .find(|p| p.is_file())
+}
+
+fn open_and_notify(app: &AppHandle, path: &Path) {
+    match open_path(app, path) {
+        Ok(note) => {
+            let _ = app.emit("open-note", note);
+        }
+        Err(e) => {
+            let _ = app.emit("app-error", e);
+        }
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        // une seule fenêtre : un 2e lancement ouvre le fichier dans la fenêtre existante
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+            if let Some(p) = file_arg(&args, Path::new(&cwd)) {
+                open_and_notify(app, &p);
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let mut store = Store::load(dir);
+            store.data.launches += 1;
+            let launches = store.data.launches;
+            let dark = store.data.settings.dark;
+
+            let startup = Startup::default();
+            *startup.welcome.lock().unwrap() = launches == 1 || launches % 10 == 0;
+            let args: Vec<String> = std::env::args().collect();
+            let cwd = std::env::current_dir().unwrap_or_default();
+            if let Some(p) = file_arg(&args, &cwd) {
+                if let Ok(note) = store.open_file(&p) {
+                    *startup.opened.lock().unwrap() = Some(note.id);
+                }
+            }
+            let _ = store.save();
+            app.manage(Mutex::new(store));
+            app.manage(startup);
+
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
+                // filet de sécurité : la fenêtre s'affiche même si l'interface tarde
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(3));
+                    let _ = w.show();
+                });
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // glisser-déposer de fichiers .txt dans la fenêtre
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                for p in paths.iter().filter(|p| p.is_file()) {
+                    open_and_notify(window.app_handle(), p);
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            boot,
+            app_ready,
+            create_note,
+            get_note,
+            update_note,
+            delete_note,
+            save_to_desktop,
+            open_file_dialog,
+            set_settings,
+            show_in_folder
+        ])
+        .run(tauri::generate_context!())
+        .expect("impossible de démarrer Notes");
+}

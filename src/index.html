@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notes</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <!-- ===== Barre latérale ===== -->
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="assets/logo.png" alt="" class="brand-logo">
+        <span class="brand-name">Notes</span>
+        <button class="icon-btn accent" id="btnNew" data-tip="Nouvelle note (Ctrl+N)"><i data-icon="plus"></i></button>
+      </div>
+
+      <label class="search">
+        <i data-icon="search"></i>
+        <input id="search" type="text" placeholder="Rechercher une note…" autocomplete="off" spellcheck="false">
+      </label>
+
+      <div class="list-head"><span id="count"></span></div>
+      <ul class="notes" id="notes"></ul>
+
+      <div class="sidebar-foot">
+        <span>par <strong>Neoofix</strong></span>
+        <span class="dot-sep"></span>
+        <span>Bugs : Discord <strong>Neoofix</strong></span>
+      </div>
+    </aside>
+
+    <!-- ===== Zone principale ===== -->
+    <main class="main">
+      <header class="topbar">
+        <div class="status">
+          <button class="chip" id="fileChip" type="button"></button>
+          <span class="save-state" id="saveState"><span class="save-dot"></span><span class="save-text"></span></span>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btnOpen" data-tip="Ouvrir un fichier .txt (Ctrl+O)"><i data-icon="folderOpen"></i><span>Ouvrir</span></button>
+          <button class="btn primary" id="btnSave" data-tip="Enregistrer en .txt sur le Bureau (Ctrl+S)"><i data-icon="download"></i><span>Enregistrer</span></button>
+          <button class="btn danger" id="btnDelete" data-tip="Supprimer la note"><i data-icon="trash"></i><span>Supprimer</span></button>
+          <span class="vsep"></span>
+          <button class="icon-btn" id="btnConfirm"><i data-icon="bell"></i></button>
+          <button class="icon-btn" id="btnTheme"><i data-icon="sun"></i></button>
+        </div>
+      </header>
+
+      <div class="toolbar-wrap">
+        <div class="toolbar" id="toolbar">
+          <div class="group">
+            <button class="tb" data-cmd="bold" data-tip="Gras (Ctrl+B)"><b>B</b></button>
+            <button class="tb" data-cmd="italic" data-tip="Italique (Ctrl+I)"><i class="serif-i">I</i></button>
+            <button class="tb" data-cmd="underline" data-tip="Souligné (Ctrl+U)"><u>U</u></button>
+          </div>
+          <div class="group">
+            <button class="tb color-btn" id="btnColor" data-tip="Couleur du texte">
+              <span class="color-a">A<span class="color-bar" id="colorBar"></span></span>
+              <i data-icon="chevron" class="chev"></i>
+            </button>
+            <label class="select" data-tip="Taille du texte">
+              <select id="size">
+                <option value="">Taille</option>
+                <option value="12">12</option>
+                <option value="14">14</option>
+                <option value="18">18</option>
+                <option value="20">20</option>
+                <option value="24">24</option>
+                <option value="28">28</option>
+                <option value="32">32</option>
+                <option value="40">40</option>
+                <option value="48">48</option>
+              </select>
+              <i data-icon="chevron"></i>
+            </label>
+            <label class="select wide" data-tip="Police d'écriture">
+              <select id="font">
+                <option value="">Police</option>
+                <option>Segoe UI</option>
+                <option>Arial</option>
+                <option>Calibri</option>
+                <option>Cambria</option>
+                <option>Georgia</option>
+                <option>Times New Roman</option>
+                <option>Verdana</option>
+                <option>Trebuchet MS</option>
+                <option>Consolas</option>
+                <option>Courier New</option>
+                <option>Comic Sans MS</option>
+                <option>Segoe Script</option>
+              </select>
+              <i data-icon="chevron"></i>
+            </label>
+          </div>
+          <div class="group">
+            <button class="tb" data-cmd="insertUnorderedList" data-tip="Liste à puces"><i data-icon="list"></i></button>
+            <button class="tb" data-cmd="insertOrderedList" data-tip="Liste numérotée"><i data-icon="listOrdered"></i></button>
+          </div>
+          <div class="group">
+            <button class="tb" data-cmd="justifyLeft" data-tip="Aligner à gauche"><i data-icon="alignLeft"></i></button>
+            <button class="tb" data-cmd="justifyCenter" data-tip="Centrer"><i data-icon="alignCenter"></i></button>
+            <button class="tb" data-cmd="justifyRight" data-tip="Aligner à droite"><i data-icon="alignRight"></i></button>
+          </div>
+          <div class="group">
+            <button class="tb" data-cmd="removeFormat" data-tip="Effacer la mise en forme"><i data-icon="eraser"></i></button>
+          </div>
+        </div>
+      </div>
+
+      <section class="page" id="page">
+        <article class="sheet" id="sheet">
+          <input id="title" class="title" type="text" placeholder="Titre" spellcheck="false" autocomplete="off">
+          <div class="meta" id="meta"></div>
+          <div id="editor" class="editor" contenteditable="true" spellcheck="false" data-placeholder="Commence à écrire…"></div>
+        </article>
+
+        <div class="empty" id="empty" hidden>
+          <img src="assets/logo.png" alt="" class="empty-logo">
+          <h2>Aucune note pour l'instant</h2>
+          <p>Crée ta première note ou ouvre un fichier .txt.</p>
+          <div class="empty-actions">
+            <button class="btn primary" id="emptyNew"><i data-icon="plus"></i><span>Nouvelle note</span></button>
+            <button class="btn" id="emptyOpen"><i data-icon="folderOpen"></i><span>Ouvrir un .txt</span></button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Palette de couleurs -->
+  <div class="popover" id="colorPop" hidden>
+    <div class="pop-title">Couleur du texte</div>
+    <div class="swatches" id="swatches"></div>
+    <label class="custom-color">
+      <span class="rainbow"></span>
+      <span>Autre couleur…</span>
+      <input type="color" id="customColor" value="#ffcf3f">
+    </label>
+  </div>
+
+  <div class="drop" id="drop"><div class="drop-card"><i data-icon="fileText"></i><span>Dépose ton fichier .txt pour l'ouvrir</span></div></div>
+  <div class="tooltip" id="tooltip"></div>
+  <div class="toasts" id="toasts"></div>
+  <div id="modalRoot"></div>
+
+  <script src="main.js"></script>
+</body>
+</html>
