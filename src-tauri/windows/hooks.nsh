@@ -59,4 +59,13 @@
   DeleteRegValue HKCU "Software\Classes\.nfo\OpenWithProgids" "Neoofix.Notes"
   DeleteRegValue HKCU "Software\Classes\.properties\OpenWithProgids" "Neoofix.Notes"
   DeleteRegValue HKCU "Software\Classes\.env\OpenWithProgids" "Neoofix.Notes"
+  DeleteRegValue HKCU "Software\Classes\.rtf\OpenWithProgids" "Neoofix.Notes"
+  DeleteRegValue HKCU "Software\Classes\.docx\OpenWithProgids" "Neoofix.Notes"
+  DeleteRegValue HKCU "Software\Classes\.docm\OpenWithProgids" "Neoofix.Notes"
+  DeleteRegValue HKCU "Software\Classes\.doc\OpenWithProgids" "Neoofix.Notes"
+  DeleteRegValue HKCU "Software\Classes\.xlsx\OpenWithProgids" "Neoofix.Notes"
+  DeleteRegValue HKCU "Software\Classes\.xlsm\OpenWithProgids" "Neoofix.Notes"
+  DeleteRegValue HKCU "Software\Classes\.xls\OpenWithProgids" "Neoofix.Notes"
+  DeleteRegValue HKCU "Software\Classes\.pptx\OpenWithProgids" "Neoofix.Notes"
+  DeleteRegValue HKCU "Software\Classes\.pptm\OpenWithProgids" "Neoofix.Notes"
 !macroend

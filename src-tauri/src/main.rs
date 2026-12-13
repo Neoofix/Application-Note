@@ -1,6 +1,7 @@
 // Pas de console noire en version finale sous Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod office;
 mod store;
 mod txt;
 mod update;
@@ -50,6 +51,9 @@ struct DefaultApp {
 struct Saved {
     path: Option<String>,
     unlinked: bool,
+    /// Note relue après la création d'un document Office (à réafficher).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<Note>,
 }
 
 fn lock(db: &Db) -> std::sync::MutexGuard<'_, Store> {
@@ -101,13 +105,21 @@ fn update_note(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Res
     let mut store = lock(&db);
     let (path, unlinked) = store.update(id, title, blocks)?;
     persist(&store)?;
-    Ok(Saved { path, unlinked })
+    Ok(Saved { path, unlinked, note: None })
 }
 
 #[tauri::command]
 fn set_note_ext(db: State<Db>, id: u64, ext: Option<String>) -> Result<Note, String> {
     let mut store = lock(&db);
     let note = store.set_ext(id, ext)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+#[tauri::command]
+fn unlock_note(db: State<Db>, id: u64) -> Result<Note, String> {
+    let mut store = lock(&db);
+    let note = store.unlock(id)?;
     persist(&store)?;
     Ok(note)
 }
@@ -122,9 +134,12 @@ fn delete_note(db: State<Db>, id: u64) -> Result<(), String> {
 #[tauri::command]
 fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Result<Saved, String> {
     let mut store = lock(&db);
+    let had_path = store.data.notes.iter().any(|n| n.id == id && n.path.is_some());
     let path = store.save_to_desktop(id, title, blocks)?;
     persist(&store)?;
-    Ok(Saved { path: Some(path), unlinked: false })
+    let office = office::Format::of(std::path::Path::new(&path)).is_some();
+    let note = (office && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).cloned()).flatten();
+    Ok(Saved { path: Some(path), unlinked: false, note })
 }
 
 #[tauri::command]
@@ -135,6 +150,7 @@ async fn open_file_dialog(app: AppHandle) -> Result<Option<Note>, String> {
         .set_title("Ouvrir un fichier")
         .add_filter("Tous les fichiers", &["*"])
         .add_filter("Documents texte (*.txt)", &["txt"])
+        .add_filter("Documents Microsoft Office", &["docx", "docm", "doc", "xlsx", "xlsm", "xls", "pptx", "pptm", "rtf"])
         .add_filter("Fichiers texte courants", windows::EXTENSIONS)
         .blocking_pick_file();
     let Some(file) = picked else { return Ok(None) };
@@ -322,6 +338,7 @@ fn main() {
             get_note,
             update_note,
             delete_note,
+            unlock_note,
             set_note_ext,
             save_to_desktop,
             open_file_dialog,

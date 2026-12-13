@@ -64,6 +64,7 @@ const el = {
   colorPop: $("colorPop"), colorBar: $("colorBar"), size: $("size"), font: $("font"),
   tooltip: $("tooltip"), toasts: $("toasts"), modalRoot: $("modalRoot"), drop: $("drop"),
   codeHost: $("codeHost"), codeStatus: $("codeStatus"), toolbarWrap: document.querySelector(".toolbar-wrap"), langPop: $("langPop"), tableBar: $("tableBar"), tablePop: $("tablePop"), linkCard: $("linkCard"),
+  docBar: $("docBar"), docText: $("docText"), docUnlock: $("docUnlock"), docOriginal: $("docOriginal"),
 };
 
 const state = {
@@ -91,8 +92,12 @@ const blockText = (b) => b.kind === "table"
   : runsText(b.runs);
 const plain = (blocks) => (blocks || []).map(blockText).join(" ").replace(/​/g, "").replace(/\s+/g, " ").trim();
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-/** Fichier autre que .txt (ou note de code pas encore enregistrée) : éditeur de code, texte brut. */
-const isPlainNote = (n) => !!n && (n.path ? !/\.txt$/i.test(n.path) : !!n.ext);
+/** Documents ouverts dans l'éditeur avec mise en forme (Word, Excel, PowerPoint, RTF). */
+const OFFICE = { docx: "Word", docm: "Word", xlsx: "Excel", xlsm: "Excel", pptx: "PowerPoint", pptm: "PowerPoint", rtf: "RTF" };
+const noteExt = (n) => (n.path ? extOf(n.path) : n.ext || "txt");
+const officeKind = (n) => (n ? OFFICE[noteExt(n)] || null : null);
+/** Fichier autre que .txt et Office (ou note de code pas encore enregistrée) : éditeur de code, texte brut. */
+const isPlainNote = (n) => !!n && noteExt(n) !== "txt" && !officeKind(n);
 const noteLang = (n) => (n.path ? NotesCode.langFor(n.path) : NotesCode.byExt(n.ext));
 const blocksText = (blocks) => (blocks || []).map((b) => (b.kind === "table"
   ? (b.rows || []).map((r) => r.map(runsText).join("\t")).join("\n") : runsText(b.runs))).join("\n");
@@ -189,7 +194,12 @@ function domToBlocks(root) {
   const blocks = [];
   let cur = null;
   const ensure = (ctx) => {
-    if (!cur) { cur = { kind: ctx.kind, align: ctx.align, runs: [] }; blocks.push(cur); }
+    if (!cur) {
+      cur = { kind: ctx.kind, align: ctx.align, runs: [] };
+      if (ctx.src) cur.src = ctx.src;
+      if (ctx.lock) cur.lock = true;
+      blocks.push(cur);
+    }
     return cur;
   };
   const push = (ctx, text, f) => {
@@ -222,7 +232,11 @@ function domToBlocks(root) {
           cur = null;
         } else if (BLOCK_TAGS.has(tag)) {
           cur = null;
-          walk(ch, { kind: ctx.kind, align: alignOf(ch) || ctx.align }, readFmt(ch, f));
+          const before = blocks.length;
+          const sub = { kind: ctx.kind, align: alignOf(ch) || ctx.align, src: ch.dataset.src || null, lock: ch.dataset.lock === "1" };
+          walk(ch, sub, readFmt(ch, f));
+          // bloc verrouillé vide (ligne de séparation) : on le garde
+          if (sub.lock && blocks.length === before) ensure(sub);
           cur = null;
         } else if (tag !== "STYLE" && tag !== "SCRIPT") {
           walk(ch, ctx, readFmt(ch, f));
@@ -252,7 +266,9 @@ function tableToBlock(table) {
   })).filter((r) => r.length);
   if (!rows.length) return null;
   const header = !!(table.rows[0] && table.rows[0].cells[0] && table.rows[0].cells[0].tagName === "TH");
-  return { kind: "table", align: "left", runs: [], rows, header };
+  const b = { kind: "table", align: "left", runs: [], rows, header };
+  if (table.dataset.src) b.src = table.dataset.src;
+  return b;
 }
 
 function styledNode(r) {
@@ -313,7 +329,9 @@ function blocksToDom(blocks) {
   for (const b of blocks.length ? blocks : [{ kind: "p", align: "left", runs: [] }]) {
     if (b.kind === "table") {
       list = null;
-      frag.appendChild(makeTable(b.rows || [], b.header));
+      const t = makeTable(b.rows || [], b.header);
+      if (b.src) t.dataset.src = b.src;
+      frag.appendChild(t);
       continue;
     }
     let node;
@@ -328,6 +346,15 @@ function blocksToDom(blocks) {
       frag.appendChild(node);
     }
     if (b.align && b.align !== "left") node.style.textAlign = b.align;
+    if (b.src) node.dataset.src = b.src;
+    if (b.lock) {
+      // contenu gardé tel quel (image, champ, titre de feuille ou de diapositive…)
+      node.dataset.lock = "1";
+      node.contentEditable = "false";
+      const sep = /:s$/.test(b.src || ""), head = /:t$/.test(b.src || "");
+      node.className = sep ? "locked sep" : head ? "locked part" : "locked";
+      if (!sep && !head) node.dataset.tip = "Contenu spécial gardé tel quel dans le document (non modifiable ici)";
+    }
     const runs = (b.runs || []).filter((r) => r.text);
     if (!runs.length) { node.appendChild(document.createElement("br")); continue; }
     appendRuns(node, runs);
@@ -360,7 +387,7 @@ function fillCard(li, n) {
     foot.appendChild(badge);
   } else if (!ext && badge) badge.remove();
   if (badge) {
-    badge.innerHTML = svg(n.path ? "fileText" : "code") + esc(ext.toUpperCase().slice(0, 5));
+    badge.innerHTML = svg(n.path || OFFICE[ext] ? "fileText" : "code") + esc(ext.toUpperCase().slice(0, 5));
     badge.classList.toggle("unsaved", !n.path);
   }
   li.classList.toggle("active", n.id === state.activeId);
@@ -438,12 +465,13 @@ function renderFileChip() {
     el.chip.querySelector(".name").textContent = fileName(n.path);
     el.chip.querySelector(".where").textContent = "· " + folderName(n.path);
     el.chip.dataset.tip = `Enregistrement automatique dans :\n${n.path}\n(clic : afficher dans l'explorateur)`;
-    el.btnSave.dataset.tip = "Déjà enregistrée automatiquement dans son fichier .txt";
+    el.btnSave.dataset.tip = `Déjà enregistrée automatiquement dans ${fileName(n.path)}`;
   } else {
+    const ext = noteExt(n);
     el.chip.className = "chip";
-    el.chip.innerHTML = `${svg("fileText")}<span class="name">Pas encore de fichier .txt</span>`;
-    el.chip.dataset.tip = `Clique sur « Enregistrer » pour créer le fichier .txt ${saveDest()}`;
-    el.btnSave.dataset.tip = `Enregistrer en .txt ${saveDest()} (Ctrl+S)`;
+    el.chip.innerHTML = `${svg("fileText")}<span class="name">Pas encore de fichier .${esc(ext)}</span>`;
+    el.chip.dataset.tip = `Clique sur « Enregistrer » pour créer le fichier .${ext} ${saveDest()}`;
+    el.btnSave.dataset.tip = `Enregistrer en .${ext} ${saveDest()} (Ctrl+S)`;
   }
 }
 let saveHideTimer;
@@ -476,6 +504,9 @@ function renderNote(n, animate = true) {
     el.editor.replaceChildren();
     code.setText(blocksText(n.blocks), noteLang(n));
   } else el.editor.replaceChildren(blocksToDom(n.blocks || []));
+  el.editor.contentEditable = n.readonly ? "false" : "true";
+  el.toolbarWrap.classList.toggle("disabled", !!n.readonly);
+  renderDocBar(n);
   state.lastRange = null;
   checkEmpty();
   renderMeta();
@@ -488,6 +519,35 @@ function renderNote(n, animate = true) {
   if (animate) {
     el.sheet.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
   }
+}
+
+/** Bandeau des documents Office : type, message, lecture seule, copie de l'original. */
+function renderDocBar(n) {
+  const kind = officeKind(n);
+  const show = !!(n && (kind || n.notice || n.readonly));
+  el.docBar.hidden = !show;
+  if (!show) return;
+  el.docText.textContent = n.notice || `Document ${kind}`;
+  el.docUnlock.hidden = !n.readonly;
+  el.docOriginal.hidden = !n.original;
+}
+async function unlockNote() {
+  const n = active();
+  if (!n) return;
+  if (state.settings.confirmations) {
+    const res = await modal({
+      title: "Modifier ce document ?",
+      text: "Notes ne sait pas réécrire tout ce que contient ce document : ce qu'il ne gère pas (images d'un RTF…) peut être perdu à l'enregistrement. Une copie de l'original reste gardée par Notes.",
+      actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Modifier quand même", kind: "primary", value: true, primary: true }],
+    });
+    if (!res.value) return;
+  }
+  try {
+    const fresh = await invoke("unlock_note", { id: n.id });
+    upsert(fresh);
+    renderNote(fresh, false);
+    el.editor.focus();
+  } catch (e) { toast(String(e), "error"); }
 }
 
 async function selectNote(id, animate = true) {
@@ -622,7 +682,11 @@ async function receiveNote(n, fromDialog) {
   }
   state.activeId = null; // force le rechargement depuis le disque
   await selectNote(n.id);
-  if (state.settings.confirmations || !fromDialog) {
+  if (!n.path) {
+    toast(`« ${n.title} » ouvert — clique sur « Enregistrer » pour en créer une copie .${n.ext}.`, "info");
+  } else if (n.readonly) {
+    toast(`« ${fileName(n.path)} » ouvert en lecture seule.`, "info");
+  } else if (state.settings.confirmations || !fromDialog) {
     toast(`« ${fileName(n.path)} » ouvert — tes modifications y sont enregistrées automatiquement.`, "ok");
   }
 }
@@ -640,6 +704,11 @@ async function saveToDesktop() {
   try {
     const res = await state.queue;
     n.path = res.path;
+    if (res.note) {
+      // document Office tout neuf : relu pour garder le lien avec chaque élément
+      upsert(res.note);
+      if (state.activeId === id) renderNote(res.note, false);
+    }
     renderFileChip();
     updateCard(id);
     setSave("saved");
@@ -1985,6 +2054,11 @@ $("emptyNew").addEventListener("click", newNote);
 $("btnOpen").addEventListener("click", openFile);
 $("emptyOpen").addEventListener("click", openFile);
 el.btnSave.addEventListener("click", saveToDesktop);
+el.docUnlock.addEventListener("click", unlockNote);
+el.docOriginal.addEventListener("click", () => {
+  const n = active();
+  if (n && n.original) invoke("show_in_folder", { path: n.original }).catch((e) => toast(String(e), "error"));
+});
 el.btnDelete.addEventListener("click", deleteNote);
 el.btnTheme.addEventListener("click", toggleTheme);
 $("btnSettings").addEventListener("click", () => openSettings());

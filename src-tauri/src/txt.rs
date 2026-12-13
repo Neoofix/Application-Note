@@ -77,11 +77,26 @@ pub struct Block {
     /// Tableau : la première rangée est un en-tête.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub header: bool,
+    /// Documents Office : élément d'origine (paragraphe, tableau, diapositive…)
+    /// pour recopier tel quel ce qui n'a pas été modifié.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub src: Option<String>,
+    /// Contenu spécial (image, champ, équation…) affiché mais non modifiable.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lock: bool,
+}
+
+impl Block {
+    /// Même contenu visible (sans tenir compte de `src`).
+    pub fn same_content(&self, o: &Block) -> bool {
+        self.kind == o.kind && self.align == o.align && self.runs == o.runs && self.rows == o.rows
+    }
 }
 
 /// Nettoie les valeurs venant de l'interface (couleurs, tailles, polices).
 pub fn sanitize_blocks(blocks: &mut [Block]) {
     for b in blocks.iter_mut() {
+        b.src = b.src.take().filter(|s| s.len() <= 40 && s.chars().all(|c| c.is_ascii_alphanumeric() || ":.-".contains(c)));
         sanitize_runs(&mut b.runs);
         if b.kind == Kind::Table {
             b.runs.clear();

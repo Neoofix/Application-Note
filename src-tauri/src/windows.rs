@@ -18,7 +18,7 @@ pub const EXTENSIONS: &[&str] = &[
     "xml", "yml", "yaml", "toml", "js", "mjs", "cjs", "jsx", "ts", "tsx", "css", "scss", "less",
     "html", "htm", "vue", "svelte", "py", "rs", "java", "kt", "c", "cpp", "h", "hpp", "cs", "go",
     "php", "rb", "lua", "swift", "dart", "bat", "cmd", "ps1", "sh", "sql", "srt", "nfo",
-    "properties", "env",
+    "properties", "env", "rtf", "docx", "docm", "doc", "xlsx", "xlsm", "xls", "pptx", "pptm",
 ];
 
 /// Fichier temporaire ouvert pour afficher le choix de l'application par défaut :

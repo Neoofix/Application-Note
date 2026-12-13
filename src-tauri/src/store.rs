@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::office::{self, Format};
 use crate::txt::{self, Block};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -28,6 +29,16 @@ pub struct Note {
     pub synced: Option<i64>,
     #[serde(default)]
     pub updated: i64,
+    /// Document ouvert en lecture seule (rien n'est écrit dans le fichier).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub readonly: bool,
+    /// Message affiché au-dessus du document (Word, Excel…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
+    /// Copie du document Office d'origine, gardée dans le dossier de l'application :
+    /// ce qui n'a pas été modifié en est recopié tel quel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -184,16 +195,38 @@ pub fn decode_text(bytes: &[u8]) -> io::Result<String> {
     })
 }
 
+/// Contenu lu dans un fichier.
+pub struct Loaded {
+    pub title: String,
+    pub blocks: Vec<Block>,
+    pub readonly: bool,
+    pub notice: Option<String>,
+}
+
+fn stem_of(path: &Path) -> String {
+    path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Sans titre".into())
+}
+
+/// Lit un fichier : document Office / RTF, .txt avec mise en forme, ou texte brut.
+pub fn read_file(path: &Path) -> io::Result<Loaded> {
+    if let Some(fmt) = Format::of(path) {
+        if fs::metadata(path)?.len() > office::MAX_OFFICE {
+            return Err(io::Error::other("le document est trop gros"));
+        }
+        let o = office::read(fmt, &fs::read(path)?).map_err(io::Error::other)?;
+        return Ok(Loaded { title: stem_of(path), blocks: o.blocks, readonly: o.readonly, notice: o.notice });
+    }
+    let (title, blocks) = read_txt(path)?;
+    Ok(Loaded { title, blocks, readonly: false, notice: None })
+}
+
 /// Lit un fichier texte et renvoie (titre, blocs).
 pub fn read_txt(path: &Path) -> io::Result<(String, Vec<Block>)> {
     if fs::metadata(path)?.len() > MAX_FILE {
         return Err(io::Error::other("le fichier est trop gros (plus de 20 Mo)"));
     }
     let text = decode_text(&fs::read(path)?)?;
-    let mut title = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Sans titre".into());
+    let mut title = stem_of(path);
     if !is_rich(path) {
         return Ok((title, txt::from_plain(&text)));
     }
@@ -214,6 +247,16 @@ pub fn read_txt(path: &Path) -> io::Result<(String, Vec<Block>)> {
         text
     };
     Ok((title, txt::from_txt(&body)))
+}
+
+/// Garde une copie d'un document Office dans `originaux/<id>/` (remplace la précédente).
+fn keep_original(dir: &Path, id: u64, file: &Path) -> Option<String> {
+    let folder = dir.join("originaux").join(id.to_string());
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).ok()?;
+    let dest = folder.join(file.file_name()?);
+    fs::copy(file, &dest).ok()?;
+    Some(dest.to_string_lossy().into_owned())
 }
 
 fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
@@ -264,6 +307,9 @@ impl Store {
             ext: None,
             synced: None,
             updated: now_ms(),
+            readonly: false,
+            notice: None,
+            original: None,
         };
         self.data.notes.insert(0, note.clone());
         note
@@ -271,18 +317,32 @@ impl Store {
 
     pub fn delete(&mut self, id: u64) {
         self.data.notes.retain(|n| n.id != id);
+        let _ = fs::remove_dir_all(self.dir.join("originaux").join(id.to_string()));
+    }
+
+    /// « Modifier quand même » : un document ouvert en lecture seule devient modifiable.
+    pub fn unlock(&mut self, id: u64) -> Result<Note, String> {
+        let note = self.find_mut(id)?;
+        note.readonly = false;
+        Ok(note.clone())
     }
 
     /// Recharge le contenu depuis le .txt s'il a été modifié ailleurs (ex. Bloc-notes).
     pub fn refresh_from_disk(&mut self, id: u64) -> Result<Note, String> {
+        let dir = self.dir.clone();
         let note = self.find_mut(id)?;
         if let Some(p) = note.path.clone() {
             let path = PathBuf::from(&p);
             match mtime_ms(&path) {
                 Some(m) if note.synced != Some(m) => {
-                    if let Ok((_, blocks)) = read_txt(&path) {
-                        note.blocks = blocks;
+                    if let Ok(l) = read_file(&path) {
+                        note.blocks = l.blocks;
+                        note.readonly = l.readonly;
+                        note.notice = l.notice;
                         note.synced = Some(m);
+                        if Format::of(&path).is_some() {
+                            note.original = keep_original(&dir, id, &path);
+                        }
                     }
                 }
                 Some(_) => {}
@@ -300,6 +360,10 @@ impl Store {
     pub fn update(&mut self, id: u64, title: String, mut blocks: Vec<Block>) -> Result<(Option<String>, bool), String> {
         txt::sanitize_blocks(&mut blocks);
         let note = self.find_mut(id)?;
+        if note.readonly {
+            // rien n'est modifié dans un document ouvert en lecture seule
+            return Ok((note.path.clone(), false));
+        }
         note.title = title;
         note.blocks = blocks;
         note.updated = now_ms();
@@ -328,11 +392,21 @@ impl Store {
             .or_else(|| dirs::desktop_dir().filter(|d| d.is_dir()))
             .or_else(dirs::home_dir)
             .ok_or("Impossible de trouver le Bureau.")?;
+        let data_dir = self.dir.clone();
         let note = self.find_mut(id)?;
         let ext = note.ext.clone().unwrap_or_else(|| "txt".into());
         let path = unique_path(&dir, &stem_for(&note.title, &ext), &ext, None);
         note.ext = None;
         write_note_file(note, &path)?;
+        if Format::of(&path).is_some() {
+            // document Office tout neuf : on le relit pour pouvoir le modifier élément par élément
+            if let Ok(l) = read_file(&path) {
+                note.blocks = l.blocks;
+                note.readonly = l.readonly;
+                note.notice = l.notice;
+            }
+            note.original = keep_original(&data_dir, id, &path);
+        }
         Ok(path.to_string_lossy().into_owned())
     }
 
@@ -366,15 +440,22 @@ impl Store {
             let id = n.id;
             return self.refresh_from_disk(id);
         }
-        let (title, blocks) = read_txt(&path).map_err(|e| format!("Impossible d'ouvrir « {name} » : {e}"))?;
+        let l = read_file(&path).map_err(|e| format!("Impossible d'ouvrir « {name} » : {e}"))?;
+        let id = self.new_id();
+        let fmt = Format::of(&path);
+        // ancien format (.doc, .xls) : note pas encore enregistrée, « Enregistrer » crée un .docx / .xlsx
+        let converted = fmt.and_then(Format::converted);
         let note = Note {
-            id: self.new_id(),
-            title,
-            blocks,
-            synced: mtime_ms(&path),
-            path: Some(path.to_string_lossy().into_owned()),
-            ext: None,
+            id,
+            title: l.title,
+            blocks: l.blocks,
+            synced: if converted.is_some() { None } else { mtime_ms(&path) },
+            path: if converted.is_some() { None } else { Some(path.to_string_lossy().into_owned()) },
+            ext: converted.map(str::to_string),
             updated: now_ms(),
+            readonly: l.readonly,
+            notice: l.notice,
+            original: if fmt.is_some() && converted.is_none() { keep_original(&self.dir, id, &path) } else { None },
         };
         self.data.notes.insert(0, note.clone());
         Ok(note)
@@ -406,14 +487,35 @@ fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
             }
         }
     }
-    let content = if is_rich(&target) {
-        txt::to_txt(&note.blocks)
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let content = if let Some(fmt) = Format::of(&target) {
+        // document Office : ce qui n'a pas changé est recopié depuis l'original
+        let base = note
+            .original
+            .as_ref()
+            .and_then(|o| fs::read(o).ok())
+            .or_else(|| fs::read(&target).ok().filter(|b| !b.is_empty()));
+        let bytes = office::write(fmt, base.as_deref(), &note.blocks).map_err(|e| format!("Impossible d'enregistrer « {name} » : {e}"))?;
+        let tmp = target.with_extension("notes-tmp");
+        fs::write(&tmp, &bytes).and_then(|_| fs::rename(&tmp, &target)).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            if e.kind() == io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32) {
+                format!("« {name} » est ouvert dans une autre application (Word, Excel…) : ferme-le puis réessaie.")
+            } else {
+                format!("Impossible d'enregistrer « {name} » : {e}")
+            }
+        })?;
+        note.path = Some(target.to_string_lossy().into_owned());
+        note.synced = mtime_ms(&target);
+        return Ok(());
+    } else if is_rich(&target) {
+        txt::to_txt(&note.blocks).into_bytes()
     } else {
         // fichier brut : on garde ses fins de ligne (Windows ou Unix)
         let old = fs::read(&target).ok().and_then(|b| decode_text(&b).ok()).unwrap_or_default();
         let eol = if old.contains("\r\n") || !old.contains('\n') { "\r\n" } else { "\n" };
         let final_newline = old.is_empty() || old.ends_with('\n');
-        txt::to_plain(&note.blocks, eol, final_newline)
+        txt::to_plain(&note.blocks, eol, final_newline).into_bytes()
     };
     fs::write(&target, content)
         .map_err(|e| format!("Impossible d'enregistrer « {} » : {e}", target.display()))?;
@@ -571,6 +673,53 @@ mod tests {
         s.update(a, "Même".into(), vec![]).unwrap();
         let (pb, _) = s.update(b2, "Même".into(), vec![]).unwrap();
         assert!(pb.unwrap().ends_with("Même (2).txt"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn documents_office() {
+        use crate::txt::Kind;
+        let dir = tmp("office");
+        let mut s = Store::load(dir.join("data"));
+        s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
+
+        // un document Word existant
+        let docx = dir.join("Rapport.docx");
+        let blocks = vec![para("Bonjour", true), para("suite", false)];
+        fs::write(&docx, office::write(Format::Docx, None, &blocks).unwrap()).unwrap();
+        let note = s.open_file(&docx).unwrap();
+        assert_eq!(note.title, "Rapport");
+        assert_eq!(note.blocks[0].src.as_deref(), Some("d:0"));
+        let original = PathBuf::from(note.original.clone().unwrap());
+        assert!(original.exists(), "copie de l'original gardée");
+
+        // modification : seul le 2e paragraphe change, le fichier reste un .docx
+        let mut b = note.blocks.clone();
+        b[1].runs[0].text = "modifié".into();
+        s.update(note.id, "Rapport".into(), b).unwrap();
+        let again = read_file(&docx).unwrap();
+        assert_eq!(txt::plain_text(&again.blocks), "Bonjour\nmodifié");
+        assert!(again.blocks[0].runs[0].b);
+
+        // lecture seule : rien n'est écrit tant qu'on ne déverrouille pas
+        s.find_mut(note.id).unwrap().readonly = true;
+        s.update(note.id, "Rapport".into(), vec![para("perdu", false)]).unwrap();
+        assert_eq!(txt::plain_text(&read_file(&docx).unwrap().blocks), "Bonjour\nmodifié");
+        s.unlock(note.id).unwrap();
+
+        // supprimer la note supprime la copie de l'original, pas le document
+        s.delete(note.id);
+        assert!(!original.exists() && docx.exists());
+
+        // un « ancien » classeur converti : pas de fichier tant qu'on n'enregistre pas
+        let n = s.create();
+        s.find_mut(n.id).unwrap().ext = Some("xlsx".into());
+        let table = Block { kind: Kind::Table, rows: vec![vec![vec![txt::Run { text: "a".into(), ..Default::default() }]]], ..Default::default() };
+        let p = s.save_to_desktop(n.id, "Ventes".into(), vec![table]).unwrap();
+        assert!(p.ends_with("Ventes.xlsx"));
+        let saved = s.data.notes.iter().find(|x| x.id == n.id).unwrap();
+        assert!(saved.blocks.iter().any(|b| b.src.as_deref() == Some("x:0")), "relu avec les adresses des cellules");
+        assert!(saved.original.is_some());
         fs::remove_dir_all(&dir).unwrap();
     }
 }
