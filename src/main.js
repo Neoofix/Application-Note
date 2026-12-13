@@ -25,6 +25,22 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   alert: '<path d="M12 8v4M12 16h.01"/><circle cx="12" cy="12" r="10"/>',
   info: '<path d="M12 16v-4M12 8h.01"/><circle cx="12" cy="12" r="10"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  unlink: '<path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71M5.17 11.75l-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71M8 2v3M2 8h3M16 22v-3M22 16h-3"/>',
+  external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',
+  edit: '<path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  table: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
+  minus: '<path d="M5 12h14"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  palette: '<circle cx="13.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.2" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.2" fill="currentColor"/><circle cx="6.5" cy="12.5" r="1.2" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+  sparkle: '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/>',
+  keyboard: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 16h10"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
 };
 const svg = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 function injectIcons(root = document) {
@@ -46,12 +62,18 @@ const el = {
   btnConfirm: $("btnConfirm"), btnTheme: $("btnTheme"), btnSave: $("btnSave"), btnDelete: $("btnDelete"),
   colorPop: $("colorPop"), colorBar: $("colorBar"), size: $("size"), font: $("font"),
   tooltip: $("tooltip"), toasts: $("toasts"), modalRoot: $("modalRoot"), drop: $("drop"),
+  plainNote: $("plainNote"), tableBar: $("tableBar"), tablePop: $("tablePop"), linkCard: $("linkCard"),
 };
 
 const state = {
   notes: [],
   activeId: null,
-  settings: { dark: true, confirmations: true },
+  settings: {
+    dark: true, confirmations: true, accent: "", editorSize: 16, editorFont: "", pageWidth: "normal",
+    spellcheck: false, saveDir: null, askDefault: true, autoUpdate: true,
+  },
+  version: "",
+  desktop: null,
   dirty: false,
   timer: null,
   queue: Promise.resolve(),
@@ -62,7 +84,28 @@ const active = () => state.notes.find((n) => n.id === state.activeId) || null;
 /* ================== Utilitaires ================== */
 const fileName = (p) => (p || "").split(/[\\/]/).pop();
 const folderName = (p) => { const parts = (p || "").split(/[\\/]/); return parts[parts.length - 2] || ""; };
-const plain = (blocks) => (blocks || []).map((b) => b.runs.map((r) => r.text).join("")).join(" ").replace(/​/g, "").replace(/\s+/g, " ").trim();
+const runsText = (runs) => (runs || []).map((r) => r.text).join("");
+const blockText = (b) => b.kind === "table"
+  ? (b.rows || []).map((row) => row.map(runsText).join(" ")).join(" ")
+  : runsText(b.runs);
+const plain = (blocks) => (blocks || []).map(blockText).join(" ").replace(/​/g, "").replace(/\s+/g, " ").trim();
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+/** Une note liée à un fichier autre que .txt est éditée en texte brut, comme dans le Bloc-notes. */
+const isPlainNote = (n) => !!(n && n.path && !/\.txt$/i.test(n.path));
+const plainMode = () => isPlainNote(active());
+const extOf = (p) => { const m = fileName(p).match(/\.([^.]+)$/); return m ? m[1].toLowerCase() : ""; };
+
+/** Adresse tapée par l'utilisateur -> lien utilisable (ou null). */
+function normalizeUrl(raw) {
+  let u = (raw || "").trim();
+  if (!u || /\s/.test(u)) return null;
+  if (/^(https?:\/\/|mailto:)/i.test(u)) return u.length > 8 ? u : null;
+  if (/^www\./i.test(u)) return "https://" + u;
+  if (/^[^@/\s]+@[^@/\s]+\.[a-z]{2,}$/i.test(u)) return "mailto:" + u;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:\d+)?([/?#].*)?$/i.test(u)) return "https://" + u;
+  return null;
+}
+const looksLikeUrl = (t) => /^(https?:\/\/|www\.)\S+$/i.test((t || "").trim());
 const fold = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const words = (blocks) => { const t = plain(blocks); return t ? t.split(" ").length : 0; };
 
@@ -109,6 +152,7 @@ function readFmt(node, f) {
     case "B": case "STRONG": g.b = true; break;
     case "I": case "EM": g.i = true; break;
     case "U": g.u = true; break;
+    case "A": if (node.getAttribute("href")) g.link = node.getAttribute("href"); break;
     case "FONT":
       if (node.getAttribute("color")) g.color = normColor(node.getAttribute("color"));
       if (node.getAttribute("size")) g.size = FONT_TAG_SIZES[+node.getAttribute("size")] || null;
@@ -131,7 +175,8 @@ const alignOf = (node) => {
   const a = (node.style && node.style.textAlign) || node.getAttribute("align") || "";
   return a === "center" ? "center" : a === "right" || a === "end" ? "right" : a ? "left" : null;
 };
-const sameStyle = (a, b) => a.b === b.b && a.i === b.i && a.u === b.u && a.color === b.color && a.size === b.size && a.font === b.font;
+const sameStyle = (a, b) => a.b === b.b && a.i === b.i && a.u === b.u && a.color === b.color && a.size === b.size && a.font === b.font && a.link === b.link;
+const OPT_KEYS = ["color", "size", "font", "link"];
 
 function domToBlocks(root) {
   const blocks = [];
@@ -144,7 +189,7 @@ function domToBlocks(root) {
     text = text.replace(/​/g, "").replace(/ /g, " ");
     if (!text) { ensure(ctx); return; }
     const b = ensure(ctx);
-    const run = { text, b: !!f.b, i: !!f.i, u: !!f.u, color: f.color || null, size: f.size || null, font: f.font || null };
+    const run = { text, b: !!f.b, i: !!f.i, u: !!f.u, color: f.color || null, size: f.size || null, font: f.font || null, link: f.link || null };
     const last = b.runs[b.runs.length - 1];
     if (last && sameStyle(last, run)) last.text += text;
     else b.runs.push(run);
@@ -159,7 +204,12 @@ function domToBlocks(root) {
       } else if (ch.nodeType === Node.ELEMENT_NODE) {
         const tag = ch.tagName;
         if (tag === "BR") { ensure(ctx); cur = null; }
-        else if (tag === "UL" || tag === "OL") {
+        else if (tag === "TABLE") {
+          cur = null;
+          const t = tableToBlock(ch);
+          if (t) blocks.push(t);
+          cur = null;
+        } else if (tag === "UL" || tag === "OL") {
           cur = null;
           walk(ch, { kind: tag === "UL" ? "ul" : "ol", align: alignOf(ch) || ctx.align }, readFmt(ch, f));
           cur = null;
@@ -175,14 +225,90 @@ function domToBlocks(root) {
   };
   walk(root, { kind: "p", align: "left" }, {});
   // le Rust attend des champs optionnels absents plutôt que null
-  for (const b of blocks) for (const r of b.runs) for (const k of ["color", "size", "font"]) if (r[k] == null) delete r[k];
+  for (const b of blocks) for (const r of b.runs) for (const k of OPT_KEYS) if (r[k] == null) delete r[k];
   return blocks;
 }
+
+/** <table> -> bloc tableau (le texte de chaque cellule tient sur une ligne). */
+function tableToBlock(table) {
+  const rows = [...table.rows].map((tr) => [...tr.cells].map((cell) => {
+    const runs = [];
+    domToBlocks(cell).forEach((b) => {
+      if (b.kind === "table") return;
+      if (runs.length && b.runs.length) runs.push({ text: " ", b: false, i: false, u: false });
+      for (const r of b.runs) {
+        const last = runs[runs.length - 1];
+        if (last && sameStyle(last, r)) last.text += r.text; else runs.push({ ...r });
+      }
+    });
+    return runs;
+  })).filter((r) => r.length);
+  if (!rows.length) return null;
+  const header = !!(table.rows[0] && table.rows[0].cells[0] && table.rows[0].cells[0].tagName === "TH");
+  return { kind: "table", align: "left", runs: [], rows, header };
+}
+
+function styledNode(r) {
+  const t = document.createTextNode(r.text);
+  if (!(r.b || r.i || r.u || r.color || r.size || r.font)) return t;
+  const span = document.createElement("span");
+  if (r.b) span.style.fontWeight = "bold";
+  if (r.i) span.style.fontStyle = "italic";
+  if (r.u) span.style.textDecoration = "underline";
+  if (r.color) span.style.color = r.color;
+  if (r.size) span.style.fontSize = r.size + "px";
+  if (r.font) span.style.fontFamily = r.font;
+  span.appendChild(t);
+  return span;
+}
+/** Ajoute des morceaux de texte ; ceux qui partagent un lien vont dans le même <a>. */
+function appendRuns(node, runs) {
+  let a = null;
+  for (const r of runs) {
+    if (!r.text) continue;
+    if (r.link) {
+      if (!a || a.getAttribute("href") !== r.link) {
+        a = document.createElement("a");
+        a.setAttribute("href", r.link);
+        node.appendChild(a);
+      }
+      a.appendChild(styledNode(r));
+    } else {
+      a = null;
+      node.appendChild(styledNode(r));
+    }
+  }
+}
+const newCell = (tag) => { const c = document.createElement(tag); c.appendChild(document.createElement("br")); return c; };
+function makeTable(rows, header) {
+  const table = document.createElement("table");
+  const body = document.createElement("tbody");
+  table.appendChild(body);
+  rows.forEach((row, ri) => {
+    const tr = document.createElement("tr");
+    for (const runs of row) {
+      const tag = ri === 0 && header ? "th" : "td";
+      if (runs && runs.some((r) => r.text)) {
+        const c = document.createElement(tag);
+        appendRuns(c, runs);
+        tr.appendChild(c);
+      } else tr.appendChild(newCell(tag));
+    }
+    body.appendChild(tr);
+  });
+  return table;
+}
+const emptyLine = () => { const d = document.createElement("div"); d.appendChild(document.createElement("br")); return d; };
 
 function blocksToDom(blocks) {
   const frag = document.createDocumentFragment();
   let list = null;
   for (const b of blocks.length ? blocks : [{ kind: "p", align: "left", runs: [] }]) {
+    if (b.kind === "table") {
+      list = null;
+      frag.appendChild(makeTable(b.rows || [], b.header));
+      continue;
+    }
     let node;
     if (b.kind === "ul" || b.kind === "ol") {
       const tag = b.kind === "ul" ? "UL" : "OL";
@@ -197,20 +323,10 @@ function blocksToDom(blocks) {
     if (b.align && b.align !== "left") node.style.textAlign = b.align;
     const runs = (b.runs || []).filter((r) => r.text);
     if (!runs.length) { node.appendChild(document.createElement("br")); continue; }
-    for (const r of runs) {
-      const t = document.createTextNode(r.text);
-      if (!(r.b || r.i || r.u || r.color || r.size || r.font)) { node.appendChild(t); continue; }
-      const span = document.createElement("span");
-      if (r.b) span.style.fontWeight = "bold";
-      if (r.i) span.style.fontStyle = "italic";
-      if (r.u) span.style.textDecoration = "underline";
-      if (r.color) span.style.color = r.color;
-      if (r.size) span.style.fontSize = r.size + "px";
-      if (r.font) span.style.fontFamily = r.font;
-      span.appendChild(t);
-      node.appendChild(span);
-    }
+    appendRuns(node, runs);
   }
+  // toujours une ligne après un tableau, pour pouvoir écrire en dessous
+  if (frag.lastChild && frag.lastChild.tagName === "TABLE") frag.appendChild(emptyLine());
   return frag;
 }
 
@@ -233,9 +349,9 @@ function fillCard(li, n) {
   if (n.path && !badge) {
     badge = document.createElement("span");
     badge.className = "c-file";
-    badge.innerHTML = svg("fileText") + "TXT";
     foot.appendChild(badge);
   } else if (!n.path && badge) badge.remove();
+  if (badge) badge.innerHTML = svg("fileText") + esc((extOf(n.path) || "fichier").toUpperCase().slice(0, 5));
   li.classList.toggle("active", n.id === state.activeId);
 }
 function visibleNotes() {
@@ -289,6 +405,7 @@ function renderMeta() {
   const w = words(n.blocks);
   el.meta.textContent = `Modifiée ${relTime(n.updated)} · ${w} mot${w > 1 ? "s" : ""}`;
 }
+const saveDest = () => (state.settings.saveDir ? `dans « ${fileName(state.settings.saveDir)} »` : "sur le Bureau");
 function renderFileChip() {
   const n = active();
   el.chip.hidden = !n;
@@ -303,8 +420,8 @@ function renderFileChip() {
   } else {
     el.chip.className = "chip";
     el.chip.innerHTML = `${svg("fileText")}<span class="name">Pas encore de fichier .txt</span>`;
-    el.chip.dataset.tip = "Clique sur « Enregistrer » pour créer le fichier .txt sur le Bureau";
-    el.btnSave.dataset.tip = "Enregistrer en .txt sur le Bureau (Ctrl+S)";
+    el.chip.dataset.tip = `Clique sur « Enregistrer » pour créer le fichier .txt ${saveDest()}`;
+    el.btnSave.dataset.tip = `Enregistrer en .txt ${saveDest()} (Ctrl+S)`;
   }
 }
 let saveHideTimer;
@@ -317,8 +434,20 @@ function setSave(kind) {
   if (kind === "saved") saveHideTimer = setTimeout(() => s.classList.remove("show"), 1800);
 }
 function checkEmpty() {
-  const empty = el.editor.textContent.replace(/​/g, "") === "" && !el.editor.querySelector("li");
+  const empty = el.editor.textContent.replace(/​/g, "") === "" && !el.editor.querySelector("li, table");
   el.editor.classList.toggle("is-empty", empty);
+}
+/** Fichier autre que .txt : pas de mise en forme (elle ne serait pas enregistrée). */
+function applyMode() {
+  const n = active();
+  const p = isPlainNote(n);
+  el.editor.classList.toggle("plain", p);
+  el.toolbar.hidden = p;
+  el.plainNote.hidden = !p;
+  if (p) {
+    el.plainNote.querySelector("span").textContent =
+      `Fichier .${extOf(n.path)} en texte brut, comme dans le Bloc-notes : il est enregistré tel quel, sans mise en forme.`;
+  }
 }
 function renderNote(n, animate = true) {
   el.title.value = n.title;
@@ -328,6 +457,9 @@ function renderNote(n, animate = true) {
   renderMeta();
   renderFileChip();
   showEditor(true);
+  applyMode();
+  hideLinkCard();
+  updateTableBar();
   refreshToolbar();
   if (animate) {
     el.sheet.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
@@ -488,7 +620,7 @@ async function saveToDesktop() {
     updateCard(id);
     setSave("saved");
     if (state.settings.confirmations || !wasLinked) {
-      toast(wasLinked ? `Enregistré dans ${fileName(res.path)}` : `Créé sur le Bureau : ${fileName(res.path)}`, "ok",
+      toast(wasLinked ? `Enregistré dans ${fileName(res.path)}` : `Créé ${saveDest()} : ${fileName(res.path)}`, "ok",
         { label: "Afficher", fn: () => invoke("show_in_folder", { path: res.path }) });
     }
   } catch (e) {
@@ -546,6 +678,7 @@ document.addEventListener("selectionchange", () => {
     state.lastRange = sel.getRangeAt(0).cloneRange();
     refreshToolbarSoon();
   }
+  updateTableBarSoon();
 });
 function restoreSelection() {
   el.editor.focus({ preventScroll: true });
@@ -580,7 +713,7 @@ function refreshToolbar() {
     cur = getComputedStyle(node).color;
     const cs = getComputedStyle(node);
     const px = Math.round(parseFloat(cs.fontSize));
-    el.size.value = [...el.size.options].some((o) => o.value === String(px)) && px !== 16 ? String(px) : "";
+    el.size.value = [...el.size.options].some((o) => o.value === String(px)) && px !== (state.settings.editorSize || 16) ? String(px) : "";
     const fam = cleanFont(cs.fontFamily);
     const opt = [...el.font.options].find((o) => o.value && fam && o.value.toLowerCase() === fam.toLowerCase());
     el.font.value = opt ? opt.value : "";
@@ -602,9 +735,14 @@ function afterFormat(btn) {
   markDirty();
   refreshToolbar();
 }
+const BLOCK_CMDS = ["insertUnorderedList", "insertOrderedList", "justifyLeft", "justifyCenter", "justifyRight"];
 function exec(cmd, value = null, btn = null) {
-  if (!state.activeId) return;
+  if (!state.activeId || plainMode()) return;
   restoreSelection();
+  if (BLOCK_CMDS.includes(cmd) && currentCell()) {
+    toast("Les listes et l'alignement ne vont pas dans un tableau.", "info");
+    return;
+  }
   document.execCommand("styleWithCSS", false, true);
   document.execCommand(cmd, false, value);
   afterFormat(btn);
@@ -612,7 +750,7 @@ function exec(cmd, value = null, btn = null) {
 
 /** Applique une propriété (taille, couleur, police) avec une valeur « témoin » puis la remplace. */
 function applyStyle({ cmd, sentinel, selector, prop, value, caretStyle, attr }) {
-  if (!state.activeId) return;
+  if (!state.activeId || plainMode()) return;
   restoreSelection();
   const sel = getSelection();
   if (!sel.rangeCount) return;
@@ -694,6 +832,8 @@ document.addEventListener("mousedown", (e) => {
 
 /* ================== Saisie ================== */
 el.editor.addEventListener("input", () => {
+  const last = el.editor.lastElementChild;
+  if (last && last.tagName === "TABLE") el.editor.appendChild(emptyLine());
   if (!el.editor.firstChild) {
     const frag = blocksToDom([]);
     const div = frag.firstChild;
@@ -706,13 +846,43 @@ el.editor.addEventListener("input", () => {
   }
   checkEmpty();
   markDirty();
+  updateTableBarSoon();
 });
 el.editor.addEventListener("paste", (e) => {
   // colle en texte brut (évite les couleurs bizarres venant d'ailleurs)
   e.preventDefault();
-  const text = (e.clipboardData || window.clipboardData).getData("text/plain");
+  const cd = e.clipboardData || window.clipboardData;
+  let text = cd.getData("text/plain");
+  if (!plainMode()) {
+    const html = cd.getData("text/html");
+    // tableau copié depuis Excel, Word ou une page web -> vrai tableau
+    if (html && /<table/i.test(html) && !currentCell() && pasteTable(html)) return;
+    const sel = getSelection();
+    const url = looksLikeUrl(text) ? normalizeUrl(text) : null;
+    if (url && sel.rangeCount) {
+      if (!sel.isCollapsed && !closestLink(sel.anchorNode)) document.execCommand("createLink", false, url);
+      else document.execCommand("insertHTML", false, `<a href="${esc(url)}">${esc(text.trim())}</a>&#8203;`);
+      checkEmpty();
+      markDirty();
+      return;
+    }
+  }
+  if (currentCell()) text = text.replace(/\s*\r?\n\s*/g, " ");
   document.execCommand("insertText", false, text);
 });
+el.editor.addEventListener("beforeinput", (e) => {
+  // taper juste après un lien ne doit pas allonger le lien
+  if (e.inputType !== "insertText" || !e.data) return;
+  const sel = getSelection();
+  if (!sel.isCollapsed) return;
+  const a = closestLink(sel.anchorNode);
+  if (!a || !caretAtEnd(a)) return;
+  e.preventDefault();
+  insertTextAfter(a, e.data);
+  checkEmpty();
+  markDirty();
+});
+el.editor.addEventListener("keydown", onEditorKey);
 el.editor.addEventListener("keyup", refreshToolbarSoon);
 el.editor.addEventListener("mouseup", refreshToolbarSoon);
 el.title.addEventListener("input", () => {
@@ -734,6 +904,510 @@ el.title.addEventListener("keydown", (e) => {
   }
 });
 el.search.addEventListener("input", () => renderList());
+
+/* ================== Outils de sélection ================== */
+const elOf = (node) => (node && node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
+/** Enfant direct de l'éditeur qui contient `node` (une ligne, une liste ou un tableau). */
+function blockOf(node) {
+  if (!inEditor(node) || node === el.editor) return null;
+  while (node.parentNode !== el.editor) node = node.parentNode;
+  return node;
+}
+function closestLink(node) {
+  const e = elOf(node);
+  const a = e && e.closest ? e.closest("a") : null;
+  return a && inEditor(a) ? a : null;
+}
+function currentCell() {
+  const sel = getSelection();
+  if (!sel.rangeCount) return null;
+  const e = elOf(sel.anchorNode);
+  const c = e && e.closest ? e.closest("td, th") : null;
+  return c && inEditor(c) ? c : null;
+}
+function placeCaret(node, atEnd = false) {
+  const r = document.createRange();
+  r.selectNodeContents(node);
+  r.collapse(!atEnd);
+  const sel = getSelection();
+  el.editor.focus({ preventScroll: true });
+  sel.removeAllRanges();
+  sel.addRange(r);
+  state.lastRange = r.cloneRange();
+}
+/** Texte entre le début de `block` et le curseur. */
+function textBeforeCaret(block) {
+  const sel = getSelection();
+  const r = document.createRange();
+  r.selectNodeContents(block);
+  r.setEnd(sel.anchorNode, sel.anchorOffset);
+  return { range: r, text: r.toString().replace(/​/g, "") };
+}
+function caretAtEnd(node) {
+  const sel = getSelection();
+  const r = document.createRange();
+  r.selectNodeContents(node);
+  r.setStart(sel.anchorNode, sel.anchorOffset);
+  return r.toString().replace(/​/g, "") === "";
+}
+/** Écrit du texte juste après un lien (en dehors du lien). */
+function insertTextAfter(a, text) {
+  let next = a.nextSibling;
+  if (!next || next.nodeType !== Node.TEXT_NODE) {
+    next = document.createTextNode("");
+    a.after(next);
+  }
+  next.insertData(0, text);
+  const r = document.createRange();
+  r.setStart(next, text.length);
+  r.collapse(true);
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+}
+
+/* ================== Saisie intelligente ================== */
+function onEditorKey(e) {
+  hideLinkCard();
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const cell = currentCell();
+  if (e.key === "Tab") {
+    e.preventDefault();
+    if (cell) moveToCell(cell, e.shiftKey ? -1 : 1);
+    else document.execCommand("insertText", false, "\t");
+    return;
+  }
+  if (cell && e.key === "Enter") {
+    // pas de retour à la ligne dans une cellule : on descend d'une ligne
+    e.preventDefault();
+    const table = cell.closest("table");
+    const tr = cell.parentElement;
+    const below = table.rows[tr.rowIndex + 1];
+    placeCaret(below ? below.cells[Math.min(cell.cellIndex, below.cells.length - 1)] : addRow(cell).cells[cell.cellIndex], true);
+    tableChanged();
+    return;
+  }
+  if (cell && e.key === "ArrowUp" && cell.parentElement.rowIndex === 0) {
+    // au-dessus d'un tableau placé tout en haut : on crée une ligne pour pouvoir écrire
+    const table = cell.closest("table");
+    if (!table.previousElementSibling) {
+      e.preventDefault();
+      const line = emptyLine();
+      table.before(line);
+      placeCaret(line);
+      markDirty();
+    }
+    return;
+  }
+  const sel = getSelection();
+  if (!sel.isCollapsed || !sel.rangeCount || cell) return;
+  const block = blockOf(sel.anchorNode);
+  if (!block) return;
+
+  // Retour arrière au début d'une ligne placée sous un tableau : on remonte dans le tableau
+  if (e.key === "Backspace" && block.previousElementSibling && block.previousElementSibling.tagName === "TABLE"
+      && block.nodeType === Node.ELEMENT_NODE && block.tagName === "DIV" && textBeforeCaret(block).text === "") {
+    e.preventDefault();
+    const table = block.previousElementSibling;
+    if (block.textContent.replace(/​/g, "") === "" && block.nextSibling) { block.remove(); markDirty(); }
+    const lastRow = table.rows[table.rows.length - 1];
+    placeCaret(lastRow.cells[lastRow.cells.length - 1], true);
+    return;
+  }
+  if (e.key === "Delete" && block.nextElementSibling && block.nextElementSibling.tagName === "TABLE" && caretAtEnd(block)) {
+    e.preventDefault();
+    placeCaret(block.nextElementSibling.rows[0].cells[0]);
+    return;
+  }
+  if (plainMode()) return;
+
+  if (e.key === " ") {
+    if (listShortcut(block)) { e.preventDefault(); return; }
+    if (autoLink(true)) { e.preventDefault(); return; }
+  } else if (e.key === "Enter") {
+    autoLink(false);
+  }
+}
+
+/** « - » ou « * » + espace -> liste à puces ; « 1. » + espace -> liste numérotée. */
+function listShortcut(block) {
+  if (block.nodeType === Node.ELEMENT_NODE && block.tagName !== "DIV") return false;
+  const { range, text } = textBeforeCaret(block);
+  const cmd = /^[-*•]$/.test(text) ? "insertUnorderedList" : /^1[.)]$/.test(text) ? "insertOrderedList" : null;
+  if (!cmd) return false;
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  document.execCommand("delete");
+  document.execCommand(cmd);
+  afterFormat();
+  return true;
+}
+
+/** Une adresse web tapée devient un lien dès qu'on tape espace ou Entrée. */
+function autoLink(addSpace) {
+  const sel = getSelection();
+  const node = sel.anchorNode;
+  if (!node || node.nodeType !== Node.TEXT_NODE || closestLink(node)) return false;
+  const before = node.data.slice(0, sel.anchorOffset);
+  const m = before.match(/(?:https?:\/\/|www\.)[^\s<>"]+$/i);
+  if (!m) return false;
+  const urlText = m[0].replace(/[.,;:!?)\]»"']+$/, "");
+  const url = normalizeUrl(urlText);
+  if (!url || urlText.length < 6) return false;
+  const start = sel.anchorOffset - m[0].length;
+  const r = document.createRange();
+  r.setStart(node, start);
+  r.setEnd(node, start + urlText.length);
+  const a = document.createElement("a");
+  a.setAttribute("href", url);
+  r.surroundContents(a);
+  const rest = m[0].length - urlText.length; // ponctuation laissée hors du lien
+  const next = a.nextSibling && a.nextSibling.nodeType === Node.TEXT_NODE ? a.nextSibling : null;
+  const caret = document.createRange();
+  if (next) caret.setStart(next, rest); else caret.setStartAfter(a);
+  caret.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(caret);
+  if (addSpace) {
+    if (next) { next.insertData(rest, " "); caret.setStart(next, rest + 1); caret.collapse(true); sel.removeAllRanges(); sel.addRange(caret); }
+    else insertTextAfter(a, " ");
+  }
+  a.animate([{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "transparent" }], { duration: 700 });
+  markDirty();
+  return true;
+}
+
+/* ================== Liens ================== */
+async function linkDialog(existing = null) {
+  if (!state.activeId || plainMode()) return;
+  const sel = getSelection();
+  if (!existing && !(sel.rangeCount && inEditor(sel.anchorNode))) restoreSelection();
+  if (!sel.rangeCount || !inEditor(sel.anchorNode)) placeCaret(el.editor, true);
+  const range = sel.getRangeAt(0).cloneRange();
+  const anchor = existing || closestLink(range.startContainer);
+  const selected = anchor ? anchor.textContent : range.toString();
+  const startUrl = anchor ? anchor.getAttribute("href") : looksLikeUrl(selected) ? selected.trim() : "";
+  hideLinkCard();
+  const res = await modal({
+    className: "link-dialog",
+    html: `
+      <div class="ld-head"><span class="ld-ic">${svg("link")}</span><h3>${anchor ? "Modifier le lien" : "Insérer un lien"}</h3></div>
+      <label class="field"><span>Adresse</span><input id="ldUrl" type="text" placeholder="https://exemple.fr" spellcheck="false" autocomplete="off"></label>
+      <label class="field"><span>Texte affiché <em>(facultatif)</em></span><input id="ldText" type="text" placeholder="Ex. : Mon site préféré" autocomplete="off"></label>
+      <div class="ld-preview"><span class="ld-label">Aperçu</span><a class="ld-sample"></a></div>
+      <div class="ld-error" hidden>Cette adresse ne ressemble pas à un lien (ex. : exemple.fr, https://…, nom@mail.fr).</div>`,
+    focus: startUrl ? "#ldText" : "#ldUrl",
+    build: (d) => {
+      const u = d.querySelector("#ldUrl"), t = d.querySelector("#ldText"), sample = d.querySelector(".ld-sample");
+      u.value = startUrl;
+      t.value = selected;
+      const upd = () => {
+        const url = normalizeUrl(u.value);
+        sample.textContent = t.value.trim() || u.value.trim() || "ton lien";
+        sample.classList.toggle("bad", !!u.value.trim() && !url);
+        d.querySelector(".ld-error").hidden = true;
+      };
+      u.addEventListener("input", upd);
+      t.addEventListener("input", upd);
+      upd();
+    },
+    validate: (d, value) => {
+      if (value !== "ok") return true;
+      const ok = !!normalizeUrl(d.querySelector("#ldUrl").value);
+      d.querySelector(".ld-error").hidden = ok;
+      if (!ok) d.querySelector("#ldUrl").focus();
+      return ok;
+    },
+    actions: [
+      { label: "Annuler", kind: "ghost", value: null },
+      ...(anchor ? [{ label: "Retirer le lien", kind: "ghost danger-text", value: "remove" }] : []),
+      { label: anchor ? "Enregistrer" : "Insérer", kind: "primary", value: "ok", primary: true },
+    ],
+  });
+  el.editor.focus({ preventScroll: true });
+  sel.removeAllRanges();
+  sel.addRange(range);
+  if (!res.value) return;
+  if (res.value === "remove") { unlink(anchor); return; }
+  const url = normalizeUrl(res.dialog.querySelector("#ldUrl").value);
+  const text = res.dialog.querySelector("#ldText").value.trim() || selected.trim() || url.replace(/^mailto:/, "");
+  if (anchor) {
+    anchor.setAttribute("href", url);
+    if (text !== anchor.textContent) anchor.textContent = text;
+  } else if (!range.collapsed && text === selected.trim()) {
+    document.execCommand("createLink", false, url);
+  } else {
+    document.execCommand("insertHTML", false, `<a href="${esc(url)}">${esc(text)}</a>&#8203;`);
+  }
+  checkEmpty();
+  markDirty();
+}
+function unlink(a) {
+  if (!a) return;
+  const r = document.createRange();
+  r.selectNodeContents(a);
+  const sel = getSelection();
+  el.editor.focus({ preventScroll: true });
+  sel.removeAllRanges();
+  sel.addRange(r);
+  document.execCommand("unlink");
+  sel.collapseToEnd();
+  hideLinkCard();
+  markDirty();
+}
+function openLink(url) {
+  invoke("open_url", { url }).catch((e) => toast(String(e), "error"));
+}
+
+/* --- Carte affichée au survol d'un lien --- */
+let cardLink = null, cardTimer = null, cardHideTimer = null;
+const hostOf = (url) => {
+  if (/^mailto:/i.test(url)) return url.slice(7);
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
+};
+function showLinkCard(a) {
+  clearTimeout(cardHideTimer);
+  cardLink = a;
+  const url = a.getAttribute("href") || "";
+  const host = hostOf(url);
+  const card = el.linkCard;
+  let hash = 0;
+  for (const c of host) hash = (hash * 31 + c.charCodeAt(0)) % 360;
+  const tile = card.querySelector(".lc-tile");
+  tile.textContent = (host.replace(/[^a-z0-9]/gi, "")[0] || "#").toUpperCase();
+  tile.style.background = `linear-gradient(135deg, hsl(${hash} 75% 62%), hsl(${(hash + 40) % 360} 70% 48%))`;
+  card.querySelector(".lc-host").textContent = host;
+  card.querySelector(".lc-url").textContent = url;
+  card.hidden = false;
+  const r = a.getClientRects()[0] || a.getBoundingClientRect();
+  const w = card.offsetWidth, h = card.offsetHeight;
+  let top = r.bottom + 8;
+  if (top + h > innerHeight - 8) top = r.top - h - 8;
+  card.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + "px";
+  card.style.top = top + "px";
+}
+function hideLinkCard() {
+  clearTimeout(cardTimer);
+  clearTimeout(cardHideTimer);
+  el.linkCard.hidden = true;
+  cardLink = null;
+}
+el.editor.addEventListener("mouseover", (e) => {
+  const a = e.target.closest("a");
+  if (!a || !inEditor(a)) return;
+  clearTimeout(cardHideTimer);
+  if (a === cardLink) return;
+  clearTimeout(cardTimer);
+  cardTimer = setTimeout(() => showLinkCard(a), 280);
+});
+el.editor.addEventListener("mouseout", (e) => {
+  const a = e.target.closest("a");
+  if (!a) return;
+  clearTimeout(cardTimer);
+  cardHideTimer = setTimeout(hideLinkCard, 260);
+});
+el.linkCard.addEventListener("mouseenter", () => clearTimeout(cardHideTimer));
+el.linkCard.addEventListener("mouseleave", () => { cardHideTimer = setTimeout(hideLinkCard, 200); });
+el.linkCard.addEventListener("mousedown", (e) => e.preventDefault());
+el.linkCard.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  const a = cardLink;
+  if (!b || !a) return;
+  const url = a.getAttribute("href");
+  switch (b.dataset.act) {
+    case "open": openLink(url); hideLinkCard(); break;
+    case "copy":
+      navigator.clipboard.writeText(url).then(() => toast("Adresse copiée", "ok")).catch(() => toast("Impossible de copier", "error"));
+      hideLinkCard();
+      break;
+    case "edit": linkDialog(a); break;
+    case "unlink": unlink(a); break;
+  }
+});
+el.editor.addEventListener("click", (e) => {
+  const a = e.target.closest("a");
+  if (!a || !inEditor(a)) return;
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) openLink(a.getAttribute("href"));
+});
+el.page.addEventListener("scroll", hideLinkCard, { passive: true });
+$("btnLink").addEventListener("click", () => linkDialog());
+
+/* ================== Tableaux ================== */
+const isHeader = (table) => !!(table.rows[0] && table.rows[0].cells[0] && table.rows[0].cells[0].tagName === "TH");
+function insertTable(rows) {
+  if (!state.activeId || plainMode()) return;
+  restoreSelection();
+  const sel = getSelection();
+  const block = sel.rangeCount ? blockOf(sel.anchorNode) : null;
+  const header = rows.length > 1 && rows.header !== false;
+  const table = makeTable(rows, header);
+  if (!block) el.editor.appendChild(table);
+  else if (block.nodeType === Node.ELEMENT_NODE && block.tagName === "DIV" && block.textContent.replace(/​/g, "") === "") block.replaceWith(table);
+  else block.after(table);
+  if (!table.nextElementSibling || table.nextElementSibling.tagName === "TABLE") table.after(emptyLine());
+  placeCaret(table.rows[0].cells[0]);
+  table.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+  tableChanged();
+}
+function addRow(cell) {
+  const tr = cell.parentElement;
+  const nr = document.createElement("tr");
+  for (let i = 0; i < tr.cells.length; i++) nr.appendChild(newCell("td"));
+  tr.after(nr);
+  return nr;
+}
+function addCol(cell) {
+  const table = cell.closest("table");
+  const ci = cell.cellIndex;
+  const header = isHeader(table);
+  for (const row of table.rows) {
+    const c = newCell(row.rowIndex === 0 && header ? "th" : "td");
+    const ref = row.cells[Math.min(ci, row.cells.length - 1)];
+    if (ref) ref.after(c); else row.appendChild(c);
+  }
+}
+function moveToCell(cell, dir) {
+  const table = cell.closest("table");
+  const cells = [...table.querySelectorAll("th, td")];
+  const i = cells.indexOf(cell) + dir;
+  if (i >= 0 && i < cells.length) { placeCaret(cells[i], dir > 0 ? false : true); return; }
+  if (dir > 0) {
+    // Tab dans la dernière cellule : nouvelle ligne
+    const lastRow = table.rows[table.rows.length - 1];
+    placeCaret(addRow(lastRow.cells[0]).cells[0]);
+    tableChanged();
+  }
+}
+function deleteTable(table) {
+  let next = table.nextElementSibling;
+  table.remove();
+  if (!next) { next = emptyLine(); el.editor.appendChild(next); }
+  placeCaret(next);
+  tableChanged();
+}
+function tableAction(act) {
+  const cell = state.tableCell;
+  if (!cell || !cell.isConnected) return;
+  const table = cell.closest("table");
+  const ri = cell.parentElement.rowIndex, ci = cell.cellIndex;
+  switch (act) {
+    case "row": placeCaret(addRow(cell).cells[ci]); break;
+    case "col": addCol(cell); placeCaret(table.rows[ri].cells[ci + 1]); break;
+    case "delRow":
+      if (table.rows.length <= 1) return deleteTable(table);
+      cell.parentElement.remove();
+      placeCaret(table.rows[Math.min(ri, table.rows.length - 1)].cells[0]);
+      break;
+    case "delCol":
+      if (table.rows[0].cells.length <= 1) return deleteTable(table);
+      for (const row of [...table.rows]) if (row.cells[ci]) row.cells[ci].remove();
+      placeCaret(table.rows[ri].cells[Math.max(0, ci - 1)]);
+      break;
+    case "header": {
+      const tag = isHeader(table) ? "td" : "th";
+      let target = null;
+      for (const c of [...table.rows[0].cells]) {
+        const n = document.createElement(tag);
+        n.append(...c.childNodes);
+        if (!n.firstChild) n.appendChild(document.createElement("br"));
+        c.replaceWith(n);
+        if (c === cell) target = n;
+      }
+      placeCaret(target || table.rows[ri].cells[ci]);
+      break;
+    }
+    case "delTable": return deleteTable(table);
+  }
+  tableChanged();
+}
+function tableChanged() {
+  checkEmpty();
+  markDirty();
+  updateTableBar();
+}
+let tableBarQueued = false;
+function updateTableBarSoon() {
+  if (tableBarQueued) return;
+  tableBarQueued = true;
+  requestAnimationFrame(() => { tableBarQueued = false; updateTableBar(); });
+}
+function updateTableBar() {
+  const cell = el.sheet.hidden ? null : currentCell();
+  if (state.tableCell && state.tableCell !== cell) state.tableCell.classList.remove("cur");
+  state.tableCell = cell;
+  const bar = el.tableBar;
+  if (!cell) { bar.hidden = true; return; }
+  cell.classList.add("cur");
+  const table = cell.closest("table");
+  bar.hidden = false;
+  bar.querySelector('[data-act="header"]').classList.toggle("on", isHeader(table));
+  const tr = table.getBoundingClientRect(), sr = el.sheet.getBoundingClientRect();
+  bar.style.left = tr.left - sr.left + "px";
+  bar.style.top = tr.top - sr.top - bar.offsetHeight - 8 + "px";
+}
+el.tableBar.addEventListener("mousedown", (e) => e.preventDefault());
+el.tableBar.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (b) tableAction(b.dataset.act);
+});
+
+/** Colle un tableau venant d'Excel, Word ou d'une page web. */
+function pasteTable(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const t = doc.querySelector("table");
+  if (!t) return false;
+  const rows = [...t.rows].slice(0, 300).map((tr) => [...tr.cells].slice(0, 30).map((c) => {
+    const text = c.textContent.replace(/\s+/g, " ").trim();
+    return text ? [{ text, b: false, i: false, u: false }] : [];
+  })).filter((r) => r.length);
+  if (!rows.length) return false;
+  const cols = Math.max(...rows.map((r) => r.length));
+  rows.forEach((r) => { while (r.length < cols) r.push([]); });
+  rows.header = !!t.querySelector("th");
+  insertTable(rows);
+  toast("Tableau collé", "ok");
+  return true;
+}
+
+/* --- Choix de la taille d'un nouveau tableau --- */
+const GRID_COLS = 8, GRID_ROWS = 6;
+const gridPick = $("gridPick");
+for (let r = 1; r <= GRID_ROWS; r++) for (let c = 1; c <= GRID_COLS; c++) {
+  const b = document.createElement("button");
+  b.className = "gp";
+  b.dataset.r = r;
+  b.dataset.c = c;
+  gridPick.appendChild(b);
+}
+function highlightGrid(r, c) {
+  gridPick.querySelectorAll(".gp").forEach((b) => b.classList.toggle("on", +b.dataset.r <= r && +b.dataset.c <= c));
+  $("tableLabel").textContent = r && c ? `Tableau ${c} × ${r}` : "Tableau";
+}
+gridPick.addEventListener("mouseover", (e) => { const b = e.target.closest(".gp"); if (b) highlightGrid(+b.dataset.r, +b.dataset.c); });
+gridPick.addEventListener("mousedown", (e) => e.preventDefault());
+gridPick.addEventListener("click", (e) => {
+  const b = e.target.closest(".gp");
+  if (!b) return;
+  closeTablePop();
+  insertTable(Array.from({ length: +b.dataset.r }, () => Array.from({ length: +b.dataset.c }, () => [])));
+});
+$("btnTable").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (!el.tablePop.hidden) return closeTablePop();
+  if (currentCell()) { toast("Place le curseur en dehors du tableau pour en ajouter un autre.", "info"); return; }
+  closePopover();
+  highlightGrid(3, 3);
+  const r = e.currentTarget.getBoundingClientRect();
+  el.tablePop.hidden = false;
+  const w = el.tablePop.offsetWidth;
+  el.tablePop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+  el.tablePop.style.top = r.bottom + 8 + "px";
+});
+function closeTablePop() { el.tablePop.hidden = true; }
+document.addEventListener("mousedown", (e) => {
+  if (!el.tablePop.hidden && !el.tablePop.contains(e.target) && !e.target.closest("#btnTable")) closeTablePop();
+});
 
 /* ================== Infobulles ================== */
 let tipTarget = null, tipTimer = null;
@@ -789,7 +1463,7 @@ function toast(text, kind = "ok", action = null) {
 }
 
 /* ================== Fenêtres modales ================== */
-function modal({ title, text, html, check, actions, className = "" }) {
+function modal({ title, text, html, check, actions, className = "", build, focus, validate }) {
   return new Promise((resolve) => {
     const back = document.createElement("div");
     back.className = "backdrop";
@@ -801,6 +1475,7 @@ function modal({ title, text, html, check, actions, className = "" }) {
       const h = document.createElement("h3"); h.textContent = title; d.appendChild(h);
       const p = document.createElement("p"); p.textContent = text; d.appendChild(p);
     }
+    if (build) build(d);
     let box = null;
     if (check) {
       const lab = document.createElement("label");
@@ -814,10 +1489,11 @@ function modal({ title, text, html, check, actions, className = "" }) {
     row.className = "d-actions";
     let primary = null;
     const done = (value) => {
+      if (validate && !validate(d, value)) return;
       document.removeEventListener("keydown", onKey, true);
       back.classList.remove("open");
       setTimeout(() => back.remove(), 240);
-      resolve({ value, checked: box ? box.checked : false });
+      resolve({ value, checked: box ? box.checked : false, dialog: d });
     };
     for (const a of actions) {
       const b = document.createElement("button");
@@ -836,12 +1512,16 @@ function modal({ title, text, html, check, actions, className = "" }) {
     };
     document.addEventListener("keydown", onKey, true);
     el.modalRoot.appendChild(back);
-    requestAnimationFrame(() => { back.classList.add("open"); (primary || row.lastChild).focus(); });
+    requestAnimationFrame(() => {
+      back.classList.add("open");
+      const f = focus && d.querySelector(focus);
+      if (f) { f.focus(); if (f.select) f.select(); } else (primary || row.lastChild).focus();
+    });
   });
 }
 
 function showWelcome() {
-  modal({
+  return modal({
     className: "welcome",
     html: `
       <img class="w-logo" src="assets/logo.png" alt="">
@@ -853,6 +1533,327 @@ function showWelcome() {
   });
 }
 
+/* ================== Paramètres ================== */
+const ACCENTS = [
+  { name: "Jaune", c: "" }, { name: "Orange", c: "#ff9f43" }, { name: "Rouge", c: "#ff6b6b" }, { name: "Rose", c: "#f783ac" },
+  { name: "Violet", c: "#9775fa" }, { name: "Bleu", c: "#4dabf7" }, { name: "Turquoise", c: "#2ec4b6" }, { name: "Vert", c: "#5fd38d" },
+];
+function inkFor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.55 ? "#1d1600" : "#ffffff";
+}
+function applySettings() {
+  const s = state.settings;
+  const root = document.documentElement.style;
+  if (s.accent) { root.setProperty("--accent", s.accent); root.setProperty("--accent-ink", inkFor(s.accent)); }
+  else { root.removeProperty("--accent"); root.removeProperty("--accent-ink"); }
+  root.setProperty("--editor-size", (s.editorSize || 16) + "px");
+  if (s.editorFont) root.setProperty("--editor-font", `"${s.editorFont}", var(--font)`);
+  else root.removeProperty("--editor-font");
+  document.documentElement.dataset.width = s.pageWidth || "normal";
+  el.editor.spellcheck = !!s.spellcheck;
+}
+let settingsTimer = null;
+function changeSetting(key, value) {
+  state.settings[key] = value;
+  applySettings();
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(saveSettings, 250);
+}
+
+const SHORTCUTS = [
+  ["Ctrl + N", "Nouvelle note"], ["Ctrl + O", "Ouvrir un fichier"], ["Ctrl + S", "Enregistrer en .txt"],
+  ["Ctrl + B / I / U", "Gras, italique, souligné"], ["Ctrl + K", "Insérer ou modifier un lien"],
+  ["Ctrl + clic", "Ouvrir un lien"], ["- puis espace", "Liste à puces"], ["1. puis espace", "Liste numérotée"],
+  ["Tab", "Cellule suivante (tableau)"], ["Entrée", "Ligne du dessous (tableau)"], ["Ctrl + ,", "Paramètres"],
+];
+
+let settingsPanel = null;
+function switchHtml(key) {
+  return `<button class="switch" role="switch" data-key="${key}"><span class="knob"></span></button>`;
+}
+function openSettings(tab = "general") {
+  if (settingsPanel) { settingsPanel.showTab(tab); return; }
+  hideTip();
+  const s = state.settings;
+  const fonts = [...el.font.options].filter((o) => o.value).map((o) => o.value);
+  const back = document.createElement("div");
+  back.className = "backdrop";
+  back.innerHTML = `
+  <div class="dialog settings" role="dialog" aria-label="Paramètres">
+    <nav class="s-nav">
+      <div class="s-head">${svg("gear")}<span>Paramètres</span></div>
+      <button class="s-tab" data-tab="general">${svg("sliders")}<span>Général</span></button>
+      <button class="s-tab" data-tab="look">${svg("palette")}<span>Apparence</span></button>
+      <button class="s-tab" data-tab="files">${svg("folder")}<span>Fichiers</span></button>
+      <button class="s-tab" data-tab="updates">${svg("refresh")}<span>Mises à jour</span><span class="s-dot" hidden></span></button>
+      <button class="s-tab" data-tab="about">${svg("heart")}<span>À propos</span></button>
+      <div class="s-version">Notes v${esc(state.version)}</div>
+    </nav>
+    <div class="s-body">
+      <button class="icon-btn s-close" data-tip="Fermer (Échap)">${svg("x")}</button>
+
+      <section data-panel="general">
+        <h2>Général</h2>
+        <div class="s-row"><div><b>Confirmations et messages</b><small>Demander avant de supprimer et afficher les petites notifications.</small></div>${switchHtml("confirmations")}</div>
+        <div class="s-row"><div><b>Correcteur d'orthographe</b><small>Souligne les fautes pendant que tu écris.</small></div>${switchHtml("spellcheck")}</div>
+        <h4>${svg("keyboard")} Raccourcis</h4>
+        <div class="keys">${SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join("")}</div>
+      </section>
+
+      <section data-panel="look">
+        <h2>Apparence</h2>
+        <div class="s-row"><div><b>Thème</b></div>
+          <div class="seg" data-key="dark"><button data-v="true">${svg("moon")}Sombre</button><button data-v="false">${svg("sun")}Clair</button></div></div>
+        <div class="s-row col"><div><b>Couleur principale</b><small>Boutons, liens, sélection…</small></div>
+          <div class="accents">${ACCENTS.map((a) => `<button class="swatch" data-accent="${a.c}" data-tip="${a.name}" style="background:${a.c || "#ffcf3f"}"></button>`).join("")}</div></div>
+        <div class="s-row"><div><b>Taille du texte</b><small>Taille par défaut dans les notes.</small></div>
+          <div class="range"><input type="range" min="12" max="24" step="1" id="sSize"><span id="sSizeVal"></span></div></div>
+        <div class="s-row"><div><b>Police par défaut</b></div>
+          <label class="select boxed"><select id="sFont"><option value="">Police du système</option>${fonts.map((f) => `<option>${esc(f)}</option>`).join("")}</select>${svg("chevron")}</label></div>
+        <div class="s-row"><div><b>Largeur de la page</b></div>
+          <div class="seg" data-key="pageWidth"><button data-v="normal">Normale</button><button data-v="large">Large</button><button data-v="full">Pleine</button></div></div>
+        <div class="s-preview" id="sPreview"><b>Aperçu</b> — Voici à quoi ressemble ton texte, avec <a>un lien</a>.</div>
+      </section>
+
+      <section data-panel="files">
+        <h2>Fichiers</h2>
+        <div class="s-row col"><div><b>Dossier d'enregistrement</b><small>Où « Enregistrer » crée le fichier .txt d'une nouvelle note.</small></div>
+          <div class="path-row"><span class="path" id="sDir"></span>
+            <button class="btn" id="sDirPick">${svg("folderOpen")}<span>Changer…</span></button>
+            <button class="btn ghost" id="sDirReset" data-tip="Revenir au Bureau">Bureau</button></div></div>
+        <div class="s-row col"><div><b>Ouvrir les .txt avec Notes</b><small>Un double-clic sur un fichier .txt l'ouvrira directement dans Notes.</small></div>
+          <div class="default-box" id="sDefault"></div></div>
+        <div class="s-info">${svg("info")}<span>Notes ouvre <b>tous les fichiers texte</b>, comme le Bloc-notes : .txt, .md, .json, .log, .csv, .ini, .py… Glisse-les dans la fenêtre, utilise « Ouvrir » ou fais clic droit › Ouvrir avec › Notes. Seuls les .txt gardent la mise en forme ; les autres fichiers restent du texte brut.</span></div>
+      </section>
+
+      <section data-panel="updates">
+        <h2>Mises à jour</h2>
+        <div class="upd" id="sUpd"></div>
+        <div class="s-row"><div><b>Rechercher au démarrage</b><small>Te prévient quand une nouvelle version est disponible.</small></div>${switchHtml("autoUpdate")}</div>
+      </section>
+
+      <section data-panel="about">
+        <div class="about">
+          <img src="assets/logo.png" alt="" class="about-logo">
+          <h2>Notes</h2>
+          <div class="about-v">Version ${esc(state.version)}</div>
+          <p>Une application de notes simple et jolie, par <b>Neoofix</b>.</p>
+          <div class="discord">Discord · Neoofix</div>
+          <p class="about-small">Un bug, une idée ? Écris-moi sur Discord.</p>
+        </div>
+      </section>
+    </div>
+  </div>`;
+  const d = back.querySelector(".dialog");
+
+  const showTab = (t) => {
+    d.querySelectorAll(".s-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === t));
+    d.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== t; });
+    if (t === "updates" && upd.status === "idle") checkUpdate(true);
+    if (t === "files") refreshDefaultBox();
+  };
+  d.querySelectorAll(".s-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+  // interrupteurs
+  d.querySelectorAll(".switch").forEach((sw) => {
+    const key = sw.dataset.key;
+    const render = () => sw.classList.toggle("on", !!state.settings[key]);
+    render();
+    sw.addEventListener("click", () => {
+      if (key === "confirmations") { setConfirmations(!state.settings.confirmations); }
+      else changeSetting(key, !state.settings[key]);
+      render();
+    });
+  });
+  // choix segmentés
+  d.querySelectorAll(".seg").forEach((seg) => {
+    const key = seg.dataset.key;
+    const render = () => seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === String(state.settings[key])));
+    render();
+    seg.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (key === "dark") { if ((b.dataset.v === "true") !== state.settings.dark) toggleTheme(); }
+      else changeSetting(key, b.dataset.v);
+      setTimeout(render, key === "dark" ? 160 : 0);
+    });
+  });
+  // couleur
+  const renderAccent = () => d.querySelectorAll("[data-accent]").forEach((b) => b.classList.toggle("current", b.dataset.accent === (state.settings.accent || "")));
+  renderAccent();
+  d.querySelector(".accents").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-accent]");
+    if (!b) return;
+    changeSetting("accent", b.dataset.accent);
+    renderAccent();
+  });
+  // taille + police
+  const size = d.querySelector("#sSize"), sizeVal = d.querySelector("#sSizeVal"), font = d.querySelector("#sFont");
+  size.value = s.editorSize || 16;
+  sizeVal.textContent = size.value + " px";
+  size.addEventListener("input", () => { sizeVal.textContent = size.value + " px"; changeSetting("editorSize", +size.value); });
+  font.value = s.editorFont || "";
+  font.addEventListener("change", () => changeSetting("editorFont", font.value));
+  // dossier
+  const renderDir = () => {
+    const dir = state.settings.saveDir;
+    d.querySelector("#sDir").textContent = dir || (state.desktop ? `Bureau (${state.desktop})` : "Bureau");
+    d.querySelector("#sDir").dataset.tip = dir || state.desktop || "";
+    d.querySelector("#sDirReset").hidden = !dir;
+  };
+  renderDir();
+  d.querySelector("#sDirPick").addEventListener("click", async () => {
+    const dir = await invoke("pick_save_dir").catch((e) => { toast(String(e), "error"); return null; });
+    if (dir) { changeSetting("saveDir", dir); renderDir(); renderFileChip(); }
+  });
+  d.querySelector("#sDirReset").addEventListener("click", () => { changeSetting("saveDir", null); renderDir(); renderFileChip(); });
+
+  const close = () => {
+    document.removeEventListener("keydown", onKey, true);
+    back.classList.remove("open");
+    setTimeout(() => back.remove(), 240);
+    settingsPanel = null;
+    updBox = null;
+  };
+  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", onKey, true);
+  back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
+  d.querySelector(".s-close").addEventListener("click", close);
+
+  updBox = d.querySelector("#sUpd");
+  settingsPanel = { showTab, close, dialog: d };
+  renderUpdate();
+  showTab(tab);
+  el.modalRoot.appendChild(back);
+  requestAnimationFrame(() => back.classList.add("open"));
+}
+
+/* --- Application par défaut pour les .txt --- */
+async function refreshDefaultBox() {
+  const box = settingsPanel && settingsPanel.dialog.querySelector("#sDefault");
+  if (!box) return;
+  let st = { supported: false, isDefault: false };
+  try { st = await invoke("default_app_status"); } catch { /* ignoré */ }
+  if (!st.supported) {
+    box.innerHTML = `<span class="muted">Disponible seulement sous Windows.</span>`;
+  } else if (st.isDefault) {
+    box.innerHTML = `<span class="ok-pill">${svg("check")}Notes ouvre déjà les fichiers .txt</span>`;
+  } else {
+    box.innerHTML = `<button class="btn primary" id="sMakeDefault">${svg("fileText")}<span>Ouvrir les .txt avec Notes</span></button>
+      <span class="muted">Windows va te demander de choisir : sélectionne <b>Notes</b> puis <b>Toujours</b>.</span>`;
+    box.querySelector("#sMakeDefault").addEventListener("click", makeDefaultApp);
+  }
+}
+function makeDefaultApp() {
+  invoke("make_default_app")
+    .then(() => toast("Dans la fenêtre de Windows, choisis « Notes » puis « Toujours ».", "info"))
+    .catch((e) => toast(String(e), "error"));
+}
+async function askDefaultApp() {
+  const res = await modal({
+    className: "ask-default",
+    html: `<div class="ad-ic">${svg("fileText")}</div>
+      <h3>Ouvrir les fichiers .txt avec Notes ?</h3>
+      <p>Un double-clic sur un fichier .txt l'ouvrira directement ici.<br>Windows va afficher la liste des applications : choisis <b>Notes</b> puis <b>Toujours</b>.</p>
+      <p class="about-small">Tu pourras aussi le faire plus tard dans Paramètres › Fichiers.</p>`,
+    actions: [{ label: "Plus tard", kind: "ghost", value: false }, { label: "Oui, utiliser Notes", kind: "primary", value: true, primary: true }],
+  });
+  changeSetting("askDefault", false);
+  if (res.value) makeDefaultApp();
+}
+
+/* ================== Mises à jour ================== */
+const upd = { status: "idle", info: null, error: "", progress: null };
+let updBox = null;
+const mo = (n) => (n / 1048576).toFixed(1).replace(".", ",") + " Mo";
+async function checkUpdate(manual) {
+  if (upd.status === "checking" || upd.status === "downloading" || upd.status === "installing") return;
+  upd.status = "checking";
+  renderUpdate();
+  try {
+    const info = await invoke("check_update");
+    upd.info = info;
+    upd.status = info.available ? "available" : "uptodate";
+    if (!manual && info.available) {
+      toast(`Nouvelle version ${info.latest} disponible !`, "info", { label: "Voir", fn: () => openSettings("updates") });
+    }
+  } catch (e) {
+    upd.status = manual ? "error" : "idle";
+    upd.error = String(e);
+  }
+  renderUpdate();
+}
+async function installUpdate() {
+  const info = upd.info;
+  if (!info) return;
+  if (!info.url) { openLink(info.page); return; }
+  await flush();
+  upd.status = "downloading";
+  upd.progress = { done: 0, total: info.size };
+  renderUpdate();
+  try {
+    await invoke("install_update", { url: info.url });
+    upd.status = "installing";
+  } catch (e) {
+    upd.status = "error";
+    upd.error = String(e);
+  }
+  renderUpdate();
+}
+function renderUpdate() {
+  if (settingsPanel) settingsPanel.dialog.querySelector(".s-dot").hidden = upd.status !== "available";
+  const box = updBox;
+  if (!box) return;
+  const i = upd.info;
+  const cur = `<div class="upd-cur">Version installée : <b>${esc(state.version)}</b></div>`;
+  let html = "";
+  switch (upd.status) {
+    case "idle":
+      html = `<div class="upd-card"><span class="upd-ic">${svg("refresh")}</span><div><b>Mises à jour</b><small>Vérifie si une nouvelle version de Notes est sortie.</small></div></div>
+        <button class="btn primary" data-act="check">${svg("refresh")}<span>Rechercher les mises à jour</span></button>`;
+      break;
+    case "checking":
+      html = `<div class="upd-card"><span class="upd-ic spin">${svg("refresh")}</span><div><b>Recherche en cours…</b><small>Connexion à GitHub.</small></div></div>`;
+      break;
+    case "uptodate":
+      html = `<div class="upd-card ok"><span class="upd-ic">${svg("check")}</span><div><b>Notes est à jour</b><small>Tu as la dernière version (${esc(i.latest || state.version)}).</small></div></div>
+        <button class="btn" data-act="check">${svg("refresh")}<span>Vérifier à nouveau</span></button>`;
+      break;
+    case "available": {
+      const date = i.date ? new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(new Date(i.date)) : "";
+      const notes = (i.notes || "").trim();
+      html = `<div class="upd-card new"><span class="upd-ic">${svg("sparkle")}</span><div><b>Version ${esc(i.latest)} disponible</b><small>${date ? "Publiée le " + esc(date) : ""}${i.size ? " · " + mo(i.size) : ""}</small></div></div>
+        ${notes ? `<div class="upd-notes">${esc(notes.length > 1500 ? notes.slice(0, 1500) + "…" : notes)}</div>` : ""}
+        <div class="upd-actions"><button class="btn primary" data-act="install">${svg("download")}<span>${i.url ? "Installer la mise à jour" : "Télécharger sur GitHub"}</span></button>
+        <button class="btn ghost" data-act="page">${svg("external")}<span>Voir sur GitHub</span></button></div>
+        <p class="about-small">Notes va se fermer, s'installer puis se rouvrir. Tes notes sont conservées.</p>`;
+      break;
+    }
+    case "downloading": {
+      const p = upd.progress || { done: 0, total: 0 };
+      const pct = p.total ? Math.min(100, Math.round((p.done / p.total) * 100)) : 0;
+      html = `<div class="upd-card"><span class="upd-ic spin">${svg("download")}</span><div><b>Téléchargement… ${pct} %</b><small>${mo(p.done)}${p.total ? " sur " + mo(p.total) : ""}</small></div></div>
+        <div class="bar"><span style="width:${pct}%"></span></div>`;
+      break;
+    }
+    case "installing":
+      html = `<div class="upd-card new"><span class="upd-ic spin">${svg("refresh")}</span><div><b>Installation…</b><small>Notes va se fermer puis se rouvrir toute seule.</small></div></div>`;
+      break;
+    case "error":
+      html = `<div class="upd-card err"><span class="upd-ic">${svg("alert")}</span><div><b>Impossible de vérifier</b><small>${esc(upd.error)}</small></div></div>
+        <button class="btn" data-act="check">${svg("refresh")}<span>Réessayer</span></button>`;
+      break;
+  }
+  box.innerHTML = cur + html;
+  box.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.act === "check") checkUpdate(true);
+    else if (b.dataset.act === "install") installUpdate();
+    else if (b.dataset.act === "page") openLink(i.page);
+  }));
+}
+
 /* ================== Raccourcis & boutons ================== */
 document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -860,11 +1861,13 @@ document.addEventListener("keydown", (e) => {
   if (k === "n") { e.preventDefault(); newNote(); }
   else if (k === "o") { e.preventDefault(); openFile(); }
   else if (k === "s") { e.preventDefault(); saveToDesktop(); }
-  else if (["b", "i", "u"].includes(k) && inEditor(document.activeElement) === false && document.activeElement !== el.editor) {
-    e.preventDefault(); // pas de mise en forme dans le titre ou la recherche
+  else if (k === "k") { e.preventDefault(); if (state.activeId && !el.sheet.hidden) linkDialog(); }
+  else if (k === ",") { e.preventDefault(); openSettings(); }
+  else if (["b", "i", "u"].includes(k) && (document.activeElement !== el.editor || plainMode())) {
+    e.preventDefault(); // pas de mise en forme dans le titre, la recherche ou un fichier brut
   }
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePopover(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePopover(); closeTablePop(); hideLinkCard(); } });
 
 $("btnNew").addEventListener("click", newNote);
 $("emptyNew").addEventListener("click", newNote);
@@ -873,6 +1876,7 @@ $("emptyOpen").addEventListener("click", openFile);
 el.btnSave.addEventListener("click", saveToDesktop);
 el.btnDelete.addEventListener("click", deleteNote);
 el.btnTheme.addEventListener("click", toggleTheme);
+$("btnSettings").addEventListener("click", () => openSettings());
 el.btnConfirm.addEventListener("click", () => setConfirmations(!state.settings.confirmations));
 el.chip.addEventListener("click", () => {
   const n = active();
@@ -895,11 +1899,14 @@ async function start() {
   try {
     boot = await invoke("boot");
   } catch (e) {
-    boot = { notes: [], settings: state.settings, welcome: false, opened: null };
+    boot = { notes: [], settings: state.settings, welcome: false, opened: null, version: "", defaultApp: null };
     toast(String(e), "error");
   }
   state.notes = boot.notes;
-  state.settings = boot.settings;
+  state.settings = { ...state.settings, ...boot.settings };
+  state.version = boot.version || "";
+  state.desktop = boot.desktop || null;
+  applySettings();
   applyTheme(false);
   renderConfirmBtn();
   renderList(true);
@@ -907,10 +1914,21 @@ async function start() {
   if (first) await selectNote(first, false);
   else showEditor(false);
   invoke("app_ready");
-  if (boot.welcome) setTimeout(showWelcome, 450);
+  (async () => {
+    await new Promise((r) => setTimeout(r, 450));
+    if (boot.welcome) await showWelcome();
+    if (boot.defaultApp === false && state.settings.askDefault) await askDefaultApp();
+  })();
+  if (state.settings.autoUpdate) setTimeout(() => checkUpdate(false), 5000);
 
   listen("open-note", (e) => receiveNote(e.payload, false));
   listen("app-error", (e) => toast(String(e.payload), "error"));
+  listen("update-progress", (e) => { upd.progress = e.payload; renderUpdate(); });
+  listen("default-app-chosen", (e) => {
+    toast(e.payload ? "C'est fait : les fichiers .txt s'ouvrent maintenant avec Notes." : "Choix enregistré.", "ok");
+    refreshDefaultBox();
+  });
+  window.addEventListener("resize", () => { hideLinkCard(); updateTableBar(); });
   listen("tauri://drag-enter", () => el.drop.classList.add("show"));
   listen("tauri://drag-leave", () => el.drop.classList.remove("show"));
   listen("tauri://drag-drop", () => el.drop.classList.remove("show"));

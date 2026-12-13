@@ -3,6 +3,8 @@
 
 mod store;
 mod txt;
+mod update;
+mod windows;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -31,6 +33,17 @@ struct Boot {
     settings: Settings,
     welcome: bool,
     opened: Option<u64>,
+    version: String,
+    /// Sous Windows : Notes ouvre-t-elle déjà les .txt ? (None ailleurs)
+    default_app: Option<bool>,
+    desktop: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DefaultApp {
+    supported: bool,
+    is_default: bool,
 }
 
 #[derive(Serialize)]
@@ -55,6 +68,9 @@ fn boot(db: State<Db>, startup: State<Startup>) -> Boot {
         settings: store.data.settings.clone(),
         welcome: std::mem::take(&mut *startup.welcome.lock().unwrap()),
         opened: startup.opened.lock().unwrap().take(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        default_app: cfg!(windows).then(windows::is_default),
+        desktop: dirs::desktop_dir().map(|d| d.to_string_lossy().into_owned()),
     }
 }
 
@@ -108,9 +124,10 @@ async fn open_file_dialog(app: AppHandle) -> Result<Option<Note>, String> {
     let picked = app
         .dialog()
         .file()
-        .set_title("Ouvrir une note")
-        .add_filter("Fichiers texte", &["txt", "note"])
+        .set_title("Ouvrir un fichier")
         .add_filter("Tous les fichiers", &["*"])
+        .add_filter("Documents texte (*.txt)", &["txt"])
+        .add_filter("Fichiers texte courants", windows::EXTENSIONS)
         .blocking_pick_file();
     let Some(file) = picked else { return Ok(None) };
     let path = file.into_path().map_err(|e| e.to_string())?;
@@ -123,6 +140,59 @@ fn set_settings(db: State<Db>, window: WebviewWindow, settings: Settings) -> Res
     let mut store = lock(&db);
     store.data.settings = settings;
     persist(&store)
+}
+
+#[tauri::command]
+async fn pick_save_dir(app: AppHandle) -> Option<String> {
+    app.dialog()
+        .file()
+        .set_title("Dossier où enregistrer les notes")
+        .blocking_pick_folder()
+        .and_then(|f| f.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let url = txt::normalize_link(&url).ok_or("Ce lien n'est pas valide.")?;
+    windows::open_url(&url).map_err(|e| format!("Impossible d'ouvrir le lien : {e}"))
+}
+
+#[tauri::command]
+fn default_app_status() -> DefaultApp {
+    DefaultApp { supported: cfg!(windows), is_default: windows::is_default() }
+}
+
+#[tauri::command]
+fn make_default_app() -> Result<(), String> {
+    let _ = windows::register();
+    windows::choose_default().map_err(|e| format!("Impossible d'ouvrir le choix de l'application : {e}"))
+}
+
+#[tauri::command]
+async fn check_update() -> Result<update::UpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(|| update::check(env!("CARGO_PKG_VERSION")))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, url: String) -> Result<(), String> {
+    let handle = app.clone();
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        update::download(&url, |p| {
+            let _ = handle.emit("update-progress", p);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    update::launch_installer(&path)?;
+    // laisse l'interface afficher « Installation… » puis ferme Notes pour que l'installeur la remplace
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        app.exit(0);
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -163,6 +233,12 @@ fn file_arg(args: &[String], cwd: &Path) -> Option<PathBuf> {
 }
 
 fn open_and_notify(app: &AppHandle, path: &Path) {
+    if windows::is_default_marker(path) {
+        // Notes vient d'être choisie dans « Ouvrir avec » : pas de note à créer
+        let _ = std::fs::remove_file(path);
+        let _ = app.emit("default-app-chosen", windows::is_default());
+        return;
+    }
     match open_path(app, path) {
         Ok(note) => {
             let _ = app.emit("open-note", note);
@@ -198,13 +274,19 @@ fn main() {
             *startup.welcome.lock().unwrap() = launches == 1 || launches % 10 == 0;
             let args: Vec<String> = std::env::args().collect();
             let cwd = std::env::current_dir().unwrap_or_default();
-            if let Some(p) = file_arg(&args, &cwd) {
+            if let Some(p) = file_arg(&args, &cwd).filter(|p| !windows::is_default_marker(p)) {
                 if let Ok(note) = store.open_file(&p) {
                     *startup.opened.lock().unwrap() = Some(note.id);
                 }
             }
             let _ = store.save();
             app.manage(Mutex::new(store));
+            // « Ouvrir avec Notes » pour les fichiers texte (version installée seulement)
+            if cfg!(not(debug_assertions)) {
+                std::thread::spawn(|| {
+                    let _ = windows::register();
+                });
+            }
             app.manage(startup);
 
             if let Some(w) = app.get_webview_window("main") {
@@ -235,7 +317,13 @@ fn main() {
             save_to_desktop,
             open_file_dialog,
             set_settings,
-            show_in_folder
+            show_in_folder,
+            pick_save_dir,
+            open_url,
+            default_app_status,
+            make_default_app,
+            check_update,
+            install_update
         ])
         .run(tauri::generate_context!())
         .expect("impossible de démarrer Notes");

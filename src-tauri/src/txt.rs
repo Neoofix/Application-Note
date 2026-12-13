@@ -8,7 +8,9 @@
 //!   [COULEUR:#ff0000]texte[/COULEUR]
 //!   [TAILLE:24]texte[/TAILLE]
 //!   [POLICE:Georgia]texte[/POLICE]
-//!   \*  \_  \[  \\            caractères littéraux
+//!   [LIEN:https://exemple.fr]texte[/LIEN]
+//!   | a | b |                tableau (une ligne par rangée, `| --- |` sous l'en-tête)
+//!   \*  \_  \[  \|  \\        caractères littéraux
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +27,8 @@ pub struct Run {
     pub size: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 impl Run {
@@ -35,6 +39,7 @@ impl Run {
             && self.color == o.color
             && self.size == o.size
             && self.font == o.font
+            && self.link == o.link
     }
     fn style_only(&self) -> Run {
         Run { text: String::new(), ..self.clone() }
@@ -48,6 +53,7 @@ pub enum Kind {
     P,
     Ul,
     Ol,
+    Table,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,23 +71,84 @@ pub struct Block {
     pub kind: Kind,
     pub align: Align,
     pub runs: Vec<Run>,
+    /// Tableau : rangées -> cellules -> morceaux de texte.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<Vec<Vec<Run>>>,
+    /// Tableau : la première rangée est un en-tête.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub header: bool,
 }
 
 /// Nettoie les valeurs venant de l'interface (couleurs, tailles, polices).
 pub fn sanitize_blocks(blocks: &mut [Block]) {
-    for b in blocks {
-        for r in &mut b.runs {
-            r.text = r.text.replace(['\r', '\n', '\u{200B}'], "");
-            r.color = r.color.as_deref().and_then(normalize_color);
-            r.size = r.size.filter(|s| (6..=200).contains(s));
-            r.font = r
-                .font
-                .as_deref()
-                .map(|f| f.replace(['[', ']', '"', '\''], "").trim().to_string())
-                .filter(|f| !f.is_empty() && f.len() <= 60);
+    for b in blocks.iter_mut() {
+        sanitize_runs(&mut b.runs);
+        if b.kind == Kind::Table {
+            b.runs.clear();
+            for row in &mut b.rows {
+                for cell in row.iter_mut() {
+                    sanitize_runs(cell);
+                    for r in cell.iter_mut() {
+                        r.text = r.text.replace('\t', " ");
+                    }
+                }
+            }
+            b.rows.retain(|r| !r.is_empty());
+            let cols = b.rows.iter().map(Vec::len).max().unwrap_or(0);
+            for row in &mut b.rows {
+                row.resize_with(cols, Vec::new);
+            }
+            if b.rows.is_empty() {
+                *b = Block::default();
+            }
+        } else {
+            b.rows.clear();
+            b.header = false;
         }
-        b.runs.retain(|r| !r.text.is_empty());
     }
+}
+
+fn sanitize_runs(runs: &mut Vec<Run>) {
+    for r in runs.iter_mut() {
+        r.text = r.text.replace(['\r', '\n', '\u{200B}'], "");
+        r.color = r.color.as_deref().and_then(normalize_color);
+        r.size = r.size.filter(|s| (6..=200).contains(s));
+        r.font = r
+            .font
+            .as_deref()
+            .map(|f| f.replace(['[', ']', '"', '\'', '|'], "").trim().to_string())
+            .filter(|f| !f.is_empty() && f.len() <= 60);
+        r.link = r.link.as_deref().and_then(normalize_link);
+    }
+    runs.retain(|r| !r.text.is_empty());
+}
+
+/// Adresse de lien sûre : http(s), mailto ou « www.… » (complété en https://).
+/// Les caractères qui gêneraient le format .txt sont encodés (%5D…).
+pub fn normalize_link(url: &str) -> Option<String> {
+    let url = url.trim();
+    let lower = url.to_ascii_lowercase();
+    let full = if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") {
+        url.to_string()
+    } else if lower.starts_with("www.") {
+        format!("https://{url}")
+    } else {
+        return None;
+    };
+    let mut out = String::with_capacity(full.len());
+    for c in full.chars() {
+        match c {
+            '[' => out.push_str("%5B"),
+            ']' => out.push_str("%5D"),
+            '|' => out.push_str("%7C"),
+            ' ' => out.push_str("%20"),
+            '"' => out.push_str("%22"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    let after_scheme = out.split_once(':').map(|(_, r)| r.trim_start_matches('/')).unwrap_or("");
+    (out.len() <= 2048 && !after_scheme.is_empty()).then_some(out)
 }
 
 fn normalize_color(c: &str) -> Option<String> {
@@ -96,12 +163,13 @@ fn normalize_color(c: &str) -> Option<String> {
         .then(|| format!("#{}", full.to_ascii_lowercase()))
 }
 
-const TAGS: [&str; 10] = [
+const TAGS: [&str; 12] = [
     "COULEUR:", "/COULEUR]", "TAILLE:", "/TAILLE]", "POLICE:", "/POLICE]", "CENTRE]", "DROITE]",
-    "COLOR:", "/COLOR]",
+    "COLOR:", "/COLOR]", "LIEN:", "/LIEN]",
 ];
 
-fn escape_into(out: &mut String, text: &str) {
+/// `in_cell` : dans une cellule de tableau, « | » est échappé.
+fn escape_into(out: &mut String, text: &str, in_cell: bool) {
     let chars: Vec<char> = text.chars().collect();
     for (idx, &c) in chars.iter().enumerate() {
         match c {
@@ -118,7 +186,7 @@ fn escape_into(out: &mut String, text: &str) {
             }
             '\\' => {
                 let next = chars.get(idx + 1).copied();
-                if next.is_none() || matches!(next, Some('*' | '_' | '[' | '\\')) {
+                if next.is_none() || matches!(next, Some('*' | '_' | '[' | '\\' | '|')) {
                     out.push_str("\\\\");
                 } else {
                     out.push('\\');
@@ -132,14 +200,23 @@ fn escape_into(out: &mut String, text: &str) {
                     out.push('[');
                 }
             }
+            '|' if in_cell => out.push_str("\\|"),
             _ => out.push(c),
         }
     }
 }
 
-fn write_runs(out: &mut String, runs: &[Run]) {
+fn write_runs(out: &mut String, runs: &[Run], in_cell: bool) {
     let mut cur = Run::default();
     for r in runs.iter().filter(|r| !r.text.is_empty()) {
+        if cur.link != r.link {
+            if cur.link.is_some() {
+                out.push_str("[/LIEN]");
+            }
+            if let Some(l) = &r.link {
+                out.push_str(&format!("[LIEN:{l}]"));
+            }
+        }
         if cur.font != r.font {
             if cur.font.is_some() {
                 out.push_str("[/POLICE]");
@@ -173,7 +250,7 @@ fn write_runs(out: &mut String, runs: &[Run]) {
         if cur.i != r.i {
             out.push('*');
         }
-        escape_into(out, &r.text);
+        escape_into(out, &r.text, in_cell);
         cur = r.style_only();
     }
     if cur.i {
@@ -194,6 +271,9 @@ fn write_runs(out: &mut String, runs: &[Run]) {
     if cur.font.is_some() {
         out.push_str("[/POLICE]");
     }
+    if cur.link.is_some() {
+        out.push_str("[/LIEN]");
+    }
 }
 
 fn looks_like_number_prefix(s: &str) -> Option<usize> {
@@ -206,6 +286,24 @@ pub fn to_txt(blocks: &[Block]) -> String {
     let mut lines = Vec::with_capacity(blocks.len());
     let mut n = 0;
     for b in blocks {
+        if b.kind == Kind::Table {
+            n = 0;
+            for (ri, row) in b.rows.iter().enumerate() {
+                let mut line = String::from("|");
+                for cell in row {
+                    let mut body = String::new();
+                    write_runs(&mut body, cell, true);
+                    line.push(' ');
+                    line.push_str(&body);
+                    line.push_str(" |");
+                }
+                lines.push(line);
+                if ri == 0 && b.header {
+                    lines.push(format!("|{}", " --- |".repeat(row.len())));
+                }
+            }
+            continue;
+        }
         let mut line = String::new();
         match b.align {
             Align::Center => line.push_str("[CENTRE] "),
@@ -213,7 +311,7 @@ pub fn to_txt(blocks: &[Block]) -> String {
             Align::Left => {}
         }
         let mut body = String::new();
-        write_runs(&mut body, &b.runs);
+        write_runs(&mut body, &b.runs, false);
         match b.kind {
             Kind::Ul => {
                 n = 0;
@@ -223,9 +321,9 @@ pub fn to_txt(blocks: &[Block]) -> String {
                 n += 1;
                 line.push_str(&format!("{n}. "));
             }
-            Kind::P => {
+            Kind::P | Kind::Table => {
                 n = 0;
-                if body.starts_with("• ") || looks_like_number_prefix(&body).is_some() {
+                if body.starts_with("• ") || body.starts_with('|') || looks_like_number_prefix(&body).is_some() {
                     line.push('\\');
                 }
             }
@@ -248,6 +346,7 @@ fn parse_tag(rest: &str) -> Option<(usize, Tag)> {
         "/COULEUR" | "/COLOR" => Tag::Color(None),
         "/TAILLE" => Tag::Size(None),
         "/POLICE" => Tag::Font(None),
+        "/LIEN" => Tag::Link(None),
         "/BG" => Tag::Ignore,
         _ => {
             let (name, value) = inner.split_once(':')?;
@@ -255,6 +354,7 @@ fn parse_tag(rest: &str) -> Option<(usize, Tag)> {
                 "COULEUR" | "COLOR" => Tag::Color(Some(normalize_color(value)?)),
                 "TAILLE" => Tag::Size(Some(value.trim().parse().ok().filter(|s| (6..=200).contains(s))?)),
                 "POLICE" if !value.trim().is_empty() => Tag::Font(Some(value.trim().to_string())),
+                "LIEN" => Tag::Link(Some(normalize_link(value)?)),
                 "BG" => Tag::Ignore,
                 _ => return None,
             }
@@ -267,6 +367,7 @@ enum Tag {
     Color(Option<String>),
     Size(Option<u32>),
     Font(Option<String>),
+    Link(Option<String>),
     Ignore,
 }
 
@@ -289,7 +390,7 @@ fn parse_inline(s: &str) -> Vec<Run> {
         let rest = &s[i..];
         let c = rest.chars().next().unwrap();
         if c == '\\' {
-            if let Some(n) = rest[1..].chars().next().filter(|n| matches!(n, '*' | '_' | '[' | '\\')) {
+            if let Some(n) = rest[1..].chars().next().filter(|n| matches!(n, '*' | '_' | '[' | '\\' | '|')) {
                 buf.push(n);
                 i += 1 + n.len_utf8();
                 continue;
@@ -316,6 +417,7 @@ fn parse_inline(s: &str) -> Vec<Run> {
                     Tag::Color(v) => st.color = v,
                     Tag::Size(v) => st.size = v,
                     Tag::Font(v) => st.font = v,
+                    Tag::Link(v) => st.link = v,
                     Tag::Ignore => {}
                 }
                 i += len;
@@ -342,32 +444,138 @@ pub fn from_txt(text: &str) -> Vec<Block> {
     if lines.len() > 1 && lines.last() == Some(&"") {
         lines.pop();
     }
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut in_table = false;
+    for line in lines {
+        if let Some(cells) = split_table_row(line) {
+            if in_table {
+                let t = blocks.last_mut().expect("tableau en cours");
+                if t.rows.len() == 1 && !t.header && is_separator(&cells) {
+                    t.header = true;
+                } else {
+                    t.rows.push(cells.iter().map(|c| parse_inline(c)).collect());
+                }
+            } else {
+                blocks.push(Block {
+                    kind: Kind::Table,
+                    rows: vec![cells.iter().map(|c| parse_inline(c)).collect()],
+                    ..Default::default()
+                });
+                in_table = true;
+            }
+            continue;
+        }
+        if in_table {
+            square(blocks.last_mut().expect("tableau en cours"));
+            in_table = false;
+        }
+        let mut rest = line;
+        let mut align = Align::Left;
+        for (tag, a) in [("[CENTRE]", Align::Center), ("[DROITE]", Align::Right)] {
+            if let Some(r) = rest.strip_prefix(tag) {
+                rest = r.strip_prefix(' ').unwrap_or(r);
+                align = a;
+            }
+        }
+        let mut kind = Kind::P;
+        if let Some(r) = rest.strip_prefix("• ") {
+            kind = Kind::Ul;
+            rest = r;
+        } else if let Some(n) = looks_like_number_prefix(rest) {
+            kind = Kind::Ol;
+            rest = &rest[n..];
+        } else if let Some(r) = rest.strip_prefix('\\') {
+            if r.starts_with('•') || r.starts_with(|c: char| c.is_ascii_digit()) {
+                rest = r;
+            }
+        }
+        blocks.push(Block { kind, align, runs: parse_inline(rest), ..Default::default() });
+    }
+    if in_table {
+        square(blocks.last_mut().expect("tableau en cours"));
+    }
+    blocks
+}
+
+/// Toutes les rangées d'un tableau ont le même nombre de cellules.
+fn square(t: &mut Block) {
+    let cols = t.rows.iter().map(Vec::len).max().unwrap_or(0);
+    for row in &mut t.rows {
+        row.resize_with(cols, Vec::new);
+    }
+}
+
+/// `| a | b |` -> ["a", "b"] ; None si la ligne n'est pas une rangée de tableau.
+fn split_table_row(line: &str) -> Option<Vec<&str>> {
+    let line = line.trim_end();
+    if !line.starts_with('|') || line.len() < 2 {
+        return None;
+    }
+    let mut cells = Vec::new();
+    let mut start = 1;
+    let mut escaped = false;
+    let mut ended_on_pipe = false;
+    for (i, c) in line.char_indices().skip(1) {
+        ended_on_pipe = false;
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '|' {
+            cells.push(line[start..i].trim());
+            start = i + 1;
+            ended_on_pipe = true;
+        }
+    }
+    (ended_on_pipe && !cells.is_empty()).then_some(cells)
+}
+
+fn is_separator(cells: &[&str]) -> bool {
+    cells.iter().all(|c| {
+        let d = c.trim_matches(':');
+        d.len() >= 3 && d.chars().all(|ch| ch == '-')
+    })
+}
+
+/// Fichier texte « brut » (autre qu'un .txt) : aucune mise en forme, une ligne = un bloc.
+pub fn from_plain(text: &str) -> Vec<Block> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut lines: Vec<&str> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    if lines.len() > 1 && lines.last() == Some(&"") {
+        lines.pop();
+    }
     lines
         .into_iter()
-        .map(|line| {
-            let mut rest = line;
-            let mut align = Align::Left;
-            for (tag, a) in [("[CENTRE]", Align::Center), ("[DROITE]", Align::Right)] {
-                if let Some(r) = rest.strip_prefix(tag) {
-                    rest = r.strip_prefix(' ').unwrap_or(r);
-                    align = a;
-                }
-            }
-            let mut kind = Kind::P;
-            if let Some(r) = rest.strip_prefix("• ") {
-                kind = Kind::Ul;
-                rest = r;
-            } else if let Some(n) = looks_like_number_prefix(rest) {
-                kind = Kind::Ol;
-                rest = &rest[n..];
-            } else if let Some(r) = rest.strip_prefix('\\') {
-                if r.starts_with('•') || r.starts_with(|c: char| c.is_ascii_digit()) {
-                    rest = r;
-                }
-            }
-            Block { kind, align, runs: parse_inline(rest) }
+        .map(|l| Block {
+            runs: if l.is_empty() { vec![] } else { vec![Run { text: l.to_string(), ..Default::default() }] },
+            ..Default::default()
         })
         .collect()
+}
+
+/// Blocs -> texte brut, avec la fin de ligne d'origine (`\r\n` ou `\n`).
+pub fn to_plain(blocks: &[Block], eol: &str, final_newline: bool) -> String {
+    let lines: Vec<String> = blocks
+        .iter()
+        .flat_map(|b| {
+            if b.kind == Kind::Table {
+                b.rows
+                    .iter()
+                    .map(|row| row.iter().map(|c| c.iter().map(|r| r.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\t"))
+                    .collect::<Vec<_>>()
+            } else {
+                vec![b.runs.iter().map(|r| r.text.as_str()).collect::<String>()]
+            }
+        })
+        .collect();
+    let mut out = lines.join(eol);
+    if final_newline && !lines.is_empty() {
+        out.push_str(eol);
+    }
+    out
 }
 
 /// Texte brut (aperçu, recherche).
@@ -375,7 +583,17 @@ pub fn from_txt(text: &str) -> Vec<Block> {
 pub fn plain_text(blocks: &[Block]) -> String {
     blocks
         .iter()
-        .map(|b| b.runs.iter().map(|r| r.text.as_str()).collect::<String>())
+        .map(|b| {
+            if b.kind == Kind::Table {
+                b.rows
+                    .iter()
+                    .map(|row| row.iter().map(|c| c.iter().map(|r| r.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\t"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                b.runs.iter().map(|r| r.text.as_str()).collect::<String>()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -454,6 +672,77 @@ mod tests {
                 run(" x"),
             ]
         );
+    }
+
+    fn cell(t: &str) -> Vec<Run> {
+        if t.is_empty() { vec![] } else { vec![run(t)] }
+    }
+
+    #[test]
+    fn liens() {
+        let blocks = vec![Block {
+            runs: vec![
+                run("voir "),
+                Run { link: Some("https://exemple.fr/a?b=1".into()), ..run("ce site") },
+                Run { link: Some("https://exemple.fr/a?b=1".into()), b: true, ..run(" génial") },
+                run(" fin"),
+            ],
+            ..Default::default()
+        }];
+        let t = to_txt(&blocks);
+        assert_eq!(t, "voir [LIEN:https://exemple.fr/a?b=1]ce site** génial[/LIEN]** fin\r\n");
+        roundtrip(blocks);
+        assert_eq!(normalize_link("www.a.fr/x]y z"), Some("https://www.a.fr/x%5Dy%20z".into()));
+        assert_eq!(normalize_link("javascript:alert(1)"), None);
+        assert_eq!(normalize_link("https://"), None);
+        // un lien invalide dans le fichier reste du texte
+        assert_eq!(plain_text(&from_txt("[LIEN:javascript:x]a[/LIEN]")), "[LIEN:javascript:x]a");
+        roundtrip(vec![Block { runs: vec![run("[LIEN:texte] tel quel")], ..Default::default() }]);
+    }
+
+    #[test]
+    fn tableaux() {
+        let blocks = vec![
+            Block { runs: vec![run("avant")], ..Default::default() },
+            Block {
+                kind: Kind::Table,
+                header: true,
+                rows: vec![
+                    vec![vec![Run { b: true, ..run("Nom") }], cell("Prix")],
+                    vec![cell("pain | beurre"), cell("2,50 €")],
+                    vec![cell(""), vec![Run { link: Some("https://a.fr".into()), ..run("lien") }]],
+                ],
+                ..Default::default()
+            },
+            Block { runs: vec![run("| pas un tableau |")], ..Default::default() },
+            Block { runs: vec![run("a \\| b")], ..Default::default() },
+        ];
+        let t = to_txt(&blocks);
+        assert!(t.contains("| **Nom** | Prix |\r\n| --- | --- |\r\n| pain \\| beurre | 2,50 € |\r\n"), "{t}");
+        assert!(t.contains("\\| pas un tableau |"), "{t}");
+        roundtrip(blocks);
+
+        // tableau écrit à la main (style Markdown), cellules manquantes complétées
+        let b = from_txt("|a|b|\n|:---|---:|\n|c|\ntexte");
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[0].kind, Kind::Table);
+        assert!(b[0].header);
+        assert_eq!(b[0].rows, vec![vec![cell("a"), cell("b")], vec![cell("c"), cell("")]]);
+        assert_eq!(plain_text(&b), "a\tb\nc\t\ntexte");
+
+        let mut bad = vec![Block { kind: Kind::Table, rows: vec![vec![], vec![cell("x")], vec![cell("y"), cell("z")]], ..Default::default() }];
+        sanitize_blocks(&mut bad);
+        assert_eq!(bad[0].rows, vec![vec![cell("x"), cell("")], vec![cell("y"), cell("z")]]);
+    }
+
+    #[test]
+    fn texte_brut() {
+        let b = from_plain("{\n  \"a\": \"**x** __y__ [COULEUR:#fff]\"\n}\n");
+        assert_eq!(b.len(), 3);
+        assert_eq!(b[1].runs[0].text, "  \"a\": \"**x** __y__ [COULEUR:#fff]\"");
+        assert_eq!(to_plain(&b, "\n", true), "{\n  \"a\": \"**x** __y__ [COULEUR:#fff]\"\n}\n");
+        assert_eq!(to_plain(&b, "\r\n", false), "{\r\n  \"a\": \"**x** __y__ [COULEUR:#fff]\"\r\n}");
+        assert!(from_plain("").is_empty());
     }
 
     #[test]

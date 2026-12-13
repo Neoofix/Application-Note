@@ -32,11 +32,36 @@ pub struct Note {
 pub struct Settings {
     pub dark: bool,
     pub confirmations: bool,
+    /// Couleur d'accent (#rrggbb) ; vide = jaune d'origine.
+    pub accent: String,
+    pub editor_size: u32,
+    /// Police par défaut de l'éditeur ; vide = police du système.
+    pub editor_font: String,
+    /// "normal", "large" ou "full"
+    pub page_width: String,
+    pub spellcheck: bool,
+    /// Dossier où « Enregistrer » crée les fichiers ; None = Bureau.
+    pub save_dir: Option<String>,
+    /// Proposer de faire de Notes l'application par défaut des .txt.
+    pub ask_default: bool,
+    /// Chercher une mise à jour au démarrage.
+    pub auto_update: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { dark: true, confirmations: true }
+        Settings {
+            dark: true,
+            confirmations: true,
+            accent: String::new(),
+            editor_size: 16,
+            editor_font: String::new(),
+            page_width: "normal".into(),
+            spellcheck: false,
+            save_dir: None,
+            ask_default: true,
+            auto_update: true,
+        }
     }
 }
 
@@ -111,17 +136,46 @@ fn unique_path(dir: &Path, stem: &str, ext: &str, current: Option<&Path>) -> Pat
     }
 }
 
-/// Lit un .txt (UTF-8, sinon ANSI Windows) et renvoie (titre, blocs).
-pub fn read_txt(path: &Path) -> io::Result<(String, Vec<Block>)> {
-    let bytes = fs::read(path)?;
-    let text = match String::from_utf8(bytes) {
+/// Taille maximale d'un fichier ouvert (au-delà, l'éditeur deviendrait trop lent).
+const MAX_FILE: u64 = 20 * 1024 * 1024;
+
+/// Seuls les .txt utilisent les marqueurs de mise en forme ; les autres fichiers
+/// (.md, .json, .log, .py…) sont lus et écrits tels quels, comme dans le Bloc-notes.
+pub fn is_rich(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+}
+
+/// Décode un fichier texte : UTF-8, UTF-16 (avec BOM) ou ANSI Windows.
+/// Renvoie une erreur si le fichier ressemble à un fichier binaire (image, programme…).
+pub fn decode_text(bytes: &[u8]) -> io::Result<String> {
+    if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
+        if enc != encoding_rs::UTF_8 {
+            return Ok(enc.decode_without_bom_handling(&bytes[bom..]).0.into_owned());
+        }
+    }
+    let head = &bytes[..bytes.len().min(8192)];
+    if head.contains(&0) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "ce n'est pas un fichier texte"));
+    }
+    Ok(match String::from_utf8(bytes.to_vec()) {
         Ok(t) => t,
         Err(e) => encoding_rs::WINDOWS_1252.decode(e.as_bytes()).0.into_owned(),
-    };
+    })
+}
+
+/// Lit un fichier texte et renvoie (titre, blocs).
+pub fn read_txt(path: &Path) -> io::Result<(String, Vec<Block>)> {
+    if fs::metadata(path)?.len() > MAX_FILE {
+        return Err(io::Error::other("le fichier est trop gros (plus de 20 Mo)"));
+    }
+    let text = decode_text(&fs::read(path)?)?;
     let mut title = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Sans titre".into());
+    if !is_rich(path) {
+        return Ok((title, txt::from_plain(&text)));
+    }
     // Fichiers créés par l'ancienne version Python : "Titre\n=====\n\ncontenu"
     let lines: Vec<&str> = text.trim_start_matches('\u{feff}').splitn(4, '\n').collect();
     let body = if lines.len() >= 2 && {
@@ -247,18 +301,20 @@ impl Store {
         if let Some(p) = path {
             return Ok(p);
         }
-        let desktop = dirs::desktop_dir()
-            .filter(|d| d.is_dir())
+        let chosen = self.data.settings.save_dir.as_ref().map(PathBuf::from).filter(|d| d.is_dir());
+        let dir = chosen
+            .or_else(|| dirs::desktop_dir().filter(|d| d.is_dir()))
             .or_else(dirs::home_dir)
             .ok_or("Impossible de trouver le Bureau.")?;
         let note = self.find_mut(id)?;
-        let path = unique_path(&desktop, &file_stem_for(&note.title), "txt", None);
+        let path = unique_path(&dir, &file_stem_for(&note.title), "txt", None);
         write_note_file(note, &path)?;
         Ok(path.to_string_lossy().into_owned())
     }
 
     /// Ouvre un fichier : s'il est déjà lié à une note, la recharge ; sinon crée une note liée.
     pub fn open_file(&mut self, path: &Path) -> Result<Note, String> {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let path = fs::canonicalize(path).map(simplify_path).unwrap_or_else(|_| path.to_path_buf());
         if let Some(n) = self
             .data
@@ -270,7 +326,7 @@ impl Store {
             let id = n.id;
             return self.refresh_from_disk(id);
         }
-        let (title, blocks) = read_txt(&path).map_err(|e| format!("Impossible d'ouvrir le fichier : {e}"))?;
+        let (title, blocks) = read_txt(&path).map_err(|e| format!("Impossible d'ouvrir « {name} » : {e}"))?;
         let note = Note {
             id: self.new_id(),
             title,
@@ -308,7 +364,16 @@ fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
             }
         }
     }
-    fs::write(&target, txt::to_txt(&note.blocks))
+    let content = if is_rich(&target) {
+        txt::to_txt(&note.blocks)
+    } else {
+        // fichier brut : on garde ses fins de ligne (Windows ou Unix)
+        let old = fs::read(&target).ok().and_then(|b| decode_text(&b).ok()).unwrap_or_default();
+        let eol = if old.contains("\r\n") || !old.contains('\n') { "\r\n" } else { "\n" };
+        let final_newline = old.is_empty() || old.ends_with('\n');
+        txt::to_plain(&note.blocks, eol, final_newline)
+    };
+    fs::write(&target, content)
         .map_err(|e| format!("Impossible d'enregistrer « {} » : {e}", target.display()))?;
     note.path = Some(target.to_string_lossy().into_owned());
     note.synced = mtime_ms(&target);
@@ -381,6 +446,49 @@ mod tests {
         let s2 = Store::load(dir.join("data"));
         assert_eq!(s2.data.notes.len(), 1);
         assert!(s2.data.settings.dark);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn fichiers_bruts() {
+        let dir = tmp("brut");
+        let mut s = Store::load(dir.join("data"));
+        let json = dir.join("config.json");
+        fs::write(&json, "{\n  \"__init__\": \"**a**\"\n}").unwrap();
+        let note = s.open_file(&json).unwrap();
+        assert_eq!(note.title, "config");
+        assert_eq!(txt::plain_text(&note.blocks), "{\n  \"__init__\": \"**a**\"\n}");
+        assert!(!note.blocks[1].runs[0].b);
+        // la mise en forme n'est jamais écrite dans un fichier brut, et les fins de ligne sont gardées
+        let mut blocks = note.blocks.clone();
+        blocks[1].runs[0].b = true;
+        s.update(note.id, "config".into(), blocks).unwrap();
+        assert_eq!(fs::read_to_string(&json).unwrap(), "{\n  \"__init__\": \"**a**\"\n}");
+
+        // UTF-16 (ex. fichiers .reg ou certains .log Windows)
+        let f16 = dir.join("utf16.log");
+        let mut bytes = vec![0xFF, 0xFE];
+        for u in "héllo\r\nmonde".encode_utf16() {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        fs::write(&f16, bytes).unwrap();
+        assert_eq!(txt::plain_text(&s.open_file(&f16).unwrap().blocks), "héllo\nmonde");
+
+        // fichier binaire refusé
+        let bin = dir.join("image.png");
+        fs::write(&bin, [0x89, b'P', b'N', b'G', 0, 0, 1]).unwrap();
+        assert!(s.open_file(&bin).unwrap_err().contains("pas un fichier texte"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dossier_d_enregistrement() {
+        let dir = tmp("dossier");
+        let mut s = Store::load(dir.join("data"));
+        s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
+        let id = s.create().id;
+        let p = s.save_to_desktop(id, "Ma note".into(), vec![para("x", false)]).unwrap();
+        assert_eq!(PathBuf::from(p), dir.join("Ma note.txt"));
         fs::remove_dir_all(&dir).unwrap();
     }
 
