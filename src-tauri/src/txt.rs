@@ -32,7 +32,7 @@ pub struct Run {
 }
 
 impl Run {
-    fn same_style(&self, o: &Run) -> bool {
+    pub fn same_style(&self, o: &Run) -> bool {
         self.b == o.b
             && self.i == o.i
             && self.u == o.u
@@ -142,6 +142,9 @@ fn sanitize_runs(runs: &mut Vec<Run>) {
 /// Les caractères qui gêneraient le format .txt sont encodés (%5D…).
 pub fn normalize_link(url: &str) -> Option<String> {
     let url = url.trim();
+    if let Some(name) = url.strip_prefix("wiki:") {
+        return wiki_name(name).map(|n| format!("wiki:{n}"));
+    }
     let lower = url.to_ascii_lowercase();
     let full = if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") {
         url.to_string()
@@ -164,6 +167,43 @@ pub fn normalize_link(url: &str) -> Option<String> {
     }
     let after_scheme = out.split_once(':').map(|(_, r)| r.trim_start_matches('/')).unwrap_or("");
     (out.len() <= 2048 && !after_scheme.is_empty()).then_some(out)
+}
+
+/// Nom d'une note visé par un lien interne `[[Nom]]` (sans `[`, `]`, `|` ni retour à la ligne).
+pub fn wiki_name(name: &str) -> Option<String> {
+    let n: String = name.chars().filter(|c| !c.is_control() && !matches!(c, '[' | ']' | '|')).collect();
+    let n = n.trim();
+    (!n.is_empty() && n.chars().count() <= 200).then(|| n.to_string())
+}
+
+/// Lien interne : `wiki:Nom` -> Some("Nom").
+pub fn wiki_target(link: Option<&str>) -> Option<&str> {
+    link.and_then(|l| l.strip_prefix("wiki:"))
+}
+
+/// `[[Nom]]` ou `[[Nom|texte affiché]]` au début de `rest` -> (longueur, run).
+pub fn parse_wiki(rest: &str, style: &Run) -> Option<(usize, Run)> {
+    let inner_end = rest.strip_prefix("[[")?.find("]]")?;
+    let inner = &rest[2..2 + inner_end];
+    if inner.contains('\n') || inner.contains('[') {
+        return None;
+    }
+    let (target, alias) = match inner.split_once('|') {
+        Some((t, a)) => (t, Some(a.trim())),
+        None => (inner, None),
+    };
+    let name = wiki_name(target)?;
+    let text = alias.filter(|a| !a.is_empty()).unwrap_or(&name).to_string();
+    Some((inner_end + 4, Run { text, link: Some(format!("wiki:{name}")), ..style.clone() }))
+}
+
+/// Texte écrit pour un lien interne.
+pub fn wiki_text(target: &str, text: &str) -> String {
+    if text == target {
+        format!("[[{target}]]")
+    } else {
+        format!("[[{target}|{}]]", text.replace(['[', ']', '|'], ""))
+    }
 }
 
 fn normalize_color(c: &str) -> Option<String> {
@@ -209,7 +249,8 @@ fn escape_into(out: &mut String, text: &str, in_cell: bool) {
             }
             '[' => {
                 let rest: String = chars[idx + 1..].iter().take(10).collect();
-                if TAGS.iter().any(|t| rest.starts_with(t)) {
+                // « [[ » serait lu comme un lien vers une note
+                if rest.starts_with('[') || TAGS.iter().any(|t| rest.starts_with(t)) {
                     out.push_str("\\[");
                 } else {
                     out.push('[');
@@ -224,6 +265,9 @@ fn escape_into(out: &mut String, text: &str, in_cell: bool) {
 fn write_runs(out: &mut String, runs: &[Run], in_cell: bool) {
     let mut cur = Run::default();
     for r in runs.iter().filter(|r| !r.text.is_empty()) {
+        // lien interne [[Note]] : écrit tel quel, les autres liens avec [LIEN:…]
+        let wiki = wiki_target(r.link.as_deref());
+        let r = &Run { link: if wiki.is_some() { None } else { r.link.clone() }, ..r.clone() };
         if cur.link != r.link {
             if cur.link.is_some() {
                 out.push_str("[/LIEN]");
@@ -265,7 +309,10 @@ fn write_runs(out: &mut String, runs: &[Run], in_cell: bool) {
         if cur.i != r.i {
             out.push('*');
         }
-        escape_into(out, &r.text, in_cell);
+        match wiki {
+            Some(t) => out.push_str(&wiki_text(t, &r.text)),
+            None => escape_into(out, &r.text, in_cell),
+        }
         cur = r.style_only();
     }
     if cur.i {
@@ -425,6 +472,13 @@ fn parse_inline(s: &str) -> Vec<Run> {
             st.i = !st.i;
             i += 1;
             continue;
+        } else if c == '[' && rest.starts_with("[[") {
+            if let Some((len, run)) = parse_wiki(rest, &st) {
+                flush(&mut buf, &st, &mut runs);
+                runs.push(run);
+                i += len;
+                continue;
+            }
         } else if c == '[' {
             if let Some((len, tag)) = parse_tag(rest) {
                 flush(&mut buf, &st, &mut runs);
@@ -513,7 +567,7 @@ pub fn from_txt(text: &str) -> Vec<Block> {
 }
 
 /// Toutes les rangées d'un tableau ont le même nombre de cellules.
-fn square(t: &mut Block) {
+pub(crate) fn square(t: &mut Block) {
     let cols = t.rows.iter().map(Vec::len).max().unwrap_or(0);
     for row in &mut t.rows {
         row.resize_with(cols, Vec::new);
@@ -521,7 +575,7 @@ fn square(t: &mut Block) {
 }
 
 /// `| a | b |` -> ["a", "b"] ; None si la ligne n'est pas une rangée de tableau.
-fn split_table_row(line: &str) -> Option<Vec<&str>> {
+pub(crate) fn split_table_row(line: &str) -> Option<Vec<&str>> {
     let line = line.trim_end();
     if !line.starts_with('|') || line.len() < 2 {
         return None;
@@ -545,7 +599,7 @@ fn split_table_row(line: &str) -> Option<Vec<&str>> {
     (ended_on_pipe && !cells.is_empty()).then_some(cells)
 }
 
-fn is_separator(cells: &[&str]) -> bool {
+pub(crate) fn is_separator(cells: &[&str]) -> bool {
     cells.iter().all(|c| {
         let d = c.trim_matches(':');
         d.len() >= 3 && d.chars().all(|ch| ch == '-')
@@ -766,5 +820,19 @@ mod tests {
         assert_eq!(b.len(), 2);
         assert_eq!(plain_text(&b), "ligne 1\nligne 2");
         assert!(from_txt("").is_empty());
+    }
+
+    #[test]
+    fn liens_entre_notes() {
+        let blocks = from_txt("Voir [[Idées]], [[Plan|le plan]] et \\[[pas un lien]].\r\n");
+        let runs = &blocks[0].runs;
+        assert_eq!(runs[1].link.as_deref(), Some("wiki:Idées"));
+        assert_eq!(runs[1].text, "Idées");
+        assert_eq!(runs[3].link.as_deref(), Some("wiki:Plan"));
+        assert_eq!(runs[3].text, "le plan");
+        assert!(plain_text(&blocks).ends_with("et [[pas un lien]]."));
+        assert_eq!(to_txt(&blocks), "Voir [[Idées]], [[Plan|le plan]] et \\[[pas un lien]].\r\n");
+        assert_eq!(normalize_link("wiki: a]b|c "), Some("wiki:abc".into()));
+        assert_eq!(normalize_link("wiki:  "), None);
     }
 }

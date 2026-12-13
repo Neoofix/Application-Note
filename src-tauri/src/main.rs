@@ -1,7 +1,10 @@
 // Pas de console noire en version finale sous Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod md;
 mod office;
+mod project;
+mod run;
 mod store;
 mod txt;
 mod update;
@@ -85,11 +88,209 @@ fn app_ready(window: WebviewWindow) {
 }
 
 #[tauri::command]
-fn create_note(db: State<Db>) -> Result<Note, String> {
+fn create_note(db: State<Db>, ext: Option<String>) -> Result<Note, String> {
     let mut store = lock(&db);
-    let note = store.create();
+    let mut note = store.create(ext.as_deref());
+    // nouveau fichier de code : un petit programme « Bonjour ! » pour commencer
+    if let Some(e) = note.ext.clone().filter(|e| office::Format::from_ext(e).is_none() && e != "md") {
+        let code = project::starter_code(&e, "Main");
+        if !code.is_empty() {
+            note.blocks = txt::from_plain(&code);
+            if let Some(n) = store.data.notes.iter_mut().find(|n| n.id == note.id) {
+                n.blocks = note.blocks.clone();
+            }
+        }
+    }
     persist(&store)?;
     Ok(note)
+}
+
+#[tauri::command]
+fn set_note_md(db: State<Db>, id: u64, on: bool) -> Result<Note, String> {
+    let mut store = lock(&db);
+    let note = store.set_md(id, on)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+/* ------------------------------ projets ------------------------------ */
+
+fn ok_dir(p: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(p);
+    if p.is_dir() { Ok(p) } else { Err("Ce dossier n'existe plus.".into()) }
+}
+
+#[tauri::command]
+fn project_list(path: String) -> Result<Vec<project::Entry>, String> {
+    project::list_dir(&ok_dir(&path)?)
+}
+
+#[tauri::command]
+fn project_create(name: String, parent: Option<String>) -> Result<String, String> {
+    project::create_project(parent.as_deref().map(Path::new), &name).map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn pick_folder(app: AppHandle, title: String) -> Option<String> {
+    app.dialog()
+        .file()
+        .set_title(title)
+        .blocking_pick_folder()
+        .and_then(|f| f.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Crée un fichier dans le projet et l'ouvre.
+#[tauri::command]
+fn project_new_file(app: AppHandle, dir: String, name: String, ext: String) -> Result<Note, String> {
+    let path = project::create_file(&ok_dir(&dir)?, &name, &ext)?;
+    open_path(&app, &path)
+}
+
+#[tauri::command]
+fn project_new_folder(dir: String, name: String) -> Result<String, String> {
+    project::create_folder(&ok_dir(&dir)?, &name).map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn project_rename(db: State<Db>, path: String, name: String) -> Result<String, String> {
+    let from = PathBuf::from(&path);
+    let to = project::rename(&from, &name)?;
+    let mut store = lock(&db);
+    store.moved(&from, &to);
+    persist(&store)?;
+    Ok(to.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn project_move(db: State<Db>, path: String, dir: String) -> Result<String, String> {
+    let from = PathBuf::from(&path);
+    let to = project::move_into(&from, &ok_dir(&dir)?)?;
+    let mut store = lock(&db);
+    store.moved(&from, &to);
+    persist(&store)?;
+    Ok(to.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn project_delete(db: State<Db>, path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    project::delete(&p)?;
+    let mut store = lock(&db);
+    store.forget_under(&p);
+    persist(&store)
+}
+
+#[tauri::command]
+async fn project_search(root: String, query: String) -> Result<Vec<project::Hit>, String> {
+    let root = ok_dir(&root)?;
+    tauri::async_runtime::spawn_blocking(move || project::search(&root, &query)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn project_graph(root: String) -> Result<project::Graph, String> {
+    let root = ok_dir(&root)?;
+    tauri::async_runtime::spawn_blocking(move || project::graph(&root)).await.map_err(|e| e.to_string())
+}
+
+/// Lien `[[Nom]]` : ouvre la note du projet portant ce nom (None si elle n'existe pas).
+#[tauri::command]
+fn project_find_note(app: AppHandle, root: String, name: String) -> Result<Option<Note>, String> {
+    match project::find_note(&ok_dir(&root)?, &name) {
+        Some(p) => open_path(&app, &p).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Ouvre un fichier de l'arbre dans Notes.
+#[tauri::command]
+fn open_path_cmd(app: AppHandle, path: String) -> Result<Note, String> {
+    open_path(&app, Path::new(&path))
+}
+
+/// Ouvre un fichier avec l'application de Windows (image, PDF…).
+#[tauri::command]
+fn open_external(path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    let r = std::process::Command::new("explorer").arg(&path).spawn();
+    #[cfg(not(windows))]
+    let r = std::process::Command::new("xdg-open").arg(&path).spawn();
+    r.map(|_| ()).map_err(|e| format!("Impossible d'ouvrir le fichier : {e}"))
+}
+
+/* ------------------------------ exécution ------------------------------ */
+
+fn start_steps(app: &AppHandle, steps: Vec<(PathBuf, Vec<std::ffi::OsString>)>, cwd: PathBuf, path: std::ffi::OsString) {
+    let (a, b) = (app.clone(), app.clone());
+    app.state::<run::Runner>().start(
+        steps,
+        cwd,
+        path,
+        move |o| {
+            let _ = a.emit("run-output", o);
+        },
+        move |e| {
+            let _ = b.emit("run-exit", e);
+        },
+    );
+}
+
+/// Lance le code de la note. Une note pas encore enregistrée est lancée depuis un fichier temporaire.
+#[tauri::command]
+fn run_code(app: AppHandle, db: State<Db>, id: u64, text: String) -> Result<(), String> {
+    let (path, ext, title) = {
+        let store = lock(&db);
+        let n = store.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
+        (n.path.clone(), n.ext.clone(), n.title.clone())
+    };
+    let work = std::env::temp_dir().join("notes-execution");
+    let file = match path.map(PathBuf::from).filter(|p| p.exists()) {
+        Some(p) => p,
+        None => {
+            let ext = ext.unwrap_or_else(|| "txt".into());
+            let dir = work.join(id.to_string());
+            let _ = std::fs::create_dir_all(&dir);
+            let stem = store::stem_for(&title, &ext);
+            let f = dir.join(format!("{stem}.{ext}"));
+            std::fs::write(&f, text).map_err(|e| e.to_string())?;
+            f
+        }
+    };
+    let ext = file.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if matches!(ext.as_str(), "html" | "htm" | "svg") {
+        return open_external(file.to_string_lossy().into_owned());
+    }
+    let build = work.join("compilation");
+    let _ = std::fs::create_dir_all(&build);
+    let sys_path = run::fresh_path();
+    let steps = run::plan(&file, &build, &sys_path)?;
+    let cwd = file.parent().map(Path::to_path_buf).unwrap_or(build);
+    start_steps(&app, steps, cwd, sys_path);
+    Ok(())
+}
+
+#[tauri::command]
+fn run_stop(runner: State<run::Runner>) -> bool {
+    runner.stop()
+}
+
+#[tauri::command]
+fn run_input(runner: State<run::Runner>, text: String) -> Result<(), String> {
+    runner.input(&text)
+}
+
+#[tauri::command]
+async fn code_tools() -> Vec<run::ToolState> {
+    tauri::async_runtime::spawn_blocking(run::tools_state).await.unwrap_or_default()
+}
+
+/// Installe un compilateur / interpréteur avec winget (la progression s'affiche dans la console).
+#[tauri::command]
+fn install_tool(app: AppHandle, id: String) -> Result<(), String> {
+    let path = run::fresh_path();
+    let steps = run::install_steps(&id, &path)?;
+    start_steps(&app, steps, std::env::temp_dir(), path);
+    Ok(())
 }
 
 #[tauri::command]
@@ -312,6 +513,7 @@ fn main() {
                 });
             }
             app.manage(startup);
+            app.manage(run::Runner::default());
 
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
@@ -335,6 +537,25 @@ fn main() {
             boot,
             app_ready,
             create_note,
+            set_note_md,
+            project_list,
+            project_create,
+            pick_folder,
+            project_new_file,
+            project_new_folder,
+            project_rename,
+            project_move,
+            project_delete,
+            project_search,
+            project_graph,
+            project_find_note,
+            open_path_cmd,
+            open_external,
+            run_code,
+            run_stop,
+            run_input,
+            code_tools,
+            install_tool,
             get_note,
             update_note,
             delete_note,

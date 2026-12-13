@@ -1,0 +1,197 @@
+"use strict";
+
+/* ================== Partie IDE : exécuter le code ==================
+   Bouton « Exécuter » (F5) : le Rust lance le programme (en compilant d'abord
+   pour C, C++, Rust) et envoie sa sortie au fil de l'eau dans la console. */
+
+const con = {
+  box: $("console"), out: $("conOut"), input: $("conIn"), state: $("conState"), grip: $("conGrip"),
+  running: false, installing: null, height: 230, wanted: false,
+};
+
+/** Langages que Notes sait lancer (ou ouvrir, pour le HTML). */
+const RUNNABLE = new Set(["py", "pyw", "js", "mjs", "cjs", "ts", "mts", "c", "cpp", "cc", "cxx", "cs", "java", "go", "rs", "php", "rb", "lua", "dart", "sh", "bat", "cmd", "ps1", "html", "htm"]);
+const isRunnable = (n) => !!n && RUNNABLE.has(noteExt(n));
+
+function showConsole(show = true) {
+  con.wanted = show;
+  con.box.hidden = !show;
+  if (show) con.box.style.height = con.height + "px";
+  requestAnimationFrame(() => { if (!el.codeHost.hidden) code.refresh(); });
+}
+/** La console n'est visible que sur une note de code qu'on peut lancer (ou pendant une installation). */
+function syncConsole(runnable) {
+  const show = con.wanted && (runnable || con.running || !!con.installing);
+  if (con.box.hidden === !show) return;
+  con.box.hidden = !show;
+  if (show) con.box.style.height = con.height + "px";
+}
+function conWrite(text, cls = "") {
+  const atBottom = con.out.scrollHeight - con.out.scrollTop - con.out.clientHeight < 40;
+  const last = con.out.lastChild;
+  if (last && last.className === cls && last.textContent.length < 20000) last.textContent += text;
+  else {
+    const span = document.createElement("span");
+    if (cls) span.className = cls;
+    span.textContent = text;
+    con.out.appendChild(span);
+  }
+  // on garde les 4000 derniers morceaux
+  while (con.out.childNodes.length > 4000) con.out.firstChild.remove();
+  if (atBottom) con.out.scrollTop = con.out.scrollHeight;
+}
+function conState(text, kind = "") {
+  con.state.textContent = text;
+  con.state.className = "con-state " + kind;
+}
+function setRunning(on) {
+  con.running = on;
+  $("conStop").disabled = !on;
+  el.btnRun.classList.toggle("busy", on);
+  el.btnRun.querySelector("span").textContent = on ? "En cours…" : "Exécuter";
+}
+
+async function runCode() {
+  const n = active();
+  if (!n || !isPlainNote(n) || el.sheet.hidden) return;
+  if (!isRunnable(n)) { toast(`Notes ne sait pas lancer les fichiers ${noteLang(n).name}.`, "info"); return; }
+  await flush();
+  const html = /^html?$/.test(noteExt(n));
+  if (!html) {
+    showConsole(true);
+    con.out.textContent = "";
+    conState("Démarrage…", "busy");
+    setRunning(true);
+  }
+  try {
+    await invoke("run_code", { id: n.id, text: code.getText() });
+    if (html) toast("Page ouverte dans le navigateur", "ok");
+    else { conState("En cours…", "busy"); con.input.focus(); }
+  } catch (e) {
+    setRunning(false);
+    const msg = String(e);
+    const missing = msg.match(/^MANQUE:(\w*):(.*)$/);
+    if (missing) {
+      conState("Outil manquant", "err");
+      conWrite(missing[2] + "\n", "c-err");
+      askInstall(missing[1], missing[2]);
+    } else {
+      conState("Erreur", "err");
+      conWrite(msg + "\n", "c-err");
+    }
+  }
+}
+
+async function askInstall(id, msg) {
+  if (!id) return;
+  const res = await modal({
+    className: "ask-default",
+    html: `<div class="ad-ic">${svg("box")}</div>
+      <h3>${esc(msg)}</h3>
+      <p>Notes peut l'installer pour toi avec winget (le gestionnaire d'applications de Windows).<br>Le téléchargement peut prendre quelques minutes ; Windows peut te demander l'autorisation.</p>`,
+    actions: [{ label: "Plus tard", kind: "ghost", value: false }, { label: "Installer", kind: "primary", value: true, primary: true }],
+  });
+  if (res.value) installTool(id);
+}
+
+async function installTool(id) {
+  if (con.running) { toast("Attends la fin du programme en cours.", "info"); return; }
+  showConsole(true);
+  con.out.textContent = "";
+  conWrite("Installation avec winget… (ne ferme pas Notes)\n", "c-cmd");
+  conState("Installation…", "busy");
+  con.installing = id;
+  setRunning(true);
+  renderTools();
+  try { await invoke("install_tool", { id }); } catch (e) {
+    con.installing = null;
+    setRunning(false);
+    conState("Erreur", "err");
+    conWrite(String(e) + "\n", "c-err");
+    renderTools();
+  }
+}
+
+listen("run-output", (e) => {
+  const o = e.payload;
+  // winget affiche des barres de progression avec des retours chariot : on garde la dernière ligne
+  const text = con.installing ? o.text.replace(/[^\n]*\r(?!\n)/g, "").replace(/[█▒]+/g, "") : o.text;
+  if (text) conWrite(text, o.cmd ? "c-cmd" : o.err ? "c-err" : "");
+});
+listen("run-exit", (e) => {
+  const x = e.payload;
+  setRunning(false);
+  const s = x.ms < 1000 ? `${x.ms} ms` : `${(x.ms / 1000).toFixed(1).replace(".", ",")} s`;
+  if (con.installing) {
+    const ok = x.code === 0;
+    conWrite(ok ? "\nInstallation terminée.\n" : `\nL'installation a échoué (code ${x.code ?? "?"}).\n`, ok ? "c-ok" : "c-err");
+    conState(ok ? "Installé" : "Échec", ok ? "ok" : "err");
+    if (ok) toast("Outil installé : tu peux lancer ton code !", "ok");
+    con.installing = null;
+    refreshTools();
+    return;
+  }
+  if (x.code === 0) { conState(`Terminé · ${s}`, "ok"); conWrite(`\n— Terminé en ${s} —\n`, "c-dim"); }
+  else { conState(`Erreur (code ${x.code ?? "?"}) · ${s}`, "err"); conWrite(`\n— Le programme s'est arrêté avec le code ${x.code ?? "?"} —\n`, "c-dim"); }
+});
+
+async function stopRun() {
+  if (!con.running) return;
+  await invoke("run_stop");
+  setRunning(false);
+  conState("Arrêté", "err");
+  conWrite("\n— Arrêté —\n", "c-dim");
+  con.installing = null;
+}
+
+con.input.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const text = con.input.value;
+  con.input.value = "";
+  conWrite(text + "\n", "c-in");
+  invoke("run_input", { text: text + "\n" }).catch((err) => conWrite(String(err) + "\n", "c-err"));
+});
+el.btnRun.addEventListener("click", () => (con.running && !con.installing ? stopRun() : runCode()));
+$("conRun").addEventListener("click", runCode);
+$("conStop").addEventListener("click", stopRun);
+$("conClear").addEventListener("click", () => { con.out.textContent = ""; });
+$("conClose").addEventListener("click", () => showConsole(false));
+$("conStop").disabled = true;
+
+// hauteur de la console : on tire le bord du haut
+con.grip.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  const y0 = e.clientY, h0 = con.box.offsetHeight;
+  const move = (ev) => {
+    con.height = Math.max(110, Math.min(innerHeight - 220, h0 + (y0 - ev.clientY)));
+    con.box.style.height = con.height + "px";
+  };
+  const up = () => {
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", up);
+    if (!el.codeHost.hidden) code.refresh();
+  };
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", up);
+});
+
+/* --- Paramètres › Programmation : outils installés --- */
+let toolsCache = null;
+async function refreshTools() {
+  try { toolsCache = await invoke("code_tools"); } catch { toolsCache = []; }
+  renderTools();
+}
+function renderTools() {
+  const box = settingsPanel && settingsPanel.dialog.querySelector("#sTools");
+  if (!box || !toolsCache) return;
+  box.innerHTML = toolsCache.map((t) => `
+    <div class="tool">
+      <span class="tool-dot ${t.installed ? "on" : ""}"></span>
+      <div class="tool-text"><b>${esc(t.name)}</b><small>${esc(t.langs)}${t.installed && t.path ? ` · <span class="tool-path" data-tip="${esc(t.path)}">installé</span>` : ""}</small></div>
+      ${t.installed ? `<span class="ok-pill">${svg("check")}Installé</span>`
+        : con.installing === t.id ? `<span class="muted">Installation…</span>`
+        : `<button class="btn" data-install="${t.id}">${svg("download")}<span>Installer</span></button>`}
+    </div>`).join("");
+  box.querySelectorAll("[data-install]").forEach((b) => b.addEventListener("click", () => installTool(b.dataset.install)));
+}

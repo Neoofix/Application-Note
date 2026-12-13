@@ -14,7 +14,12 @@
       <div class="brand">
         <img src="assets/logo.png" alt="" class="brand-logo">
         <span class="brand-name">Notes</span>
-        <button class="icon-btn accent" id="btnNew" data-tip="Nouvelle note (Ctrl+N)"><i data-icon="plus"></i></button>
+        <button class="icon-btn accent" id="btnNew" data-tip="Nouvelle note : texte, Markdown, Word, Python… (Ctrl+N)"><i data-icon="plus"></i></button>
+      </div>
+
+      <div class="side-tabs" id="sideTabs">
+        <button data-tab="notes"><i data-icon="notebook"></i><span>Notes</span></button>
+        <button data-tab="projet"><i data-icon="folder"></i><span>Projets</span></button>
       </div>
 
       <label class="search">
@@ -22,8 +27,25 @@
         <input id="search" type="text" placeholder="Rechercher une note…" autocomplete="off" spellcheck="false">
       </label>
 
-      <div class="list-head"><span id="count"></span></div>
-      <ul class="notes" id="notes"></ul>
+      <div class="side-pane" id="paneNotes">
+        <div class="list-head"><span id="count"></span></div>
+        <ul class="notes" id="notes"></ul>
+      </div>
+
+      <div class="side-pane" id="paneProject" hidden>
+        <div class="proj-head" id="projHead" hidden>
+          <button class="proj-name" id="projName" data-tip="Changer de projet"><i data-icon="folder"></i><span></span><i data-icon="chevron" class="chev"></i></button>
+          <div class="proj-actions">
+            <button class="mini-btn" id="projNewFile" data-tip="Nouvelle note ou fichier"><i data-icon="filePlus"></i></button>
+            <button class="mini-btn" id="projNewFolder" data-tip="Nouveau dossier"><i data-icon="folderPlus"></i></button>
+            <button class="mini-btn" id="projGraph" data-tip="Graphe des liens entre les notes"><i data-icon="graph"></i></button>
+            <button class="mini-btn" id="projRefresh" data-tip="Actualiser"><i data-icon="refresh"></i></button>
+          </div>
+        </div>
+        <div class="tree" id="tree" tabindex="0"></div>
+        <div class="proj-hits" id="projHits" hidden></div>
+        <div class="proj-empty" id="projEmpty" hidden></div>
+      </div>
 
       <div class="sidebar-foot">
         <span>par <strong>Neoofix</strong></span>
@@ -40,6 +62,7 @@
           <span class="save-state" id="saveState"><span class="save-dot"></span><span class="save-text"></span></span>
         </div>
         <div class="actions">
+          <button class="btn run" id="btnRun" hidden><i data-icon="play"></i><span>Exécuter</span></button>
           <button class="btn" id="btnOpen" data-tip="Ouvrir un fichier texte (.txt, .md, .json, .log…) — Ctrl+O"><i data-icon="folderOpen"></i><span>Ouvrir</span></button>
           <button class="btn primary" id="btnSave" data-tip="Enregistrer en .txt sur le Bureau (Ctrl+S)"><i data-icon="download"></i><span>Enregistrer</span></button>
           <button class="btn danger" id="btnDelete" data-tip="Supprimer la note"><i data-icon="trash"></i><span>Supprimer</span></button>
@@ -53,11 +76,22 @@
       <div class="toolbar-wrap">
         <div class="toolbar" id="toolbar">
           <div class="group">
-            <button class="tb" data-cmd="bold" data-tip="Gras (Ctrl+B)"><b>B</b></button>
-            <button class="tb" data-cmd="italic" data-tip="Italique (Ctrl+I)"><i class="serif-i">I</i></button>
-            <button class="tb" data-cmd="underline" data-tip="Souligné (Ctrl+U)"><u>U</u></button>
+            <label class="select" data-tip="Titre ou texte normal (astuce : « # » + espace)">
+              <select id="heading">
+                <option value="">Texte</option>
+                <option value="1">Titre 1</option>
+                <option value="2">Titre 2</option>
+                <option value="3">Titre 3</option>
+              </select>
+              <i data-icon="chevron"></i>
+            </label>
           </div>
           <div class="group">
+            <button class="tb" data-cmd="bold" data-tip="Gras (Ctrl+B)"><b>B</b></button>
+            <button class="tb" data-cmd="italic" data-tip="Italique (Ctrl+I)"><i class="serif-i">I</i></button>
+            <button class="tb no-md" data-cmd="underline" data-tip="Souligné (Ctrl+U)"><u>U</u></button>
+          </div>
+          <div class="group no-md">
             <button class="tb color-btn" id="btnColor" data-tip="Couleur du texte">
               <span class="color-a">A<span class="color-bar" id="colorBar"></span></span>
               <i data-icon="chevron" class="chev"></i>
@@ -100,7 +134,7 @@
             <button class="tb" data-cmd="insertUnorderedList" data-tip="Liste à puces"><i data-icon="list"></i></button>
             <button class="tb" data-cmd="insertOrderedList" data-tip="Liste numérotée"><i data-icon="listOrdered"></i></button>
           </div>
-          <div class="group">
+          <div class="group no-md">
             <button class="tb" data-cmd="justifyLeft" data-tip="Aligner à gauche"><i data-icon="alignLeft"></i></button>
             <button class="tb" data-cmd="justifyCenter" data-tip="Centrer"><i data-icon="alignCenter"></i></button>
             <button class="tb" data-cmd="justifyRight" data-tip="Aligner à droite"><i data-icon="alignRight"></i></button>
@@ -108,9 +142,10 @@
           <div class="group">
             <button class="tb" id="btnLink" data-tip="Insérer un lien (Ctrl+K)"><i data-icon="link"></i></button>
             <button class="tb" id="btnTable" data-tip="Insérer un tableau"><i data-icon="table"></i></button>
-            <button class="tb" id="btnCode" data-tip="Écrire du code (Python, JavaScript…) avec couleurs et numéros de ligne"><i data-icon="code"></i></button>
+            <button class="tb" id="btnCode" data-tip="Changer le type de la note : code (Python, C#…), Markdown, Word…"><i data-icon="code"></i></button>
           </div>
           <div class="group">
+            <button class="tb md-btn" id="btnMd"><span class="md-mark">M<i data-icon="download" class="md-arrow"></i></span></button>
             <button class="tb" data-cmd="removeFormat" data-tip="Effacer la mise en forme"><i data-icon="eraser"></i></button>
           </div>
         </div>
@@ -128,6 +163,7 @@
           </div>
           <div id="editor" class="editor" contenteditable="true" spellcheck="false" data-placeholder="Commence à écrire…  (astuce : « - » + espace pour une liste)"></div>
           <div id="codeHost" hidden></div>
+          <div class="backlinks" id="backlinks" hidden></div>
           <div class="table-bar" id="tableBar" hidden>
             <button class="tbb" data-act="row" data-tip="Ajouter une ligne en dessous (Entrée dans la dernière ligne)"><i data-icon="plus"></i>Ligne</button>
             <button class="tbb" data-act="col" data-tip="Ajouter une colonne à droite"><i data-icon="plus"></i>Colonne</button>
@@ -151,12 +187,27 @@
         </div>
       </section>
 
+      <section class="console" id="console" hidden>
+        <div class="con-grip" id="conGrip"></div>
+        <div class="con-head">
+          <span class="con-title"><i data-icon="terminal"></i>Console</span>
+          <span class="con-state" id="conState"></span>
+          <span class="cs-grow"></span>
+          <button class="mini-btn" id="conRun" data-tip="Relancer (F5)"><i data-icon="play"></i></button>
+          <button class="mini-btn" id="conStop" data-tip="Arrêter le programme"><i data-icon="stop"></i></button>
+          <button class="mini-btn" id="conClear" data-tip="Effacer"><i data-icon="eraser"></i></button>
+          <button class="mini-btn" id="conClose" data-tip="Fermer la console"><i data-icon="x"></i></button>
+        </div>
+        <pre class="con-out" id="conOut"></pre>
+        <label class="con-in"><i data-icon="chevronRight"></i><input id="conIn" type="text" placeholder="Écris ici puis Entrée pour répondre au programme (input, cin, Scanner…)" spellcheck="false" autocomplete="off"></label>
+      </section>
+
       <footer class="code-status" id="codeStatus" hidden>
         <button class="cs-lang" id="csLang"><span class="cs-dot"></span><span class="cs-name"></span></button>
         <span id="csPos"></span>
         <span id="csSel"></span>
         <span class="cs-grow"></span>
-        <span class="cs-hint">Ctrl+F rechercher · Ctrl+/ commenter · Alt+↑↓ déplacer · Ctrl+D dupliquer</span>
+        <span class="cs-hint">F5 exécuter · Ctrl+Espace suggestions · Ctrl+F rechercher · Ctrl+/ commenter · Ctrl+G ligne</span>
         <span id="csIndent"></span>
         <span id="csFile"></span>
       </footer>
@@ -180,13 +231,6 @@
     <div class="grid-pick" id="gridPick"></div>
   </div>
 
-  <!-- Choix du langage d'une note de code -->
-  <div class="popover lang-pop" id="langPop" hidden>
-    <div class="pop-title">Écrire du code en…</div>
-    <div class="lang-grid" id="langGrid"></div>
-    <button class="lang-back" id="langBack" hidden>Revenir au texte normal (avec mise en forme)</button>
-  </div>
-
   <!-- Carte d'un lien (au survol) -->
   <div class="link-card" id="linkCard" hidden>
     <span class="lc-tile"></span>
@@ -197,12 +241,15 @@
     <button class="lc-btn" data-act="unlink" data-tip="Retirer le lien (garder le texte)"><i data-icon="unlink"></i></button>
   </div>
 
-  <div class="drop" id="drop"><div class="drop-card"><i data-icon="fileText"></i><span>Dépose un fichier texte pour l'ouvrir</span></div></div>
+  <div class="drop" id="drop"><div class="drop-card"><i data-icon="fileText"></i><span>Dépose un fichier pour l'ouvrir</span></div></div>
   <div class="tooltip" id="tooltip"></div>
   <div class="toasts" id="toasts"></div>
   <div id="modalRoot"></div>
 
   <script src="code.js"></script>
   <script src="main.js"></script>
+  <script src="types.js"></script>
+  <script src="console.js"></script>
+  <script src="projet.js"></script>
 </body>
 </html>

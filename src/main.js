@@ -42,6 +42,17 @@ const ICONS = {
   heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
+  graph: '<circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="12" cy="18" r="2.5"/><circle cx="18" cy="15" r="1.8"/><path d="M7.3 6.8 10.5 16M7.4 5.8l9.2-.6M17.8 7.3l-4.6 8.6M14.4 17.4l1.9-1.4"/>',
+  folderPlus: '<path d="M12 10v6M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  filePlus: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M12 12v6M9 15h6"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  notebook: '<path d="M2 6h4M2 10h4M2 14h4M2 18h4"/><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M16 2v20"/>',
+  box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  more: '<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>',
 };
 const svg = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 function injectIcons(root = document) {
@@ -63,8 +74,9 @@ const el = {
   btnConfirm: $("btnConfirm"), btnTheme: $("btnTheme"), btnSave: $("btnSave"), btnDelete: $("btnDelete"),
   colorPop: $("colorPop"), colorBar: $("colorBar"), size: $("size"), font: $("font"),
   tooltip: $("tooltip"), toasts: $("toasts"), modalRoot: $("modalRoot"), drop: $("drop"),
-  codeHost: $("codeHost"), codeStatus: $("codeStatus"), toolbarWrap: document.querySelector(".toolbar-wrap"), langPop: $("langPop"), tableBar: $("tableBar"), tablePop: $("tablePop"), linkCard: $("linkCard"),
+  codeHost: $("codeHost"), codeStatus: $("codeStatus"), toolbarWrap: document.querySelector(".toolbar-wrap"), tableBar: $("tableBar"), tablePop: $("tablePop"), linkCard: $("linkCard"),
   docBar: $("docBar"), docText: $("docText"), docUnlock: $("docUnlock"), docOriginal: $("docOriginal"),
+  btnRun: $("btnRun"), btnMd: $("btnMd"), heading: $("heading"), backlinks: $("backlinks"),
 };
 
 const state = {
@@ -73,6 +85,7 @@ const state = {
   settings: {
     dark: true, confirmations: true, accent: "", editorSize: 16, editorFont: "", pageWidth: "normal",
     spellcheck: false, saveDir: null, askDefault: true, autoUpdate: true,
+    markdown: false, autocomplete: true, projects: [], project: null, tab: "notes",
   },
   version: "",
   desktop: null,
@@ -96,8 +109,11 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const OFFICE = { docx: "Word", docm: "Word", xlsx: "Excel", xlsm: "Excel", pptx: "PowerPoint", pptm: "PowerPoint", rtf: "RTF" };
 const noteExt = (n) => (n.path ? extOf(n.path) : n.ext || "txt");
 const officeKind = (n) => (n ? OFFICE[noteExt(n)] || null : null);
-/** Fichier autre que .txt et Office (ou note de code pas encore enregistrée) : éditeur de code, texte brut. */
-const isPlainNote = (n) => !!n && noteExt(n) !== "txt" && !officeKind(n);
+const MD_EXTS = ["md", "markdown"];
+/** Note écrite en Markdown (.md, ou .txt passé en Markdown). */
+const isMdNote = (n) => !!n && (!!n.md || MD_EXTS.includes(noteExt(n)));
+/** Fichier autre que .txt, Markdown et Office (ou note de code pas encore enregistrée) : éditeur de code, texte brut. */
+const isPlainNote = (n) => !!n && noteExt(n) !== "txt" && !officeKind(n) && !MD_EXTS.includes(noteExt(n));
 const noteLang = (n) => (n.path ? NotesCode.langFor(n.path) : NotesCode.byExt(n.ext));
 const blocksText = (blocks) => (blocks || []).map((b) => (b.kind === "table"
   ? (b.rows || []).map((r) => r.map(runsText).join("\t")).join("\n") : runsText(b.runs))).join("\n");
@@ -321,6 +337,7 @@ function makeTable(rows, header) {
   });
   return table;
 }
+const NUM_CELL = /^[-+(]?\s?[\d\s\u202f.,]+\)?\s?(%|€|\$|£)?$|^[$€£]\s?[\d\s.,]+$/;
 const emptyLine = () => { const d = document.createElement("div"); d.appendChild(document.createElement("br")); return d; };
 
 function blocksToDom(blocks) {
@@ -331,6 +348,8 @@ function blocksToDom(blocks) {
       list = null;
       const t = makeTable(b.rows || [], b.header);
       if (b.src) t.dataset.src = b.src;
+      // Excel : les nombres sont alignés à droite, comme dans le tableur
+      if (/^x:/.test(b.src || "")) t.querySelectorAll("td").forEach((c) => { if (NUM_CELL.test(c.textContent.trim())) c.classList.add("num"); });
       frag.appendChild(t);
       continue;
     }
@@ -347,6 +366,14 @@ function blocksToDom(blocks) {
     }
     if (b.align && b.align !== "left") node.style.textAlign = b.align;
     if (b.src) node.dataset.src = b.src;
+    if (b.src === "md:hr") {
+      // ligne de séparation Markdown (---)
+      node.dataset.lock = "1";
+      node.contentEditable = "false";
+      node.className = "md-hr";
+      node.appendChild(document.createElement("br"));
+      continue;
+    }
     if (b.lock) {
       // contenu gardé tel quel (image, champ, titre de feuille ou de diapositive…)
       node.dataset.lock = "1";
@@ -392,10 +419,15 @@ function fillCard(li, n) {
   }
   li.classList.toggle("active", n.id === state.activeId);
 }
+/** Fichier rangé dans un projet : il apparaît dans l'arbre du projet, pas dans la liste des notes. */
+const normPath = (p) => (p || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+const isUnder = (p, dir) => { const a = normPath(p), d = normPath(dir); return !!d && (a === d || a.startsWith(d + "\\")); };
+const inProject = (n) => !!(n && n.path && state.settings.project && isUnder(n.path, state.settings.project));
 function visibleNotes() {
-  const q = fold(el.search.value.trim());
-  if (!q) return state.notes;
-  return state.notes.filter((n) => fold(n.title + " " + plain(n.blocks)).includes(q));
+  const list = state.notes.filter((n) => !inProject(n));
+  const q = fold(state.settings.tab === "notes" ? el.search.value.trim() : "");
+  if (!q) return list;
+  return list.filter((n) => fold(n.title + " " + plain(n.blocks)).includes(q));
 }
 function renderList(animate = false) {
   const list = visibleNotes();
@@ -407,7 +439,7 @@ function renderList(animate = false) {
   if (!list.length) {
     const p = document.createElement("li");
     p.className = "notes-empty";
-    p.textContent = state.notes.length ? "Aucune note ne correspond." : "Pas encore de notes.";
+    p.textContent = state.notes.some((n) => !inProject(n)) ? "Aucune note ne correspond." : "Pas encore de notes.";
     el.notes.appendChild(p);
   }
   updateCount();
@@ -419,7 +451,7 @@ function updateCard(id) {
   if (n && li) fillCard(li, n);
 }
 function updateCount() {
-  const c = state.notes.length;
+  const c = state.notes.filter((n) => !inProject(n)).length;
   el.count.textContent = c === 0 ? "Aucune note" : c === 1 ? "1 note" : `${c} notes`;
 }
 function markActiveCard() {
@@ -447,7 +479,7 @@ function renderMeta() {
   const n = active();
   if (!n) return;
   if (isPlainNote(n)) {
-    const lines = n.blocks.length || 1;
+    const lines = n.blocks.reduce((t, b) => t + (b.runs || []).map((r) => r.text).join("").split("\n").length, 0) || 1;
     el.meta.textContent = `Modifiée ${relTime(n.updated)} · ${noteLang(n).name} · ${lines} ligne${lines > 1 ? "s" : ""}`;
     return;
   }
@@ -489,13 +521,27 @@ function checkEmpty() {
 }
 /** Note normale : éditeur avec mise en forme. Fichier de code ou texte brut : éditeur de code. */
 function applyMode() {
-  const p = isPlainNote(active());
+  const n = active();
+  const p = isPlainNote(n);
   el.editor.hidden = p;
   el.codeHost.hidden = !p;
   el.codeStatus.hidden = !p;
   el.toolbarWrap.hidden = p;
   el.sheet.classList.toggle("code", p);
   el.page.classList.toggle("code", p);
+  // Markdown : moins d'options (pas de couleurs, tailles, polices, souligné ni alignement)
+  const md = isMdNote(n);
+  el.toolbar.classList.toggle("md", md);
+  el.editor.classList.toggle("md", md);
+  el.btnMd.classList.toggle("active", md);
+  el.btnMd.hidden = !!officeKind(n);
+  el.btnMd.dataset.tip = md
+    ? (MD_EXTS.includes(noteExt(n)) ? "Fichier Markdown (.md)" : "Écrite en Markdown — clic pour revenir au format de Notes (couleurs, tailles, polices…)")
+    : "Écrire cette note en Markdown (moins d'options : gras, italique, titres, listes, liens, tableaux, code)";
+  const runnable = p && n && isRunnable(n);
+  el.btnRun.hidden = !runnable;
+  if (typeof syncConsole === "function") syncConsole(!!runnable);
+  if (runnable) el.btnRun.dataset.tip = `Exécuter ${noteLang(n).name} (F5)`;
 }
 function renderNote(n, animate = true) {
   el.title.value = n.title;
@@ -507,6 +553,7 @@ function renderNote(n, animate = true) {
   el.editor.contentEditable = n.readonly ? "false" : "true";
   el.toolbarWrap.classList.toggle("disabled", !!n.readonly);
   renderDocBar(n);
+  if (typeof renderBacklinks === "function") renderBacklinks(n);
   state.lastRange = null;
   checkEmpty();
   renderMeta();
@@ -602,6 +649,7 @@ function flush() {
       n.path = res.path;
       if (res.unlinked) toast("Le fichier .txt a été déplacé ou supprimé : la note n'y est plus liée.", "info");
       if (changed) { updateCard(id); if (id === state.activeId) renderFileChip(); }
+      if (n.path && typeof projectSaved === "function") projectSaved(n, changed);
       if (!state.dirty) setSave("saved");
     })
     .catch((e) => { setSave("error"); toast(String(e), "error"); });
@@ -609,10 +657,18 @@ function flush() {
 }
 
 /* ================== Actions ================== */
+/** Nouvelle note : on choisit d'abord le type (texte, Markdown, Word, Python…). */
 async function newNote() {
   await flush();
+  const t = await pickType({ title: "Nouvelle note" });
+  if (!t) return;
+  if (t.project) return projectNewFile(t);
+  await createNote(t.ext === "txt" ? null : t.ext);
+}
+async function createNote(ext) {
   try {
-    const n = await invoke("create_note");
+    const n = await invoke("create_note", { ext });
+    if (state.settings.tab !== "notes") setTab("notes");
     state.notes.unshift(n);
     el.search.value = "";
     renderList();
@@ -681,6 +737,7 @@ async function receiveNote(n, fromDialog) {
     if (li) li.classList.add("enter");
   }
   state.activeId = null; // force le rechargement depuis le disque
+  if (inProject(n)) setTab("projet");
   await selectNote(n.id);
   if (!n.path) {
     toast(`« ${n.title} » ouvert — clique sur « Enregistrer » pour en créer une copie .${n.ext}.`, "info");
@@ -761,6 +818,60 @@ function setConfirmations(on) {
   toast(on ? "Confirmations réactivées" : "Plus de confirmations ni de messages", "info");
 }
 
+/* ================== Markdown ================== */
+const lostInMd = (blocks) => (blocks || []).some((b) => b.align !== "left"
+  || [...(b.runs || []), ...(b.rows || []).flat(2)].some((r) => r.u || r.color || (r.font && !/consolas|courier|mono|cascadia/i.test(r.font))
+    || (r.size && ![32, 26, 22, 18].includes(r.size))));
+async function toggleMd() {
+  const n = active();
+  if (!n || officeKind(n)) return;
+  if (MD_EXTS.includes(noteExt(n))) { toast("Un fichier .md est toujours écrit en Markdown.", "info"); return; }
+  await flush();
+  const on = !n.md;
+  if (on && lostInMd(n.blocks) && state.settings.confirmations) {
+    const res = await modal({
+      title: "Passer en Markdown ?",
+      text: "Le Markdown a moins d'options : les couleurs, polices, tailles (sauf les titres), le souligné et l'alignement seront retirés. Gras, italique, titres, listes, liens et tableaux sont gardés.",
+      actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Passer en Markdown", kind: "primary", value: true, primary: true }],
+    });
+    if (!res.value) return;
+  }
+  try {
+    const fresh = await invoke("set_note_md", { id: n.id, on });
+    upsert(fresh);
+    renderNote(fresh, false);
+    updateCard(fresh.id);
+    if (state.settings.confirmations) toast(on ? "Note écrite en Markdown" : "Note écrite avec le format de Notes", "ok");
+  } catch (e) { toast(String(e), "error"); }
+}
+el.btnMd.addEventListener("click", toggleMd);
+
+/** Titre (1 à 3) ou texte normal pour la ligne du curseur. */
+const HEADING_PX = { 1: 32, 2: 26, 3: 22 };
+function applyHeading(level) {
+  if (!state.activeId || plainMode()) return;
+  restoreSelection();
+  const sel = getSelection();
+  if (!sel.rangeCount) return;
+  let block = blockOf(sel.anchorNode);
+  if (!block || block.nodeType !== Node.ELEMENT_NODE) return;
+  if (block.tagName === "UL" || block.tagName === "OL") block = elOf(sel.anchorNode).closest("li");
+  if (!block || block.tagName === "TABLE" || block.dataset.lock === "1") return;
+  block.querySelectorAll("[style]").forEach((n) => { n.style.fontSize = ""; n.style.fontWeight = ""; tidy(n); });
+  block.querySelectorAll("b, strong").forEach((n) => n.replaceWith(...n.childNodes));
+  if (level) {
+    const span = document.createElement("span");
+    span.style.fontSize = HEADING_PX[level] + "px";
+    span.style.fontWeight = "bold";
+    span.append(...block.childNodes);
+    if (!span.textContent.replace(/\u200b/g, "")) span.appendChild(document.createTextNode("\u200b"));
+    block.appendChild(span);
+    placeCaret(span, true);
+  } else placeCaret(block, true);
+  afterFormat();
+}
+el.heading.addEventListener("change", () => { applyHeading(+el.heading.value || 0); el.editor.focus({ preventScroll: true }); });
+
 /* ================== Mise en forme ================== */
 const STATE_CMDS = ["bold", "italic", "underline", "insertUnorderedList", "insertOrderedList", "justifyLeft", "justifyCenter", "justifyRight"];
 const inEditor = (node) => node && el.editor.contains(node);
@@ -807,12 +918,15 @@ function refreshToolbar() {
     const cs = getComputedStyle(node);
     const px = Math.round(parseFloat(cs.fontSize));
     el.size.value = [...el.size.options].some((o) => o.value === String(px)) && px !== (state.settings.editorSize || 16) ? String(px) : "";
+    const lvl = Object.entries(HEADING_PX).find(([, v]) => v === px && (+cs.fontWeight >= 600));
+    el.heading.value = lvl ? lvl[0] : "";
     const fam = cleanFont(cs.fontFamily);
     const opt = [...el.font.options].find((o) => o.value && fam && o.value.toLowerCase() === fam.toLowerCase());
     el.font.value = opt ? opt.value : "";
   } else {
     el.size.value = "";
     el.font.value = "";
+    el.heading.value = "";
   }
   el.colorBar.style.background = cur;
   state.currentColor = normColor(cur) === normColor(textColor) ? null : normColor(cur);
@@ -925,6 +1039,7 @@ document.addEventListener("mousedown", (e) => {
 
 /* ================== Saisie ================== */
 el.editor.addEventListener("input", () => {
+  checkWikiTyping();
   const last = el.editor.lastElementChild;
   if (last && last.tagName === "TABLE") el.editor.appendChild(emptyLine());
   if (!el.editor.firstChild) {
@@ -976,6 +1091,7 @@ el.editor.addEventListener("beforeinput", (e) => {
   markDirty();
 });
 el.editor.addEventListener("keydown", onEditorKey);
+el.editor.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== el.editor) hideWikiPop(); }, 100));
 el.editor.addEventListener("keyup", refreshToolbarSoon);
 el.editor.addEventListener("mouseup", refreshToolbarSoon);
 el.title.addEventListener("input", () => {
@@ -1115,13 +1231,72 @@ function onEditorKey(e) {
     return;
   }
   if (plainMode()) return;
+  if (wikiPopKey(e)) return;
 
   if (e.key === " ") {
     if (listShortcut(block)) { e.preventDefault(); return; }
+    if (blockShortcut(block)) { e.preventDefault(); return; }
     if (autoLink(true)) { e.preventDefault(); return; }
   } else if (e.key === "Enter") {
+    if (!e.shiftKey && mdEnter(block)) { e.preventDefault(); return; }
     autoLink(false);
   }
+}
+
+/** « # » + espace -> titre ; en Markdown, « > » + espace -> citation. */
+function blockShortcut(block) {
+  if (block.nodeType !== Node.ELEMENT_NODE || block.tagName !== "DIV" || block.dataset.src) return false;
+  const { range, text } = textBeforeCaret(block);
+  const h = /^#{1,3}$/.test(text) ? text.length : 0;
+  const quote = text === ">" && isMdNote(active());
+  if (!h && !quote) return false;
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  document.execCommand("delete");
+  if (quote) { block.dataset.src = "md:quote"; markDirty(); }
+  else applyHeading(h);
+  return true;
+}
+
+/** Entrée en Markdown : « ``` » ouvre un bloc de code, « --- » trace une ligne,
+ *  une ligne vide termine un bloc de code ou une citation. */
+function mdEnter(block) {
+  if (!isMdNote(active()) || block.nodeType !== Node.ELEMENT_NODE || block.tagName !== "DIV") return false;
+  const text = block.textContent.replace(/\u200b/g, "");
+  const src = block.dataset.src || "";
+  if (!src && caretAtEnd(block)) {
+    const fence = text.match(/^```\s*([\w+#-]*)$/);
+    if (fence) {
+      const lang = fence[1].toLowerCase().replace(/\+\+/, "pp").replace("#", "sharp").replace(/[^a-z0-9]/g, "");
+      block.dataset.src = lang ? `md:code:${lang}` : "md:code";
+      block.replaceChildren(document.createElement("br"));
+      placeCaret(block);
+      markDirty();
+      return true;
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(text)) {
+      const hr = document.createElement("div");
+      hr.dataset.src = "md:hr"; hr.dataset.lock = "1"; hr.contentEditable = "false"; hr.className = "md-hr";
+      hr.appendChild(document.createElement("br"));
+      block.replaceWith(hr);
+      const line = emptyLine();
+      hr.after(line);
+      placeCaret(line);
+      markDirty();
+      return true;
+    }
+  }
+  if ((src.startsWith("md:code") || src === "md:quote") && text === "") {
+    // ligne vide à la fin du bloc : on en sort
+    const next = block.nextElementSibling;
+    if (!next || (next.dataset.src || "") !== src) {
+      delete block.dataset.src;
+      markDirty();
+      return true;
+    }
+  }
+  return false;
 }
 
 /** « - » ou « * » + espace -> liste à puces ; « 1. » + espace -> liste numérotée. */
@@ -1252,6 +1427,7 @@ function unlink(a) {
   markDirty();
 }
 function openLink(url) {
+  if (/^wiki:/.test(url)) { openWiki(url.slice(5)); return; }
   invoke("open_url", { url }).catch((e) => toast(String(e), "error"));
 }
 
@@ -1265,15 +1441,17 @@ function showLinkCard(a) {
   clearTimeout(cardHideTimer);
   cardLink = a;
   const url = a.getAttribute("href") || "";
-  const host = hostOf(url);
+  const wiki = /^wiki:/.test(url);
+  const host = wiki ? "Note : " + url.slice(5) : hostOf(url);
   const card = el.linkCard;
+  card.classList.toggle("wiki", wiki);
   let hash = 0;
   for (const c of host) hash = (hash * 31 + c.charCodeAt(0)) % 360;
   const tile = card.querySelector(".lc-tile");
   tile.textContent = (host.replace(/[^a-z0-9]/gi, "")[0] || "#").toUpperCase();
   tile.style.background = `linear-gradient(135deg, hsl(${hash} 75% 62%), hsl(${(hash + 40) % 360} 70% 48%))`;
   card.querySelector(".lc-host").textContent = host;
-  card.querySelector(".lc-url").textContent = url;
+  card.querySelector(".lc-url").textContent = wiki ? "Lien vers une note · Ctrl + clic pour l'ouvrir" : url;
   card.hidden = false;
   const r = a.getClientRects()[0] || a.getBoundingClientRect();
   const w = card.offsetWidth, h = card.offsetHeight;
@@ -1313,10 +1491,10 @@ el.linkCard.addEventListener("click", (e) => {
   switch (b.dataset.act) {
     case "open": openLink(url); hideLinkCard(); break;
     case "copy":
-      navigator.clipboard.writeText(url).then(() => toast("Adresse copiée", "ok")).catch(() => toast("Impossible de copier", "error"));
+      navigator.clipboard.writeText(/^wiki:/.test(url) ? `[[${url.slice(5)}]]` : url).then(() => toast("Adresse copiée", "ok")).catch(() => toast("Impossible de copier", "error"));
       hideLinkCard();
       break;
-    case "edit": linkDialog(a); break;
+    case "edit": if (/^wiki:/.test(url)) unlink(a); else linkDialog(a); break;
     case "unlink": unlink(a); break;
   }
 });
@@ -1326,6 +1504,116 @@ el.editor.addEventListener("click", (e) => {
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) openLink(a.getAttribute("href"));
 });
+
+/* --- [[ : suggestions de notes à relier --- */
+const wikiPop = document.createElement("div");
+wikiPop.className = "popover wiki-pop";
+wikiPop.hidden = true;
+document.body.appendChild(wikiPop);
+let wikiItems = [], wikiIdx = 0, wikiCtx = null;
+/** Noms des notes qu'on peut relier : fichiers du projet ouvert et titres des notes. */
+function wikiNames() {
+  const names = new Map();
+  for (const n of (typeof projectNoteNames === "function" ? projectNoteNames() : [])) names.set(n.toLowerCase(), n);
+  for (const n of state.notes) if (n.title.trim() && !names.has(n.title.trim().toLowerCase())) names.set(n.title.trim().toLowerCase(), n.title.trim());
+  const self = active() && active().title.trim().toLowerCase();
+  if (self) names.delete(self); // pas de lien vers la note elle-même
+  return [...names.values()];
+}
+function checkWikiTyping() {
+  const sel = getSelection();
+  const node = sel.anchorNode;
+  if (!sel.isCollapsed || !node || node.nodeType !== Node.TEXT_NODE || closestLink(node) || !inEditor(node)) return hideWikiPop();
+  const before = node.data.slice(0, sel.anchorOffset);
+  // « [[nom]] » tapé en entier : devient un lien
+  const done = before.match(/\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]+))?\]\]$/);
+  if (done) { makeWiki(node, sel.anchorOffset - done[0].length, sel.anchorOffset, done[1].trim(), (done[2] || done[1]).trim()); return hideWikiPop(); }
+  const m = before.match(/\[\[([^\[\]|\n]{0,60})$/);
+  if (!m) return hideWikiPop();
+  const q = fold(m[1]);
+  const all = wikiNames();
+  wikiItems = all.filter((n) => fold(n).includes(q)).sort((a, b) => fold(a).indexOf(q) - fold(b).indexOf(q)).slice(0, 8);
+  if (m[1].trim() && !all.some((n) => fold(n) === q)) wikiItems.push({ create: m[1].trim() });
+  if (!wikiItems.length) return hideWikiPop();
+  wikiCtx = { node, start: sel.anchorOffset - m[0].length, end: sel.anchorOffset };
+  wikiIdx = 0;
+  wikiPop.innerHTML = `<div class="pop-title">Relier une note</div>` + wikiItems.map((it, i) => typeof it === "string"
+    ? `<button class="wp-item" data-i="${i}">${svg("fileText")}<span>${esc(it)}</span></button>`
+    : `<button class="wp-item new" data-i="${i}">${svg("plus")}<span>Nouvelle note « ${esc(it.create)} »</span></button>`).join("");
+  wikiPop.hidden = false;
+  const r = sel.getRangeAt(0).getBoundingClientRect();
+  const w = wikiPop.offsetWidth, h = wikiPop.offsetHeight;
+  wikiPop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + "px";
+  wikiPop.style.top = (r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6) + "px";
+  markWiki();
+}
+function markWiki() { wikiPop.querySelectorAll(".wp-item").forEach((b, i) => b.classList.toggle("on", i === wikiIdx)); }
+function hideWikiPop() { wikiPop.hidden = true; wikiCtx = null; }
+function makeWiki(node, start, end, target, text) {
+  const r = document.createRange();
+  r.setStart(node, start);
+  r.setEnd(node, end);
+  r.deleteContents();
+  const a = document.createElement("a");
+  a.setAttribute("href", "wiki:" + target);
+  a.textContent = text;
+  r.insertNode(a);
+  insertTextAfter(a, "\u200b");
+  checkEmpty();
+  markDirty();
+}
+function chooseWiki(i) {
+  const it = wikiItems[i];
+  const ctx = wikiCtx;
+  hideWikiPop();
+  if (!it || !ctx || !ctx.node.isConnected) return;
+  const name = typeof it === "string" ? it : it.create;
+  makeWiki(ctx.node, ctx.start, Math.min(ctx.end, ctx.node.data.length), name, name);
+}
+function wikiPopKey(e) {
+  if (wikiPop.hidden) return false;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    wikiIdx = (wikiIdx + (e.key === "ArrowDown" ? 1 : -1) + wikiItems.length) % wikiItems.length;
+    markWiki();
+    return true;
+  }
+  if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); chooseWiki(wikiIdx); return true; }
+  if (e.key === "Escape") { e.preventDefault(); hideWikiPop(); return true; }
+  return false;
+}
+wikiPop.addEventListener("mousedown", (e) => e.preventDefault());
+wikiPop.addEventListener("click", (e) => { const b = e.target.closest(".wp-item"); if (b) chooseWiki(+b.dataset.i); });
+document.addEventListener("mousedown", (e) => { if (!wikiPop.hidden && !wikiPop.contains(e.target)) hideWikiPop(); });
+
+/** Ouvre la note visée par un lien [[Nom]] (et propose de la créer si elle n'existe pas). */
+async function openWiki(name) {
+  await flush();
+  const root = state.settings.project;
+  try {
+    if (root) {
+      const n = await invoke("project_find_note", { root, name });
+      if (n) { receiveNote(n, true); return; }
+    }
+    const f = fold(name.trim());
+    const found = state.notes.find((n) => fold(n.title.trim()) === f || (n.path && fold(fileName(n.path).replace(/\.[^.]+$/, "")) === f));
+    if (found) { setTab(inProject(found) ? "projet" : "notes"); await selectNote(found.id); return; }
+    const res = await modal({
+      title: `Créer la note « ${name} » ?`,
+      text: root ? `Elle sera créée dans le projet « ${fileName(root)} » (fichier ${name}.md).` : "Cette note n'existe pas encore.",
+      actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Créer", kind: "primary", value: true, primary: true }],
+    });
+    if (!res.value) return;
+    if (root) { await projectNewFile({ ext: "md", name, dir: root }); return; }
+    const n = await invoke("create_note", { ext: null });
+    n.title = name;
+    state.notes.unshift(n);
+    renderList();
+    await selectNote(n.id);
+    el.title.value = name;
+    markDirty();
+  } catch (e) { toast(String(e), "error"); }
+}
 el.page.addEventListener("scroll", hideLinkCard, { passive: true });
 $("btnLink").addEventListener("click", () => linkDialog());
 
@@ -1650,41 +1938,25 @@ function renderCodeStatus() {
   $("csFile").textContent = n.path ? `.${extOf(n.path) || "sans extension"} · texte brut` : `.${n.ext} · pas encore enregistré`;
 }
 
-/* --- Choix du langage (nouvelle note de code) --- */
-const langGrid = $("langGrid");
-for (const [ext, name] of NotesCode.PICK) {
-  const b = document.createElement("button");
-  b.className = "lang-item";
-  b.dataset.ext = ext;
-  b.innerHTML = `<span class="cs-dot" style="background:hsl(${langHue(NotesCode.byExt(ext).name)} 70% 60%)"></span><span>${esc(name)}</span><small>.${ext}</small>`;
-  langGrid.appendChild(b);
-}
-function openLangPop(anchor) {
+/* --- Changer le type d'une note pas encore enregistrée (texte, Markdown, Word, Python…) --- */
+const hasFormatting = (blocks) => (blocks || []).some((b) => b.kind !== "p" || b.align !== "left"
+  || (b.runs || []).some((r) => r.b || r.i || r.u || r.color || r.size || r.font || r.link));
+async function changeNoteType() {
   const n = active();
   if (!n) return;
   if (n.path) {
-    toast(isPlainNote(n) ? "Le langage dépend de l'extension du fichier (.py, .js…)." : "Cette note est liée à un fichier .txt : crée une nouvelle note pour écrire du code.", "info");
+    toast(`Le type dépend de l'extension du fichier (.${noteExt(n)}). Crée une nouvelle note pour un autre type.`, "info");
     return;
   }
-  if (!el.langPop.hidden) return closeLangPop();
-  closePopover();
-  closeTablePop();
-  $("langBack").hidden = !n.ext;
-  langGrid.querySelectorAll(".lang-item").forEach((b) => b.classList.toggle("current", b.dataset.ext === n.ext));
-  el.langPop.hidden = false;
-  const r = anchor.getBoundingClientRect(), w = el.langPop.offsetWidth, h = el.langPop.offsetHeight;
-  el.langPop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
-  el.langPop.style.top = (r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8) + "px";
+  const t = await pickType({ title: "Changer le type de la note", current: noteExt(n) });
+  if (t) await setNoteType(t.ext === "txt" ? null : t.ext);
 }
-function closeLangPop() { el.langPop.hidden = true; }
-const hasFormatting = (blocks) => (blocks || []).some((b) => b.kind !== "p" || b.align !== "left"
-  || (b.runs || []).some((r) => r.b || r.i || r.u || r.color || r.size || r.font || r.link));
-async function setNoteLang(ext) {
-  closeLangPop();
+async function setNoteType(ext) {
   const n = active();
   if (!n || n.path || (n.ext || null) === ext) return;
   await flush();
-  if (ext && !n.ext && hasFormatting(n.blocks) && state.settings.confirmations) {
+  const toCode = ext && !OFFICE[ext] && !MD_EXTS.includes(ext);
+  if (toCode && !isPlainNote(n) && hasFormatting(n.blocks) && state.settings.confirmations) {
     const res = await modal({
       title: "Transformer en code ?",
       text: "Le texte est gardé, mais la mise en forme (gras, couleurs, listes, tableaux, liens) sera retirée : un fichier de code ne contient que du texte.",
@@ -1698,16 +1970,11 @@ async function setNoteLang(ext) {
     renderNote(fresh);
     updateCard(fresh.id);
     if (isPlainNote(fresh)) code.focus(); else el.editor.focus();
-    if (ext && state.settings.confirmations) toast(`Note ${NotesCode.byExt(ext).name} : « Enregistrer » créera un fichier .${ext}`, "ok");
+    if (ext && state.settings.confirmations) toast(`« Enregistrer » créera un fichier .${ext}`, "ok");
   } catch (e) { toast(String(e), "error"); }
 }
-langGrid.addEventListener("click", (e) => { const b = e.target.closest(".lang-item"); if (b) setNoteLang(b.dataset.ext); });
-$("langBack").addEventListener("click", () => setNoteLang(null));
-$("btnCode").addEventListener("click", (e) => { e.stopPropagation(); openLangPop(e.currentTarget); });
-$("csLang").addEventListener("click", (e) => { e.stopPropagation(); openLangPop(e.currentTarget); });
-document.addEventListener("mousedown", (e) => {
-  if (!el.langPop.hidden && !el.langPop.contains(e.target) && !e.target.closest("#btnCode, #csLang")) closeLangPop();
-});
+$("btnCode").addEventListener("click", changeNoteType);
+$("csLang").addEventListener("click", changeNoteType);
 
 /* ================== Paramètres ================== */
 const ACCENTS = [
@@ -1740,12 +2007,14 @@ function changeSetting(key, value) {
 }
 
 const SHORTCUTS = [
-  ["Ctrl + N", "Nouvelle note"], ["Ctrl + O", "Ouvrir un fichier"], ["Ctrl + S", "Enregistrer en .txt"],
+  ["Ctrl + N", "Nouvelle note (choix du type)"], ["Ctrl + O", "Ouvrir un fichier"], ["Ctrl + S", "Enregistrer en .txt"],
   ["Ctrl + B / I / U", "Gras, italique, souligné"], ["Ctrl + K", "Insérer ou modifier un lien"],
   ["Ctrl + clic", "Ouvrir un lien"], ["- puis espace", "Liste à puces"], ["1. puis espace", "Liste numérotée"],
   ["Tab", "Cellule suivante (tableau)"], ["Entrée", "Ligne du dessous (tableau)"], ["Ctrl + ,", "Paramètres"],
   ["Ctrl + F / H", "Rechercher / remplacer (code)"], ["Ctrl + /", "Commenter les lignes (code)"],
   ["Alt + ↑ / ↓", "Déplacer les lignes (code)"], ["Ctrl + D", "Dupliquer la ligne (code)"],
+  ["F5", "Exécuter le code"], ["Ctrl + G", "Aller à la ligne (code)"], ["Ctrl + Espace", "Suggestions (code)"],
+  ["# puis espace", "Titre"], ["[[", "Relier une autre note"], ["Ctrl + Maj + F", "Rechercher dans le projet"],
 ];
 
 let settingsPanel = null;
@@ -1766,6 +2035,7 @@ function openSettings(tab = "general") {
       <button class="s-tab" data-tab="general">${svg("sliders")}<span>Général</span></button>
       <button class="s-tab" data-tab="look">${svg("palette")}<span>Apparence</span></button>
       <button class="s-tab" data-tab="files">${svg("folder")}<span>Fichiers</span></button>
+      <button class="s-tab" data-tab="code">${svg("code")}<span>Programmation</span></button>
       <button class="s-tab" data-tab="updates">${svg("refresh")}<span>Mises à jour</span><span class="s-dot" hidden></span></button>
       <button class="s-tab" data-tab="about">${svg("heart")}<span>À propos</span></button>
       <div class="s-version">Notes v${esc(state.version)}</div>
@@ -1777,6 +2047,7 @@ function openSettings(tab = "general") {
         <h2>Général</h2>
         <div class="s-row"><div><b>Confirmations et messages</b><small>Demander avant de supprimer et afficher les petites notifications.</small></div>${switchHtml("confirmations")}</div>
         <div class="s-row"><div><b>Correcteur d'orthographe</b><small>Souligne les fautes pendant que tu écris.</small></div>${switchHtml("spellcheck")}</div>
+        <div class="s-row"><div><b>Nouvelles notes en Markdown</b><small>Les notes .txt sont écrites en Markdown (# titre, **gras**, - liste…) au lieu du format de Notes. Moins d'options, mais lisible partout. Chaque note peut changer avec le bouton M↓.</small></div>${switchHtml("markdown")}</div>
         <h4>${svg("keyboard")} Raccourcis</h4>
         <div class="keys">${SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join("")}</div>
       </section>
@@ -1807,6 +2078,15 @@ function openSettings(tab = "general") {
         <div class="s-info">${svg("info")}<span>Notes ouvre <b>tous les fichiers texte</b>, comme le Bloc-notes : .txt, .md, .json, .log, .csv, .ini, .py… Glisse-les dans la fenêtre, utilise « Ouvrir » ou fais clic droit › Ouvrir avec › Notes. Seuls les .txt gardent la mise en forme ; les autres fichiers restent du texte brut.</span></div>
       </section>
 
+      <section data-panel="code">
+        <h2>Programmation</h2>
+        <div class="s-row"><div><b>Suggestions pendant la frappe</b><small>Propose les mots-clés, les noms déjà écrits et des modèles (for, if, def…). Tab ou Entrée pour accepter.</small></div>${switchHtml("autocomplete")}</div>
+        <h4>${svg("box")} Compilateurs et interpréteurs</h4>
+        <p class="muted s-lead">Pour lancer ton code avec le bouton <b>Exécuter</b> (F5), il faut l'outil du langage. Notes peut les installer pour toi avec winget (le gestionnaire de Windows).</p>
+        <div class="tools" id="sTools"><span class="muted">Recherche des outils installés…</span></div>
+        <div class="s-info">${svg("info")}<span>Sans rien installer, tu peux déjà lancer les scripts Batch (.bat) et PowerShell (.ps1), et ouvrir les pages HTML dans le navigateur.</span></div>
+      </section>
+
       <section data-panel="updates">
         <h2>Mises à jour</h2>
         <div class="upd" id="sUpd"></div>
@@ -1832,6 +2112,7 @@ function openSettings(tab = "general") {
     d.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== t; });
     if (t === "updates" && upd.status === "idle") checkUpdate(true);
     if (t === "files") refreshDefaultBox();
+    if (t === "code" && typeof refreshTools === "function") refreshTools();
   };
   d.querySelectorAll(".s-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -1843,6 +2124,7 @@ function openSettings(tab = "general") {
     sw.addEventListener("click", () => {
       if (key === "confirmations") { setConfirmations(!state.settings.confirmations); }
       else changeSetting(key, !state.settings[key]);
+      if (key === "autocomplete") code.setAutocomplete(state.settings.autocomplete);
       render();
     });
   });
@@ -2035,19 +2317,33 @@ function renderUpdate() {
 
 /* ================== Raccourcis & boutons ================== */
 document.addEventListener("keydown", (e) => {
+  if (e.key === "F5") { e.preventDefault(); if (typeof runCode === "function") runCode(); return; }
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const k = e.key.toLowerCase();
+  if (e.shiftKey && k === "f" && typeof focusProjectSearch === "function") { e.preventDefault(); focusProjectSearch(); return; }
+  if (k === "g" && isPlainNote(active()) && !el.sheet.hidden) { e.preventDefault(); goToLine(); return; }
   if (k === "n") { e.preventDefault(); newNote(); }
   else if (k === "o") { e.preventDefault(); openFile(); }
   else if (k === "s") { e.preventDefault(); saveToDesktop(); }
   else if (k === "k") { e.preventDefault(); if (state.activeId && !el.sheet.hidden) linkDialog(); }
   else if (k === ",") { e.preventDefault(); openSettings(); }
   else if ((k === "f" || k === "h") && isPlainNote(active()) && !el.sheet.hidden && !e.defaultPrevented) { e.preventDefault(); code.openFind(k === "h"); }
-  else if (["b", "i", "u"].includes(k) && (document.activeElement !== el.editor || plainMode())) {
+  else if (["b", "i", "u"].includes(k) && (document.activeElement !== el.editor || plainMode() || (k === "u" && isMdNote(active())))) {
     e.preventDefault(); // pas de mise en forme dans le titre, la recherche ou un fichier brut
   }
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePopover(); closeTablePop(); closeLangPop(); hideLinkCard(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePopover(); closeTablePop(); hideLinkCard(); hideWikiPop(); } });
+
+async function goToLine() {
+  const res = await modal({
+    title: "Aller à la ligne",
+    html: `<h3>Aller à la ligne</h3><label class="field"><span>Numéro de ligne</span><input id="glLine" type="number" min="1" autocomplete="off"></label>`,
+    focus: "#glLine",
+    actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Aller", kind: "primary", value: true, primary: true }],
+  });
+  const n = res.value ? parseInt(res.dialog.querySelector("#glLine").value, 10) : NaN;
+  if (n > 0) code.gotoLine(n); else code.focus();
+}
 
 $("btnNew").addEventListener("click", newNote);
 $("emptyNew").addEventListener("click", newNote);
@@ -2094,8 +2390,10 @@ async function start() {
   applySettings();
   applyTheme(false);
   renderConfirmBtn();
+  code.setAutocomplete(state.settings.autocomplete !== false);
+  if (typeof initProjects === "function") initProjects();
   renderList(true);
-  const first = boot.opened ?? (state.notes[0] && state.notes[0].id);
+  const first = boot.opened ?? ((state.notes.find((n) => !inProject(n)) || state.notes[0] || {}).id);
   if (first) await selectNote(first, false);
   else showEditor(false);
   invoke("app_ready");
@@ -2122,4 +2420,4 @@ async function start() {
   } catch { /* ignoré */ }
 }
 
-start();
+/* start() est appelé à la fin du dernier script (projet.js) */

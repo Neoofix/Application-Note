@@ -220,6 +220,35 @@ const NotesCode = (() => {
     ["md", "Markdown"], ["yaml", "YAML"], ["toml", "TOML"], ["xml", "XML"], ["ini", "INI"],
   ];
 
+  /* ---------- Suggestions (auto-complétion) ---------- */
+  /** Mots-clés d'un langage, lus dans ses règles de coloration. */
+  const wordsCache = new Map();
+  function langWords(l) {
+    if (wordsCache.has(l.id)) return wordsCache.get(l.id);
+    const out = new Map();
+    for (const [re, cls] of l.rules || []) {
+      if (!["kw", "lit", "bi", "type"].includes(cls) || !(re instanceof RegExp)) continue;
+      const m = re.source.match(/^\\b\(\?:(.*)\)\\b$/);
+      if (m) for (const w of m[1].split("|")) if (/^[\w$]+$/.test(w)) out.set(w, cls === "kw" ? "mot-clé" : cls === "type" ? "type" : cls === "bi" ? "fonction" : "valeur");
+    }
+    wordsCache.set(l.id, out);
+    return out;
+  }
+  /** Modèles : « $0 » est la place du curseur, « \n » garde l'indentation de la ligne. */
+  const C_SNIPS = { for: "for (int i = 0; i < n; i++) {\n\t$0\n}", if: "if ($0) {\n\t\n}", while: "while ($0) {\n\t\n}", else: "else {\n\t$0\n}" };
+  const SNIPPETS = {
+    python: { def: "def $0():\n\tpass", for: "for i in range($0):\n\t", if: "if $0:\n\t", while: "while $0:\n\t", class: "class $0:\n\tdef __init__(self):\n\t\tpass", main: "if __name__ == \"__main__\":\n\tmain()", print: "print($0)", try: "try:\n\t$0\nexcept Exception as e:\n\tprint(e)" },
+    js: { function: "function $0() {\n\t\n}", for: "for (let i = 0; i < $0; i++) {\n\t\n}", if: "if ($0) {\n\t\n}", log: "console.log($0);", while: "while ($0) {\n\t\n}" },
+    c: { ...C_SNIPS, main: "int main(void) {\n\t$0\n\treturn 0;\n}", printf: "printf(\"$0\\n\");", include: "#include <$0>" },
+    cpp: { ...C_SNIPS, main: "int main() {\n\t$0\n\treturn 0;\n}", cout: "std::cout << $0 << std::endl;", include: "#include <$0>" },
+    cs: { ...C_SNIPS, foreach: "foreach (var item in $0) {\n\t\n}", cw: "Console.WriteLine($0);", class: "class $0 {\n\t\n}" },
+    java: { ...C_SNIPS, main: "public static void main(String[] args) {\n\t$0\n}", sout: "System.out.println($0);", class: "public class $0 {\n\t\n}" },
+    go: { func: "func $0() {\n\t\n}", for: "for i := 0; i < $0; i++ {\n\t\n}", if: "if $0 {\n\t\n}", print: "fmt.Println($0)" },
+    rust: { fn: "fn $0() {\n\t\n}", for: "for i in 0..$0 {\n\t\n}", if: "if $0 {\n\t\n}", print: "println!(\"{}\", $0);" },
+    html: { html: "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n\t<meta charset=\"utf-8\">\n\t<title>$0</title>\n</head>\n<body>\n\t\n</body>\n</html>", div: "<div>$0</div>", a: "<a href=\"$0\"></a>", script: "<script>\n\t$0\n</script>" },
+  };
+  SNIPPETS.ts = SNIPPETS.js;
+
   /* ---------- Coloration ---------- */
   const CHUNK = /[A-Za-z_$\u00C0-\uFFFF][\w$\u00C0-\uFFFF]*|[ \t]+|\n|[\s\S]/y;
   function tokenize(text, rules) {
@@ -269,6 +298,7 @@ const NotesCode = (() => {
           <span class="code-measure">0000000000</span>
         </div>
       </div>
+      <div class="ac" hidden></div>
       <div class="find" hidden>
         <div class="find-row">
           <input class="f-q" type="text" placeholder="Rechercher" spellcheck="false">
@@ -288,13 +318,14 @@ const NotesCode = (() => {
     const $ = (s) => host.querySelector(s);
     const scroll = $(".code-scroll"), gutter = $(".code-gutter"), area = $(".code-area"), hl = $(".code-hl"),
       ta = $(".code-input"), cur = $(".code-curline"), marks = $(".code-marks"), measureEl = $(".code-measure"),
-      find = $(".find"), fq = $(".f-q"), fr = $(".f-r"), fcount = $(".f-count");
+      find = $(".find"), fq = $(".f-q"), fr = $(".f-r"), fcount = $(".f-count"), ac = $(".ac");
 
     let lang = L.text, unit = "    ", tabs = false;
     let starts = [0];            // début de chaque ligne
     let lh = 20, cw = 8, padT = 12, padL = 16, tabSize = 4;
     let activeLine = -1;
     let matches = [], mIdx = -1, caseSens = false;
+    let acOn = true, acItems = [], acIdx = 0, acStart = 0;
 
     function measure() {
       const cs = getComputedStyle(hl);
@@ -541,6 +572,13 @@ const NotesCode = (() => {
     ta.addEventListener("keydown", (e) => {
       const k = e.key, ctrl = e.ctrlKey || e.metaKey;
       const v = ta.value, s = ta.selectionStart, en = ta.selectionEnd;
+      if (!ac.hidden) {
+        if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); acIdx = (acIdx + (k === "ArrowDown" ? 1 : -1) + acItems.length) % acItems.length; drawAc(); return; }
+        if (k === "Enter" || k === "Tab") { e.preventDefault(); acceptAc(); return; }
+        if (k === "Escape") { e.preventDefault(); hideAc(); return; }
+        if (k === "ArrowLeft" || k === "ArrowRight" || k === "Home" || k === "End" || k === "PageUp" || k === "PageDown") hideAc();
+      }
+      if (ctrl && (k === " " || e.code === "Space")) { e.preventDefault(); suggest(true); return; }
       if (ctrl && !e.altKey) {
         const lk = k.toLowerCase();
         if (lk === "f" || lk === "h") { e.preventDefault(); openFind(lk === "h"); }
@@ -607,7 +645,14 @@ const NotesCode = (() => {
       replace(s, s, k + PAIRS[k], s + 1);
     });
 
-    ta.addEventListener("input", () => { render(); reveal(); onInput && onInput(); });
+    ta.addEventListener("input", (e) => {
+      render(); reveal(); onInput && onInput();
+      if (acOn && e.inputType === "insertText" && /^[\w$]$/.test(e.data || "")) suggest(false);
+      else if (!ac.hidden && e.inputType === "deleteContentBackward") suggest(false);
+      else hideAc();
+    });
+    ta.addEventListener("blur", () => setTimeout(hideAc, 120));
+    ta.addEventListener("mousedown", hideAc);
     ta.addEventListener("scroll", () => { ta.scrollTop = 0; ta.scrollLeft = 0; });
     document.addEventListener("selectionchange", () => { if (document.activeElement === ta) updateCaretSoon(); });
     ta.addEventListener("keyup", (e) => { if (e.key.startsWith("Arrow") || e.key === "PageUp" || e.key === "PageDown" || e.key === "End") { reveal(); updateCaretSoon(); } });
@@ -630,6 +675,76 @@ const NotesCode = (() => {
         ta.setSelectionRange(ta.value.length, ta.value.length);
         updateCaret();
       }
+    });
+
+    /* --- suggestions --- */
+    function suggest(force) {
+      const v = ta.value, s = ta.selectionStart;
+      if (s !== ta.selectionEnd || v.length > 1500000) return hideAc();
+      let a = s;
+      while (a > 0 && /[\w$]/.test(v[a - 1])) a--;
+      const prefix = v.slice(a, s);
+      if (!force && prefix.length < 2) return hideAc();
+      if (/^\d/.test(prefix)) return hideAc();
+      const low = prefix.toLowerCase();
+      const seen = new Set([prefix]);
+      const items = [];
+      const add = (label, kind, snip) => {
+        if (seen.has(label)) return; // un modèle du même nom suffit
+        if (low && !label.toLowerCase().startsWith(low)) return;
+        seen.add(label);
+        items.push({ label, kind, snip });
+      };
+      for (const [w, snip] of Object.entries(SNIPPETS[lang.id] || {})) add(w, "modèle", snip);
+      for (const [w, kind] of langWords(lang)) add(w, kind);
+      // mots déjà écrits dans le fichier (le plus proche du curseur d'abord)
+      const re = /[A-Za-z_$\u00C0-\u017F][\w$\u00C0-\u017F]{2,}/g;
+      const words = new Map();
+      const from = Math.max(0, s - 60000), to = Math.min(v.length, s + 60000);
+      for (let m; (m = re.exec(v.slice(from, to)));) {
+        const pos = from + m.index;
+        if (pos === a) continue;
+        const d = Math.abs(pos - s);
+        if (!words.has(m[0]) || words.get(m[0]) > d) words.set(m[0], d);
+      }
+      [...words].sort((x, y) => x[1] - y[1]).forEach(([w]) => add(w, "mot"));
+      acItems = items.slice(0, 40);
+      if (!acItems.length) return hideAc();
+      acStart = a;
+      acIdx = 0;
+      ac.hidden = false;
+      drawAc();
+    }
+    function drawAc() {
+      ac.innerHTML = acItems.map((it, i) => `<div class="ac-item${i === acIdx ? " on" : ""}" data-i="${i}"><span class="ac-k ${it.snip ? "snip" : ""}">${it.snip ? "⌁" : it.kind === "mot" ? "abc" : it.kind[0]}</span><span class="ac-l">${esc(it.label)}</span><small>${esc(it.kind)}</small></div>`).join("");
+      const p = xy(acStart);
+      const gw = gutter.offsetWidth;
+      let top = p.y + lh + 2;
+      const visibleBottom = scroll.scrollTop + scroll.clientHeight;
+      if (top + 230 > visibleBottom && p.y - scroll.scrollTop > 240) top = p.y - Math.min(230, acItems.length * 26 + 8) - 2;
+      ac.style.top = top - scroll.scrollTop + "px";
+      ac.style.left = Math.max(4, gw + p.x - scroll.scrollLeft - 30) + "px";
+      const on = ac.querySelector(".on");
+      if (on) on.scrollIntoView({ block: "nearest" });
+    }
+    function hideAc() { ac.hidden = true; acItems = []; }
+    function acceptAc(i = acIdx) {
+      const it = acItems[i];
+      hideAc();
+      if (!it) return;
+      const s = ta.selectionStart;
+      if (!it.snip) { replace(acStart, s, it.label, acStart + it.label.length); return; }
+      const ls = lineStart(acStart);
+      const indent = ta.value.slice(ls, acStart).match(/^[ \t]*/)[0];
+      const body = it.snip.replace(/\t/g, unit).replace(/\n/g, "\n" + indent);
+      const caret = body.indexOf("$0");
+      const text = body.replace("$0", "");
+      replace(acStart, s, text, acStart + (caret < 0 ? text.length : caret));
+    }
+    ac.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const it = e.target.closest(".ac-item");
+      if (it) acceptAc(+it.dataset.i);
     });
 
     /* --- recherche / remplacement --- */
@@ -733,6 +848,7 @@ const NotesCode = (() => {
     const api = {
       el: ta,
       setText(text, langObj) {
+        hideAc();
         lang = langObj || L.text;
         host.dataset.lang = lang.id;
         ta.value = text;
@@ -747,6 +863,15 @@ const NotesCode = (() => {
         if (!find.hidden) closeFind();
       },
       setLang(langObj) { lang = langObj || L.text; host.dataset.lang = lang.id; render(); },
+      setAutocomplete(on) { acOn = !!on; if (!on) hideAc(); },
+      gotoLine(n) {
+        const i = Math.max(0, Math.min(starts.length - 1, n - 1));
+        ta.focus({ preventScroll: true });
+        ta.setSelectionRange(starts[i], starts[i]);
+        reveal();
+        scroll.scrollTop = Math.max(0, padT + i * lh - scroll.clientHeight / 3);
+        updateCaret();
+      },
       getText: () => ta.value,
       focus() { ta.focus({ preventScroll: true }); updateCaret(); },
       refresh() { measure(); render(); },

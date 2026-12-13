@@ -69,6 +69,9 @@ pub struct Opened {
     pub notice: Option<String>,
 }
 
+/// Présentation PowerPoint vierge servant de modèle aux nouvelles présentations.
+const VIERGE_PPTX: &[u8] = include_bytes!("vierge.pptx");
+
 /// Taille maximale d'un document Office ouvert.
 pub const MAX_OFFICE: u64 = 200 * 1024 * 1024;
 
@@ -107,7 +110,8 @@ pub fn write(fmt: Format, base: Option<&[u8]>, blocks: &[Block]) -> Result<Vec<u
         },
         Format::Pptx => match base {
             Some(b) => pptx::write(b, blocks),
-            None => Err("Notes ne sait pas créer de présentation PowerPoint.".into()),
+            // présentation neuve : modèle vierge (une diapositive titre + sous-titre)
+            None => pptx::write(VIERGE_PPTX, blocks),
         },
         Format::Rtf => Ok(rtf::write(blocks)),
         Format::Doc | Format::Xls | Format::Ppt => {

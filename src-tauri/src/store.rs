@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::md;
 use crate::office::{self, Format};
 use crate::txt::{self, Block};
 
@@ -39,6 +40,9 @@ pub struct Note {
     /// ce qui n'a pas été modifié en est recopié tel quel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<String>,
+    /// Note écrite en Markdown (fichier .md, ou .txt en Markdown) au lieu du format de Notes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub md: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -60,6 +64,16 @@ pub struct Settings {
     pub ask_default: bool,
     /// Chercher une mise à jour au démarrage.
     pub auto_update: bool,
+    /// Les nouvelles notes .txt sont écrites en Markdown.
+    pub markdown: bool,
+    /// Proposer des mots pendant qu'on écrit du code.
+    pub autocomplete: bool,
+    /// Projets (dossiers) ouverts récemment, le plus récent en premier.
+    pub projects: Vec<String>,
+    /// Projet affiché dans la barre latérale.
+    pub project: Option<String>,
+    /// Onglet de la barre latérale : "notes" ou "projet".
+    pub tab: String,
 }
 
 impl Default for Settings {
@@ -75,6 +89,11 @@ impl Default for Settings {
             save_dir: None,
             ask_default: true,
             auto_update: true,
+            markdown: false,
+            autocomplete: true,
+            projects: Vec::new(),
+            project: None,
+            tab: "notes".into(),
         }
     }
 }
@@ -174,7 +193,17 @@ const MAX_FILE: u64 = 20 * 1024 * 1024;
 /// Seuls les .txt utilisent les marqueurs de mise en forme ; les autres fichiers
 /// (.md, .json, .log, .py…) sont lus et écrits tels quels, comme dans le Bloc-notes.
 pub fn is_rich(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt")) || is_md_path(path)
+}
+
+/// Fichier Markdown (.md, .markdown) : toujours écrit en Markdown.
+pub fn is_md_path(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+}
+
+/// Extension « Markdown » d'une note pas encore enregistrée.
+fn is_md_ext(ext: &str) -> bool {
+    ext == "md" || ext == "markdown"
 }
 
 /// Décode un fichier texte : UTF-8, UTF-16 (avec BOM) ou ANSI Windows.
@@ -201,34 +230,40 @@ pub struct Loaded {
     pub blocks: Vec<Block>,
     pub readonly: bool,
     pub notice: Option<String>,
+    /// Écrit en Markdown.
+    pub md: bool,
 }
 
 fn stem_of(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Sans titre".into())
 }
 
-/// Lit un fichier : document Office / RTF, .txt avec mise en forme, ou texte brut.
-pub fn read_file(path: &Path) -> io::Result<Loaded> {
+/// Lit un fichier : document Office / RTF, .txt avec mise en forme, Markdown ou texte brut.
+/// `md_hint` : un .txt dont on ne sait pas dire s'il est en Markdown est lu ainsi.
+pub fn read_file(path: &Path, md_hint: bool) -> io::Result<Loaded> {
     if let Some(fmt) = Format::of(path) {
         if fs::metadata(path)?.len() > office::MAX_OFFICE {
             return Err(io::Error::other("le document est trop gros"));
         }
         let o = office::read(fmt, &fs::read(path)?).map_err(io::Error::other)?;
-        return Ok(Loaded { title: stem_of(path), blocks: o.blocks, readonly: o.readonly, notice: o.notice });
+        return Ok(Loaded { title: stem_of(path), blocks: o.blocks, readonly: o.readonly, notice: o.notice, md: false });
     }
-    let (title, blocks) = read_txt(path)?;
-    Ok(Loaded { title, blocks, readonly: false, notice: None })
+    let (title, blocks, md) = read_txt(path, md_hint)?;
+    Ok(Loaded { title, blocks, readonly: false, notice: None, md })
 }
 
-/// Lit un fichier texte et renvoie (titre, blocs).
-pub fn read_txt(path: &Path) -> io::Result<(String, Vec<Block>)> {
+/// Lit un fichier texte et renvoie (titre, blocs, écrit en Markdown).
+pub fn read_txt(path: &Path, md_hint: bool) -> io::Result<(String, Vec<Block>, bool)> {
     if fs::metadata(path)?.len() > MAX_FILE {
         return Err(io::Error::other("le fichier est trop gros (plus de 20 Mo)"));
     }
     let text = decode_text(&fs::read(path)?)?;
     let mut title = stem_of(path);
     if !is_rich(path) {
-        return Ok((title, txt::from_plain(&text)));
+        return Ok((title, txt::from_plain(&text), false));
+    }
+    if is_md_path(path) || md::detect(&text).unwrap_or(md_hint) {
+        return Ok((title, md::from_md(&text), true));
     }
     // Fichiers créés par l'ancienne version Python : "Titre\n=====\n\ncontenu"
     let lines: Vec<&str> = text.trim_start_matches('\u{feff}').splitn(4, '\n').collect();
@@ -246,7 +281,7 @@ pub fn read_txt(path: &Path) -> io::Result<(String, Vec<Block>)> {
     } else {
         text
     };
-    Ok((title, txt::from_txt(&body)))
+    Ok((title, txt::from_txt(&body), false))
 }
 
 /// Garde une copie d'un document Office dans `originaux/<id>/` (remplace la précédente).
@@ -298,21 +333,78 @@ impl Store {
             .ok_or_else(|| "Cette note n'existe plus.".to_string())
     }
 
-    pub fn create(&mut self) -> Note {
+    /// Nouvelle note. `ext` : type du futur fichier (py, docx, md…) ; None = .txt.
+    pub fn create(&mut self, ext: Option<&str>) -> Note {
+        let ext = ext.and_then(clean_ext);
+        let md = ext.as_deref().map_or(self.data.settings.markdown, is_md_ext);
         let note = Note {
             id: self.new_id(),
             title: "Nouvelle note".into(),
-            blocks: Vec::new(),
+            blocks: ext.as_deref().map(starter_blocks).unwrap_or_default(),
             path: None,
-            ext: None,
+            ext,
             synced: None,
             updated: now_ms(),
             readonly: false,
             notice: None,
             original: None,
+            md,
         };
         self.data.notes.insert(0, note.clone());
         note
+    }
+
+    /// Note écrite en Markdown ou avec le format de Notes. Le fichier lié est réécrit.
+    pub fn set_md(&mut self, id: u64, on: bool) -> Result<Note, String> {
+        let note = self.find_mut(id)?;
+        let path = note.path.clone().map(PathBuf::from);
+        let ext_md = path.as_deref().map_or_else(|| note.ext.as_deref().is_some_and(is_md_ext), is_md_path);
+        if ext_md && !on {
+            return Err("Un fichier .md est toujours écrit en Markdown.".into());
+        }
+        let rich = path.as_deref().map_or_else(|| note.ext.is_none() || ext_md, is_rich);
+        if !rich {
+            return Err("Seules les notes (.txt) peuvent être écrites en Markdown.".into());
+        }
+        if on {
+            md::clean(&mut note.blocks);
+        }
+        note.md = on;
+        note.updated = now_ms();
+        if let Some(p) = path.filter(|p| p.exists()) {
+            write_note_file(note, &p)?;
+        }
+        Ok(note.clone())
+    }
+
+    /// Fichiers supprimés (ou dossier supprimé) : les notes liées sont retirées.
+    pub fn forget_under(&mut self, path: &Path) {
+        let ids: Vec<u64> = self
+            .data
+            .notes
+            .iter()
+            .filter(|n| n.path.as_deref().is_some_and(|p| is_under(Path::new(p), path)))
+            .map(|n| n.id)
+            .collect();
+        for id in ids {
+            self.delete(id);
+        }
+    }
+
+    /// Fichier ou dossier renommé / déplacé : les notes liées suivent.
+    pub fn moved(&mut self, from: &Path, to: &Path) {
+        for n in &mut self.data.notes {
+            let Some(p) = n.path.as_deref().map(PathBuf::from) else { continue };
+            if is_under(&p, from) {
+                let rest = p.strip_prefix(from).map(Path::to_path_buf).unwrap_or_default();
+                let np = if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) };
+                n.synced = mtime_ms(&np);
+                if Format::of(&np).is_none() {
+                    n.title = stem_of(&np);
+                }
+                n.path = Some(np.to_string_lossy().into_owned());
+            }
+        }
     }
 
     pub fn delete(&mut self, id: u64) {
@@ -335,10 +427,11 @@ impl Store {
             let path = PathBuf::from(&p);
             match mtime_ms(&path) {
                 Some(m) if note.synced != Some(m) => {
-                    if let Ok(l) = read_file(&path) {
+                    if let Ok(l) = read_file(&path, note.md) {
                         note.blocks = l.blocks;
                         note.readonly = l.readonly;
                         note.notice = l.notice;
+                        note.md = l.md;
                         note.synced = Some(m);
                         if Format::of(&path).is_some() {
                             note.original = keep_original(&dir, id, &path);
@@ -400,7 +493,7 @@ impl Store {
         write_note_file(note, &path)?;
         if Format::of(&path).is_some() {
             // document Office tout neuf : on le relit pour pouvoir le modifier élément par élément
-            if let Ok(l) = read_file(&path) {
+            if let Ok(l) = read_file(&path, false) {
                 note.blocks = l.blocks;
                 note.readonly = l.readonly;
                 note.notice = l.notice;
@@ -414,12 +507,40 @@ impl Store {
     /// ou en note normale (`None`). Le contenu devient du texte sans mise en forme.
     pub fn set_ext(&mut self, id: u64, ext: Option<String>) -> Result<Note, String> {
         let ext = ext.as_deref().and_then(clean_ext);
+        let md_default = self.data.settings.markdown;
         let note = self.find_mut(id)?;
         if note.path.is_some() {
             return Err("Ce fichier existe déjà : son type dépend de son extension.".into());
         }
-        if ext.is_some() {
-            note.blocks = txt::from_plain(&txt::to_plain(&note.blocks, "\n", false));
+        let was_code = note.ext.as_deref().is_some_and(|e| !is_md_ext(e) && Format::from_ext(e).is_none());
+        match ext.as_deref() {
+            // document Office : la mise en forme est gardée
+            Some(e) if Format::from_ext(e).is_some() => {
+                if note.blocks.iter().all(|b| b.runs.iter().all(|r| r.text.trim().is_empty()) && b.rows.is_empty()) {
+                    note.blocks = starter_blocks(e);
+                }
+                note.md = false;
+            }
+            Some(e) if is_md_ext(e) => {
+                md::clean(&mut note.blocks);
+                note.md = true;
+            }
+            Some(_) => {
+                note.blocks = txt::from_plain(&txt::to_plain(&note.blocks, "\n", false));
+                note.md = false;
+            }
+            None => {
+                if note.md != md_default && md_default {
+                    md::clean(&mut note.blocks);
+                }
+                note.md = md_default;
+            }
+        }
+        if was_code && ext.as_deref().is_none_or(|e| Format::from_ext(e).is_none()) {
+            // le code redevient du texte : les lignes restent telles quelles
+            for b in &mut note.blocks {
+                b.src = None;
+            }
         }
         note.ext = ext;
         note.updated = now_ms();
@@ -440,7 +561,7 @@ impl Store {
             let id = n.id;
             return self.refresh_from_disk(id);
         }
-        let l = read_file(&path).map_err(|e| format!("Impossible d'ouvrir « {name} » : {e}"))?;
+        let l = read_file(&path, false).map_err(|e| format!("Impossible d'ouvrir « {name} » : {e}"))?;
         let id = self.new_id();
         let fmt = Format::of(&path);
         // ancien format (.doc, .xls) : note pas encore enregistrée, « Enregistrer » crée un .docx / .xlsx
@@ -456,9 +577,38 @@ impl Store {
             readonly: l.readonly,
             notice: l.notice,
             original: if fmt.is_some() && converted.is_none() { keep_original(&self.dir, id, &path) } else { None },
+            md: l.md,
         };
         self.data.notes.insert(0, note.clone());
         Ok(note)
+    }
+}
+
+/// `path` est `dir` ou se trouve dedans.
+pub fn is_under(path: &Path, dir: &Path) -> bool {
+    if cfg!(windows) {
+        let p = path.to_string_lossy().to_lowercase().replace('/', "\\");
+        let d = dir.to_string_lossy().to_lowercase().replace('/', "\\");
+        let d = d.trim_end_matches('\\');
+        p == d || p.starts_with(&format!("{d}\\"))
+    } else {
+        path.starts_with(dir)
+    }
+}
+
+/// Contenu de départ d'un nouveau document : une diapositive, une grille de cellules…
+pub fn starter_blocks(ext: &str) -> Vec<Block> {
+    match Format::from_ext(ext) {
+        Some(Format::Pptx) => office::write(Format::Pptx, None, &[])
+            .and_then(|b| office::read(Format::Pptx, &b))
+            .map(|o| o.blocks)
+            .unwrap_or_default(),
+        Some(Format::Xlsx) => vec![Block {
+            kind: txt::Kind::Table,
+            rows: vec![vec![Vec::new(); 5]; 8],
+            ..Default::default()
+        }],
+        _ => Vec::new(),
     }
 }
 
@@ -508,6 +658,8 @@ fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
         note.path = Some(target.to_string_lossy().into_owned());
         note.synced = mtime_ms(&target);
         return Ok(());
+    } else if is_md_path(&target) || (note.md && is_rich(&target)) {
+        md::to_md(&note.blocks).into_bytes()
     } else if is_rich(&target) {
         txt::to_txt(&note.blocks).into_bytes()
     } else {
@@ -630,7 +782,7 @@ mod tests {
         let dir = tmp("dossier");
         let mut s = Store::load(dir.join("data"));
         s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
-        let id = s.create().id;
+        let id = s.create(None).id;
         let p = s.save_to_desktop(id, "Ma note".into(), vec![para("x", false)]).unwrap();
         assert_eq!(PathBuf::from(p), dir.join("Ma note.txt"));
         fs::remove_dir_all(&dir).unwrap();
@@ -641,7 +793,7 @@ mod tests {
         let dir = tmp("code");
         let mut s = Store::load(dir.join("data"));
         s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
-        let id = s.create().id;
+        let id = s.create(None).id;
         s.update(id, "x".into(), vec![para("print('**salut**')", true)]).unwrap();
         let n = s.set_ext(id, Some(".PY".into())).unwrap();
         assert_eq!(n.ext.as_deref(), Some("py"));
@@ -697,14 +849,14 @@ mod tests {
         let mut b = note.blocks.clone();
         b[1].runs[0].text = "modifié".into();
         s.update(note.id, "Rapport".into(), b).unwrap();
-        let again = read_file(&docx).unwrap();
+        let again = read_file(&docx, false).unwrap();
         assert_eq!(txt::plain_text(&again.blocks), "Bonjour\nmodifié");
         assert!(again.blocks[0].runs[0].b);
 
         // lecture seule : rien n'est écrit tant qu'on ne déverrouille pas
         s.find_mut(note.id).unwrap().readonly = true;
         s.update(note.id, "Rapport".into(), vec![para("perdu", false)]).unwrap();
-        assert_eq!(txt::plain_text(&read_file(&docx).unwrap().blocks), "Bonjour\nmodifié");
+        assert_eq!(txt::plain_text(&read_file(&docx, false).unwrap().blocks), "Bonjour\nmodifié");
         s.unlock(note.id).unwrap();
 
         // supprimer la note supprime la copie de l'original, pas le document
@@ -712,7 +864,7 @@ mod tests {
         assert!(!original.exists() && docx.exists());
 
         // un « ancien » classeur converti : pas de fichier tant qu'on n'enregistre pas
-        let n = s.create();
+        let n = s.create(None);
         s.find_mut(n.id).unwrap().ext = Some("xlsx".into());
         let table = Block { kind: Kind::Table, rows: vec![vec![vec![txt::Run { text: "a".into(), ..Default::default() }]]], ..Default::default() };
         let p = s.save_to_desktop(n.id, "Ventes".into(), vec![table]).unwrap();
@@ -720,6 +872,89 @@ mod tests {
         let saved = s.data.notes.iter().find(|x| x.id == n.id).unwrap();
         assert!(saved.blocks.iter().any(|b| b.src.as_deref() == Some("x:0")), "relu avec les adresses des cellules");
         assert!(saved.original.is_some());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn notes_markdown() {
+        let dir = tmp("md");
+        let mut s = Store::load(dir.join("data"));
+        s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
+
+        // un .txt écrit en Markdown est reconnu tout seul
+        let f = dir.join("Liste.txt");
+        fs::write(&f, "# Courses\n- lait\n- **pain**\n").unwrap();
+        let n = s.open_file(&f).unwrap();
+        assert!(n.md);
+        assert_eq!(n.blocks[0].runs[0].size, Some(32));
+        // passer au format de Notes réécrit le fichier
+        let n = s.set_md(n.id, false).unwrap();
+        assert!(!n.md);
+        assert_eq!(fs::read_to_string(&f).unwrap(), "[TAILLE:32]**Courses**[/TAILLE]\r\n• lait\r\n• **pain**\r\n");
+        // et revenir en Markdown (la couleur est retirée)
+        let mut b = n.blocks.clone();
+        b[1].runs[0].color = Some("#ff0000".into());
+        s.update(n.id, "Liste".into(), b).unwrap();
+        let n = s.set_md(n.id, true).unwrap();
+        assert!(n.blocks[1].runs[0].color.is_none());
+        assert_eq!(fs::read_to_string(&f).unwrap(), "# Courses\r\n- lait\r\n- **pain**\r\n");
+
+        // un .md reste en Markdown
+        let m = dir.join("Lisez-moi.md");
+        fs::write(&m, "Du *texte*\n").unwrap();
+        let n = s.open_file(&m).unwrap();
+        assert!(n.md && n.blocks[0].runs[1].i);
+        assert!(s.set_md(n.id, false).is_err());
+
+        // nouvelle note Markdown : « Enregistrer » crée un .md
+        let id = s.create(Some("md")).id;
+        let p = s.save_to_desktop(id, "Journal".into(), vec![para("salut", true)]).unwrap();
+        assert!(p.ends_with("Journal.md"));
+        assert_eq!(fs::read_to_string(&p).unwrap(), "**salut**\r\n");
+
+        // réglage « Markdown par défaut » : une nouvelle note .txt est en Markdown
+        s.data.settings.markdown = true;
+        let id = s.create(None).id;
+        let p = s.save_to_desktop(id, "Brouillon".into(), vec![para("x", true)]).unwrap();
+        assert!(p.ends_with("Brouillon.txt"));
+        assert_eq!(fs::read_to_string(&p).unwrap(), "**x**\r\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn nouveaux_documents() {
+        let dir = tmp("neufs");
+        let mut s = Store::load(dir.join("data"));
+        s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
+        // PowerPoint : une diapositive vierge, déjà reliée au modèle
+        let n = s.create(Some("pptx"));
+        assert!(n.blocks.iter().any(|b| b.src.is_some()));
+        let mut blocks = n.blocks.clone();
+        let i = blocks.iter().position(|b| !b.lock && b.src.as_deref().is_some_and(|x| !x.ends_with(":t") && !x.ends_with(":s"))).unwrap();
+        blocks[i].runs = vec![Run { text: "Mon titre".into(), ..Default::default() }];
+        let p = s.save_to_desktop(n.id, "Diapos".into(), blocks).unwrap();
+        assert!(p.ends_with("Diapos.pptx"));
+        let again = read_file(Path::new(&p), false).unwrap();
+        assert!(txt::plain_text(&again.blocks).contains("Mon titre"));
+
+        // Excel : une grille vide à remplir
+        let n = s.create(Some("xlsx"));
+        assert_eq!(n.blocks[0].kind, txt::Kind::Table);
+        let mut blocks = n.blocks.clone();
+        blocks[0].rows[0][0] = vec![Run { text: "Nom".into(), ..Default::default() }];
+        blocks[0].rows[1][1] = vec![Run { text: "12".into(), ..Default::default() }];
+        let p = s.save_to_desktop(n.id, "Tableau".into(), blocks).unwrap();
+        let again = read_file(Path::new(&p), false).unwrap();
+        let t = again.blocks.iter().find(|b| b.kind == txt::Kind::Table).unwrap();
+        assert_eq!(txt::plain_text(std::slice::from_ref(t)), "Nom\t\n\t12");
+
+        // Word, en changeant le type d'une note déjà écrite : la mise en forme est gardée
+        let id = s.create(None).id;
+        s.update(id, "Lettre".into(), vec![para("Madame,", true)]).unwrap();
+        let n = s.set_ext(id, Some("docx".into())).unwrap();
+        assert!(n.blocks[0].runs[0].b);
+        let p = s.save_to_desktop(id, "Lettre".into(), n.blocks.clone()).unwrap();
+        assert!(read_file(Path::new(&p), false).unwrap().blocks[0].runs[0].b);
         fs::remove_dir_all(&dir).unwrap();
     }
 }
