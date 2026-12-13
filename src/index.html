@@ -108,12 +108,12 @@
           <div class="group">
             <button class="tb" id="btnLink" data-tip="Insérer un lien (Ctrl+K)"><i data-icon="link"></i></button>
             <button class="tb" id="btnTable" data-tip="Insérer un tableau"><i data-icon="table"></i></button>
+            <button class="tb" id="btnCode" data-tip="Écrire du code (Python, JavaScript…) avec couleurs et numéros de ligne"><i data-icon="code"></i></button>
           </div>
           <div class="group">
             <button class="tb" data-cmd="removeFormat" data-tip="Effacer la mise en forme"><i data-icon="eraser"></i></button>
           </div>
         </div>
-        <div class="plain-note" id="plainNote" hidden><i data-icon="fileText"></i><span></span></div>
       </div>
 
       <section class="page" id="page">
@@ -121,6 +121,7 @@
           <input id="title" class="title" type="text" placeholder="Titre" spellcheck="false" autocomplete="off">
           <div class="meta" id="meta"></div>
           <div id="editor" class="editor" contenteditable="true" spellcheck="false" data-placeholder="Commence à écrire…  (astuce : « - » + espace pour une liste)"></div>
+          <div id="codeHost" hidden></div>
           <div class="table-bar" id="tableBar" hidden>
             <button class="tbb" data-act="row" data-tip="Ajouter une ligne en dessous (Entrée dans la dernière ligne)"><i data-icon="plus"></i>Ligne</button>
             <button class="tbb" data-act="col" data-tip="Ajouter une colonne à droite"><i data-icon="plus"></i>Colonne</button>
@@ -143,6 +144,16 @@
           </div>
         </div>
       </section>
+
+      <footer class="code-status" id="codeStatus" hidden>
+        <button class="cs-lang" id="csLang"><span class="cs-dot"></span><span class="cs-name"></span></button>
+        <span id="csPos"></span>
+        <span id="csSel"></span>
+        <span class="cs-grow"></span>
+        <span class="cs-hint">Ctrl+F rechercher · Ctrl+/ commenter · Alt+↑↓ déplacer · Ctrl+D dupliquer</span>
+        <span id="csIndent"></span>
+        <span id="csFile"></span>
+      </footer>
     </main>
   </div>
 
@@ -163,6 +174,13 @@
     <div class="grid-pick" id="gridPick"></div>
   </div>
 
+  <!-- Choix du langage d'une note de code -->
+  <div class="popover lang-pop" id="langPop" hidden>
+    <div class="pop-title">Écrire du code en…</div>
+    <div class="lang-grid" id="langGrid"></div>
+    <button class="lang-back" id="langBack" hidden>Revenir au texte normal (avec mise en forme)</button>
+  </div>
+
   <!-- Carte d'un lien (au survol) -->
   <div class="link-card" id="linkCard" hidden>
     <span class="lc-tile"></span>
@@ -178,6 +196,7 @@
   <div class="toasts" id="toasts"></div>
   <div id="modalRoot"></div>
 
+  <script src="code.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

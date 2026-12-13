@@ -20,6 +20,9 @@ pub struct Note {
     /// Fichier .txt lié : chaque modification y est enregistrée.
     #[serde(default)]
     pub path: Option<String>,
+    /// Note de code pas encore enregistrée : extension du futur fichier (py, js…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ext: Option<String>,
     /// Date de modification du fichier au dernier enregistrement (ms).
     #[serde(default)]
     pub synced: Option<i64>,
@@ -121,6 +124,24 @@ fn same_path(a: &Path, b: &Path) -> bool {
     } else {
         a == b
     }
+}
+
+/// Nom du fichier sans extension : « main.py » avec l'extension py donne « main ».
+pub fn stem_for(title: &str, ext: &str) -> String {
+    let t = title.trim();
+    let suffix = format!(".{ext}");
+    let t = if !ext.is_empty() && t.len() > suffix.len() && t.to_lowercase().ends_with(&suffix.to_lowercase()) {
+        &t[..t.len() - suffix.len()]
+    } else {
+        t
+    };
+    file_stem_for(t)
+}
+
+/// Extension valide pour une note de code (lettres et chiffres, 10 au plus).
+pub fn clean_ext(ext: &str) -> Option<String> {
+    let e = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+    (!e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric()) && e != "txt").then_some(e)
 }
 
 /// `dossier/nom.txt`, ou `nom (2).txt`, `nom (3).txt`... si le nom est déjà pris.
@@ -240,6 +261,7 @@ impl Store {
             title: "Nouvelle note".into(),
             blocks: Vec::new(),
             path: None,
+            ext: None,
             synced: None,
             updated: now_ms(),
         };
@@ -307,9 +329,27 @@ impl Store {
             .or_else(dirs::home_dir)
             .ok_or("Impossible de trouver le Bureau.")?;
         let note = self.find_mut(id)?;
-        let path = unique_path(&dir, &file_stem_for(&note.title), "txt", None);
+        let ext = note.ext.clone().unwrap_or_else(|| "txt".into());
+        let path = unique_path(&dir, &stem_for(&note.title, &ext), &ext, None);
+        note.ext = None;
         write_note_file(note, &path)?;
         Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// Transforme une note pas encore enregistrée en note de code (`Some("py")`)
+    /// ou en note normale (`None`). Le contenu devient du texte sans mise en forme.
+    pub fn set_ext(&mut self, id: u64, ext: Option<String>) -> Result<Note, String> {
+        let ext = ext.as_deref().and_then(clean_ext);
+        let note = self.find_mut(id)?;
+        if note.path.is_some() {
+            return Err("Ce fichier existe déjà : son type dépend de son extension.".into());
+        }
+        if ext.is_some() {
+            note.blocks = txt::from_plain(&txt::to_plain(&note.blocks, "\n", false));
+        }
+        note.ext = ext;
+        note.updated = now_ms();
+        Ok(note.clone())
     }
 
     /// Ouvre un fichier : s'il est déjà lié à une note, la recharge ; sinon crée une note liée.
@@ -333,6 +373,7 @@ impl Store {
             blocks,
             synced: mtime_ms(&path),
             path: Some(path.to_string_lossy().into_owned()),
+            ext: None,
             updated: now_ms(),
         };
         self.data.notes.insert(0, note.clone());
@@ -352,7 +393,8 @@ fn simplify_path(p: PathBuf) -> PathBuf {
 /// Écrit la note dans `path`, en renommant le fichier si le titre a changé.
 fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
     let mut target = path.to_path_buf();
-    let wanted = file_stem_for(&note.title);
+    let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    let wanted = stem_for(&note.title, &ext);
     let current = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     if path.exists() && wanted != current {
         if let Some(dir) = path.parent() {
@@ -489,6 +531,30 @@ mod tests {
         let id = s.create().id;
         let p = s.save_to_desktop(id, "Ma note".into(), vec![para("x", false)]).unwrap();
         assert_eq!(PathBuf::from(p), dir.join("Ma note.txt"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn notes_de_code() {
+        let dir = tmp("code");
+        let mut s = Store::load(dir.join("data"));
+        s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
+        let id = s.create().id;
+        s.update(id, "x".into(), vec![para("print('**salut**')", true)]).unwrap();
+        let n = s.set_ext(id, Some(".PY".into())).unwrap();
+        assert_eq!(n.ext.as_deref(), Some("py"));
+        assert!(!n.blocks[0].runs[0].b, "la mise en forme est retirée");
+        // « main.py » comme titre ne donne pas « main.py.py »
+        let p = s.save_to_desktop(id, "main.py".into(), n.blocks.clone()).unwrap();
+        assert_eq!(PathBuf::from(&p), dir.join("main.py"));
+        assert_eq!(fs::read_to_string(&p).unwrap(), "print('**salut**')\r\n");
+        assert!(s.data.notes[0].ext.is_none());
+        // une fois enregistrée, le titre « main.py » ne renomme pas le fichier
+        let (p2, _) = s.update(id, "main.py".into(), n.blocks.clone()).unwrap();
+        assert_eq!(p2.unwrap(), p);
+        assert!(s.set_ext(id, None).is_err());
+        assert_eq!(clean_ext("txt"), None);
+        assert_eq!(clean_ext("a/b"), None);
         fs::remove_dir_all(&dir).unwrap();
     }
 

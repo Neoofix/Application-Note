@@ -14,9 +14,11 @@ pub const INSTALLER_PROGID: &str = "Notes.txt";
 /// Extensions pour lesquelles Notes apparaît dans « Ouvrir avec ».
 /// (Liste à garder identique à celle de `windows/hooks.nsh`.)
 pub const EXTENSIONS: &[&str] = &[
-    "txt", "text", "md", "markdown", "log", "json", "csv", "tsv", "ini", "cfg", "conf", "xml",
-    "yml", "yaml", "toml", "js", "ts", "css", "html", "htm", "py", "rs", "java", "c", "cpp", "h",
-    "cs", "bat", "cmd", "ps1", "sh", "sql", "srt", "nfo", "properties", "env",
+    "txt", "text", "md", "markdown", "log", "json", "jsonc", "csv", "tsv", "ini", "cfg", "conf",
+    "xml", "yml", "yaml", "toml", "js", "mjs", "cjs", "jsx", "ts", "tsx", "css", "scss", "less",
+    "html", "htm", "vue", "svelte", "py", "rs", "java", "kt", "c", "cpp", "h", "hpp", "cs", "go",
+    "php", "rb", "lua", "swift", "dart", "bat", "cmd", "ps1", "sh", "sql", "srt", "nfo",
+    "properties", "env",
 ];
 
 /// Fichier temporaire ouvert pour afficher le choix de l'application par défaut :

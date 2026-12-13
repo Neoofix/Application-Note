@@ -40,6 +40,7 @@ const ICONS = {
   sparkle: '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/>',
   keyboard: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 16h10"/>',
   heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
 };
 const svg = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -62,7 +63,7 @@ const el = {
   btnConfirm: $("btnConfirm"), btnTheme: $("btnTheme"), btnSave: $("btnSave"), btnDelete: $("btnDelete"),
   colorPop: $("colorPop"), colorBar: $("colorBar"), size: $("size"), font: $("font"),
   tooltip: $("tooltip"), toasts: $("toasts"), modalRoot: $("modalRoot"), drop: $("drop"),
-  plainNote: $("plainNote"), tableBar: $("tableBar"), tablePop: $("tablePop"), linkCard: $("linkCard"),
+  codeHost: $("codeHost"), codeStatus: $("codeStatus"), toolbarWrap: document.querySelector(".toolbar-wrap"), langPop: $("langPop"), tableBar: $("tableBar"), tablePop: $("tablePop"), linkCard: $("linkCard"),
 };
 
 const state = {
@@ -90,8 +91,14 @@ const blockText = (b) => b.kind === "table"
   : runsText(b.runs);
 const plain = (blocks) => (blocks || []).map(blockText).join(" ").replace(/​/g, "").replace(/\s+/g, " ").trim();
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-/** Une note liée à un fichier autre que .txt est éditée en texte brut, comme dans le Bloc-notes. */
-const isPlainNote = (n) => !!(n && n.path && !/\.txt$/i.test(n.path));
+/** Fichier autre que .txt (ou note de code pas encore enregistrée) : éditeur de code, texte brut. */
+const isPlainNote = (n) => !!n && (n.path ? !/\.txt$/i.test(n.path) : !!n.ext);
+const noteLang = (n) => (n.path ? NotesCode.langFor(n.path) : NotesCode.byExt(n.ext));
+const blocksText = (blocks) => (blocks || []).map((b) => (b.kind === "table"
+  ? (b.rows || []).map((r) => r.map(runsText).join("\t")).join("\n") : runsText(b.runs))).join("\n");
+const textToBlocks = (t) => (t === "" ? [] : t.split("\n").map((l) => ({
+  kind: "p", align: "left", runs: l ? [{ text: l, b: false, i: false, u: false }] : [],
+})));
 const plainMode = () => isPlainNote(active());
 const extOf = (p) => { const m = fileName(p).match(/\.([^.]+)$/); return m ? m[1].toLowerCase() : ""; };
 
@@ -346,12 +353,16 @@ function fillCard(li, n) {
   li.querySelector(".c-date").textContent = relTime(n.updated);
   const foot = li.querySelector(".c-foot");
   let badge = foot.querySelector(".c-file");
-  if (n.path && !badge) {
+  const ext = n.path ? extOf(n.path) || "fichier" : n.ext;
+  if (ext && !badge) {
     badge = document.createElement("span");
     badge.className = "c-file";
     foot.appendChild(badge);
-  } else if (!n.path && badge) badge.remove();
-  if (badge) badge.innerHTML = svg("fileText") + esc((extOf(n.path) || "fichier").toUpperCase().slice(0, 5));
+  } else if (!ext && badge) badge.remove();
+  if (badge) {
+    badge.innerHTML = svg(n.path ? "fileText" : "code") + esc(ext.toUpperCase().slice(0, 5));
+    badge.classList.toggle("unsaved", !n.path);
+  }
   li.classList.toggle("active", n.id === state.activeId);
 }
 function visibleNotes() {
@@ -397,11 +408,22 @@ function showEditor(show) {
   el.toolbar.style.visibility = show ? "visible" : "hidden";
   el.btnSave.disabled = !show;
   el.btnDelete.disabled = !show;
-  if (!show) { el.chip.hidden = true; setSave(null); }
+  if (!show) {
+    el.chip.hidden = true;
+    setSave(null);
+    el.codeHost.hidden = el.codeStatus.hidden = true;
+    el.sheet.classList.remove("code");
+    el.page.classList.remove("code");
+  }
 }
 function renderMeta() {
   const n = active();
   if (!n) return;
+  if (isPlainNote(n)) {
+    const lines = n.blocks.length || 1;
+    el.meta.textContent = `Modifiée ${relTime(n.updated)} · ${noteLang(n).name} · ${lines} ligne${lines > 1 ? "s" : ""}`;
+    return;
+  }
   const w = words(n.blocks);
   el.meta.textContent = `Modifiée ${relTime(n.updated)} · ${w} mot${w > 1 ? "s" : ""}`;
 }
@@ -437,27 +459,29 @@ function checkEmpty() {
   const empty = el.editor.textContent.replace(/​/g, "") === "" && !el.editor.querySelector("li, table");
   el.editor.classList.toggle("is-empty", empty);
 }
-/** Fichier autre que .txt : pas de mise en forme (elle ne serait pas enregistrée). */
+/** Note normale : éditeur avec mise en forme. Fichier de code ou texte brut : éditeur de code. */
 function applyMode() {
-  const n = active();
-  const p = isPlainNote(n);
-  el.editor.classList.toggle("plain", p);
-  el.toolbar.hidden = p;
-  el.plainNote.hidden = !p;
-  if (p) {
-    el.plainNote.querySelector("span").textContent =
-      `Fichier .${extOf(n.path)} en texte brut, comme dans le Bloc-notes : il est enregistré tel quel, sans mise en forme.`;
-  }
+  const p = isPlainNote(active());
+  el.editor.hidden = p;
+  el.codeHost.hidden = !p;
+  el.codeStatus.hidden = !p;
+  el.toolbarWrap.hidden = p;
+  el.sheet.classList.toggle("code", p);
+  el.page.classList.toggle("code", p);
 }
 function renderNote(n, animate = true) {
   el.title.value = n.title;
-  el.editor.replaceChildren(blocksToDom(n.blocks || []));
+  applyMode();
+  if (isPlainNote(n)) {
+    el.editor.replaceChildren();
+    code.setText(blocksText(n.blocks), noteLang(n));
+  } else el.editor.replaceChildren(blocksToDom(n.blocks || []));
   state.lastRange = null;
   checkEmpty();
   renderMeta();
   renderFileChip();
   showEditor(true);
-  applyMode();
+  renderCodeStatus();
   hideLinkCard();
   updateTableBar();
   refreshToolbar();
@@ -496,7 +520,7 @@ function collect() {
   const n = active();
   if (!n) return null;
   n.title = el.title.value;
-  n.blocks = domToBlocks(el.editor);
+  n.blocks = isPlainNote(n) ? textToBlocks(code.getText()) : domToBlocks(el.editor);
   n.updated = Date.now();
   return n;
 }
@@ -893,7 +917,10 @@ el.title.addEventListener("input", () => {
   markDirty();
 });
 el.title.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") {
+  if (e.key === "Enter" && isPlainNote(active())) {
+    e.preventDefault();
+    code.focus();
+  } else if (e.key === "Enter") {
     e.preventDefault();
     el.editor.focus();
     const r = document.createRange();
@@ -1533,6 +1560,86 @@ function showWelcome() {
   });
 }
 
+/* ================== Éditeur de code ================== */
+const code = NotesCode.create(el.codeHost, {
+  onInput: () => markDirty(),
+  onStatus: (st) => {
+    $("csPos").textContent = `Ligne ${st.line}, colonne ${st.col}`;
+    $("csSel").textContent = st.sel ? `${st.sel} caractère${st.sel > 1 ? "s" : ""} sélectionné${st.sel > 1 ? "s" : ""}` : "";
+    $("csIndent").textContent = st.indent;
+  },
+});
+code.onReplaced = (n) => toast(`${n} remplacement${n > 1 ? "s" : ""}`, "ok");
+const langHue = (name) => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+function renderCodeStatus() {
+  const n = active();
+  if (!n || !isPlainNote(n)) return;
+  const lang = noteLang(n);
+  $("csLang").querySelector(".cs-name").textContent = lang.name;
+  $("csLang").querySelector(".cs-dot").style.background = `hsl(${langHue(lang.name)} 70% 60%)`;
+  $("csLang").dataset.tip = n.path ? "Le langage dépend de l'extension du fichier" : "Changer de langage";
+  $("csFile").textContent = n.path ? `.${extOf(n.path) || "sans extension"} · texte brut` : `.${n.ext} · pas encore enregistré`;
+}
+
+/* --- Choix du langage (nouvelle note de code) --- */
+const langGrid = $("langGrid");
+for (const [ext, name] of NotesCode.PICK) {
+  const b = document.createElement("button");
+  b.className = "lang-item";
+  b.dataset.ext = ext;
+  b.innerHTML = `<span class="cs-dot" style="background:hsl(${langHue(NotesCode.byExt(ext).name)} 70% 60%)"></span><span>${esc(name)}</span><small>.${ext}</small>`;
+  langGrid.appendChild(b);
+}
+function openLangPop(anchor) {
+  const n = active();
+  if (!n) return;
+  if (n.path) {
+    toast(isPlainNote(n) ? "Le langage dépend de l'extension du fichier (.py, .js…)." : "Cette note est liée à un fichier .txt : crée une nouvelle note pour écrire du code.", "info");
+    return;
+  }
+  if (!el.langPop.hidden) return closeLangPop();
+  closePopover();
+  closeTablePop();
+  $("langBack").hidden = !n.ext;
+  langGrid.querySelectorAll(".lang-item").forEach((b) => b.classList.toggle("current", b.dataset.ext === n.ext));
+  el.langPop.hidden = false;
+  const r = anchor.getBoundingClientRect(), w = el.langPop.offsetWidth, h = el.langPop.offsetHeight;
+  el.langPop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+  el.langPop.style.top = (r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8) + "px";
+}
+function closeLangPop() { el.langPop.hidden = true; }
+const hasFormatting = (blocks) => (blocks || []).some((b) => b.kind !== "p" || b.align !== "left"
+  || (b.runs || []).some((r) => r.b || r.i || r.u || r.color || r.size || r.font || r.link));
+async function setNoteLang(ext) {
+  closeLangPop();
+  const n = active();
+  if (!n || n.path || (n.ext || null) === ext) return;
+  await flush();
+  if (ext && !n.ext && hasFormatting(n.blocks) && state.settings.confirmations) {
+    const res = await modal({
+      title: "Transformer en code ?",
+      text: "Le texte est gardé, mais la mise en forme (gras, couleurs, listes, tableaux, liens) sera retirée : un fichier de code ne contient que du texte.",
+      actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Transformer", kind: "primary", value: true, primary: true }],
+    });
+    if (!res.value) return;
+  }
+  try {
+    const fresh = await invoke("set_note_ext", { id: n.id, ext });
+    upsert(fresh);
+    renderNote(fresh);
+    updateCard(fresh.id);
+    if (isPlainNote(fresh)) code.focus(); else el.editor.focus();
+    if (ext && state.settings.confirmations) toast(`Note ${NotesCode.byExt(ext).name} : « Enregistrer » créera un fichier .${ext}`, "ok");
+  } catch (e) { toast(String(e), "error"); }
+}
+langGrid.addEventListener("click", (e) => { const b = e.target.closest(".lang-item"); if (b) setNoteLang(b.dataset.ext); });
+$("langBack").addEventListener("click", () => setNoteLang(null));
+$("btnCode").addEventListener("click", (e) => { e.stopPropagation(); openLangPop(e.currentTarget); });
+$("csLang").addEventListener("click", (e) => { e.stopPropagation(); openLangPop(e.currentTarget); });
+document.addEventListener("mousedown", (e) => {
+  if (!el.langPop.hidden && !el.langPop.contains(e.target) && !e.target.closest("#btnCode, #csLang")) closeLangPop();
+});
+
 /* ================== Paramètres ================== */
 const ACCENTS = [
   { name: "Jaune", c: "" }, { name: "Orange", c: "#ff9f43" }, { name: "Rouge", c: "#ff6b6b" }, { name: "Rose", c: "#f783ac" },
@@ -1553,6 +1660,7 @@ function applySettings() {
   else root.removeProperty("--editor-font");
   document.documentElement.dataset.width = s.pageWidth || "normal";
   el.editor.spellcheck = !!s.spellcheck;
+  if (!el.codeHost.hidden) requestAnimationFrame(() => code.refresh());
 }
 let settingsTimer = null;
 function changeSetting(key, value) {
@@ -1567,6 +1675,8 @@ const SHORTCUTS = [
   ["Ctrl + B / I / U", "Gras, italique, souligné"], ["Ctrl + K", "Insérer ou modifier un lien"],
   ["Ctrl + clic", "Ouvrir un lien"], ["- puis espace", "Liste à puces"], ["1. puis espace", "Liste numérotée"],
   ["Tab", "Cellule suivante (tableau)"], ["Entrée", "Ligne du dessous (tableau)"], ["Ctrl + ,", "Paramètres"],
+  ["Ctrl + F / H", "Rechercher / remplacer (code)"], ["Ctrl + /", "Commenter les lignes (code)"],
+  ["Alt + ↑ / ↓", "Déplacer les lignes (code)"], ["Ctrl + D", "Dupliquer la ligne (code)"],
 ];
 
 let settingsPanel = null;
@@ -1863,11 +1973,12 @@ document.addEventListener("keydown", (e) => {
   else if (k === "s") { e.preventDefault(); saveToDesktop(); }
   else if (k === "k") { e.preventDefault(); if (state.activeId && !el.sheet.hidden) linkDialog(); }
   else if (k === ",") { e.preventDefault(); openSettings(); }
+  else if ((k === "f" || k === "h") && isPlainNote(active()) && !el.sheet.hidden && !e.defaultPrevented) { e.preventDefault(); code.openFind(k === "h"); }
   else if (["b", "i", "u"].includes(k) && (document.activeElement !== el.editor || plainMode())) {
     e.preventDefault(); // pas de mise en forme dans le titre, la recherche ou un fichier brut
   }
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePopover(); closeTablePop(); hideLinkCard(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePopover(); closeTablePop(); closeLangPop(); hideLinkCard(); } });
 
 $("btnNew").addEventListener("click", newNote);
 $("emptyNew").addEventListener("click", newNote);

@@ -105,6 +105,14 @@ fn update_note(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Res
 }
 
 #[tauri::command]
+fn set_note_ext(db: State<Db>, id: u64, ext: Option<String>) -> Result<Note, String> {
+    let mut store = lock(&db);
+    let note = store.set_ext(id, ext)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+#[tauri::command]
 fn delete_note(db: State<Db>, id: u64) -> Result<(), String> {
     let mut store = lock(&db);
     store.delete(id);
@@ -314,6 +322,7 @@ fn main() {
             get_note,
             update_note,
             delete_note,
+            set_note_ext,
             save_to_desktop,
             open_file_dialog,
             set_settings,

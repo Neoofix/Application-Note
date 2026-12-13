@@ -11,12 +11,15 @@ L'utilisateur parle **français** : réponds, commente le code et écris les tex
 - `src-tauri/src/windows.rs` : « Ouvrir avec Notes » (clés HKCU écrites au démarrage de la version installée), détection et choix de Notes comme appli par défaut des `.txt`, ouverture des liens. La liste `EXTENSIONS` doit rester identique à `src-tauri/windows/hooks.nsh` (nettoyage à la désinstallation).
 - `src-tauri/src/update.rs` : mises à jour depuis la dernière release **publiée** du dépôt GitHub (`REPO`), téléchargement puis lancement de l'installeur (`-setup.exe /P /R`, ou `.msi` si Notes est installée dans Program Files). Le dépôt doit être public pour que l'appli lise les releases.
 - `src/` : interface web sans framework ni build (`index.html`, `style.css`, `main.js`). `main.js` convertit l'éditeur `contenteditable` en blocs (`domToBlocks`) et l'inverse (`blocksToDom`).
+- `src/code.js` : éditeur de code (pas de compilateur) pour les fichiers autres que `.txt` et les notes de code : `<textarea>` transparent posé sur un `<pre>` coloré, numéros de ligne, indentation automatique, fermeture des parenthèses, Ctrl+/ (commenter), Alt+↑↓, Ctrl+D, Ctrl+F/H (rechercher/remplacer). Coloration par expressions régulières (`NotesCode.LANGS`), désactivée au-delà de 250 000 caractères.
 - `src-tauri/tauri.conf.json` : fenêtre, icônes, installeurs `msi` + `nsis` (en français).
 - `.github/workflows/release.yml` : à chaque push sur `main`, compile sur Windows et met le `.msi` et le `-setup.exe` dans une release **brouillon**.
 
 ## Modèle de données
 
 Une note contient `blocks` : chaque bloc a un `kind` (`p`, `ul`, `ol` ou `table`), un `align` (`left`, `center` ou `right`) et des `runs` (`text`, `b`, `i`, `u`, `color?`, `size?`, `font?`, `link?`). Un bloc `table` a `rows` (rangées → cellules → runs) et `header`. L'interface envoie des blocs, jamais du HTML.
+
+Une note pas encore enregistrée peut devenir une note de code : `ext` (ex. `py`) donne l'extension du fichier créé par « Enregistrer » (commande `set_note_ext`).
 
 Seuls les `.txt` utilisent les marqueurs. Les autres fichiers (`.md`, `.json`, `.log`…) sont ouverts en **texte brut** comme dans le Bloc-notes : pas de mise en forme, fins de ligne d'origine conservées, UTF-16 lu, fichiers binaires refusés.
 
