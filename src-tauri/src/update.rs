@@ -176,6 +176,40 @@ pub fn download(url: &str, mut progress: impl FnMut(Progress)) -> Result<PathBuf
     Ok(path)
 }
 
+/// Télécharge un fichier (https) dans le dossier temporaire ; `progress` reçoit (fait, total).
+/// Sert aux outils des extensions (Maven…).
+pub fn fetch_to_temp(url: &str, name: &str, mut progress: impl FnMut(u64, u64)) -> Result<PathBuf, String> {
+    if !url.starts_with("https://") {
+        return Err("Adresse refusée (https seulement).".into());
+    }
+    let mut res = agent(1800)
+        .get(url)
+        .header("User-Agent", "Notes-app")
+        .call()
+        .map_err(|e| format!("Téléchargement impossible : {e}"))?;
+    let total: u64 = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let path = std::env::temp_dir().join(name);
+    let mut file = fs::File::create(&path).map_err(|e| e.to_string())?;
+    let mut reader = res.body_mut().with_config().limit(1024 * 1024 * 1024).reader();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut done = 0u64;
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| format!("Téléchargement interrompu : {e}"))?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        done += n as u64;
+        progress(done, total);
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    if done == 0 || (total > 0 && done != total) {
+        let _ = fs::remove_file(&path);
+        return Err("Le téléchargement est incomplet, réessaie.".into());
+    }
+    Ok(path)
+}
+
 /// Lance l'installeur (l'application doit se fermer juste après).
 pub fn launch_installer(path: &std::path::Path) -> Result<(), String> {
     if !cfg!(windows) {

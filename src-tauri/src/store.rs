@@ -74,6 +74,8 @@ pub struct Settings {
     pub project: Option<String>,
     /// Onglet de la barre latérale : "notes" ou "projet".
     pub tab: String,
+    /// Extensions désactivées (identifiants).
+    pub extensions_off: Vec<String>,
 }
 
 impl Default for Settings {
@@ -94,6 +96,7 @@ impl Default for Settings {
             projects: Vec::new(),
             project: None,
             tab: "notes".into(),
+            extensions_off: Vec::new(),
         }
     }
 }

@@ -873,6 +873,8 @@ const NotesCode = (() => {
         updateCaret();
       },
       getText: () => ta.value,
+      /** Remplace la sélection par `t` (extensions). */
+      insert(t) { ta.focus({ preventScroll: true }); const s0 = ta.selectionStart, e0 = ta.selectionEnd; replace(s0, e0, t, s0 + t.length); },
       focus() { ta.focus({ preventScroll: true }); updateCaret(); },
       refresh() { measure(); render(); },
       openFind,
@@ -881,5 +883,5 @@ const NotesCode = (() => {
     return api;
   }
 
-  return { create, langFor, highlight, LANGS: L, PICK, byExt: (ext) => L[LANG_BY_EXT[(ext || "").toLowerCase()]] || L.text };
+  return { create, langFor, highlight, LANGS: L, PICK, SNIPPETS, byExt: (ext) => L[LANG_BY_EXT[(ext || "").toLowerCase()]] || L.text };
 })();

@@ -53,6 +53,9 @@ const ICONS = {
   box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   more: '<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>',
+  puzzle: '<path d="M15.39 4.39a1 1 0 0 0 1.68-.47 2.5 2.5 0 1 1 3.01 3.01 1 1 0 0 0-.47 1.68l1.56 1.56a2.4 2.4 0 0 1 0 3.4l-1.56 1.56a1 1 0 0 1-1.68-.47 2.5 2.5 0 1 0-3.01 3.01 1 1 0 0 1 .47 1.68l-1.56 1.56a2.4 2.4 0 0 1-3.4 0l-1.56-1.56a1 1 0 0 0-1.68.47 2.5 2.5 0 1 1-3.01-3.01 1 1 0 0 0 .47-1.68l-1.56-1.56a2.4 2.4 0 0 1 0-3.4l1.56-1.56a1 1 0 0 1 1.68.47 2.5 2.5 0 1 0 3.01-3.01 1 1 0 0 1-.47-1.68l1.56-1.56a2.4 2.4 0 0 1 3.4 0Z"/>',
+  command: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>',
+  rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2Z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>',
 };
 const svg = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 function injectIcons(root = document) {
@@ -546,6 +549,7 @@ function applyMode() {
 function renderNote(n, animate = true) {
   el.title.value = n.title;
   applyMode();
+  if (typeof emitExt === "function") emitExt("open", { id: n.id, title: n.title, path: n.path || null, ext: noteExt(n) });
   if (isPlainNote(n)) {
     el.editor.replaceChildren();
     code.setText(blocksText(n.blocks), noteLang(n));
@@ -650,6 +654,7 @@ function flush() {
       if (res.unlinked) toast("Le fichier .txt a été déplacé ou supprimé : la note n'y est plus liée.", "info");
       if (changed) { updateCard(id); if (id === state.activeId) renderFileChip(); }
       if (n.path && typeof projectSaved === "function") projectSaved(n, changed);
+      if (typeof emitExt === "function") emitExt("save", { id, title, path: n.path || null });
       if (!state.dirty) setSave("saved");
     })
     .catch((e) => { setSave("error"); toast(String(e), "error"); });
@@ -2014,7 +2019,7 @@ const SHORTCUTS = [
   ["Ctrl + F / H", "Rechercher / remplacer (code)"], ["Ctrl + /", "Commenter les lignes (code)"],
   ["Alt + ↑ / ↓", "Déplacer les lignes (code)"], ["Ctrl + D", "Dupliquer la ligne (code)"],
   ["F5", "Exécuter le code"], ["Ctrl + G", "Aller à la ligne (code)"], ["Ctrl + Espace", "Suggestions (code)"],
-  ["# puis espace", "Titre"], ["[[", "Relier une autre note"], ["Ctrl + Maj + F", "Rechercher dans le projet"],
+  ["# puis espace", "Titre"], ["[[", "Relier une autre note"], ["Ctrl + Maj + F", "Rechercher dans le projet"], ["Ctrl + Maj + P", "Palette de commandes"], ["F6", "Lancer le projet"],
 ];
 
 let settingsPanel = null;
@@ -2036,6 +2041,7 @@ function openSettings(tab = "general") {
       <button class="s-tab" data-tab="look">${svg("palette")}<span>Apparence</span></button>
       <button class="s-tab" data-tab="files">${svg("folder")}<span>Fichiers</span></button>
       <button class="s-tab" data-tab="code">${svg("code")}<span>Programmation</span></button>
+      <button class="s-tab" data-tab="ext">${svg("puzzle")}<span>Extensions</span></button>
       <button class="s-tab" data-tab="updates">${svg("refresh")}<span>Mises à jour</span><span class="s-dot" hidden></span></button>
       <button class="s-tab" data-tab="about">${svg("heart")}<span>À propos</span></button>
       <div class="s-version">Notes v${esc(state.version)}</div>
@@ -2087,6 +2093,8 @@ function openSettings(tab = "general") {
         <div class="s-info">${svg("info")}<span>Sans rien installer, tu peux déjà lancer les scripts Batch (.bat) et PowerShell (.ps1), et ouvrir les pages HTML dans le navigateur.</span></div>
       </section>
 
+      <section data-panel="ext">${typeof extensionsPanelHtml === "function" ? extensionsPanelHtml() : ""}</section>
+
       <section data-panel="updates">
         <h2>Mises à jour</h2>
         <div class="upd" id="sUpd"></div>
@@ -2113,6 +2121,7 @@ function openSettings(tab = "general") {
     if (t === "updates" && upd.status === "idle") checkUpdate(true);
     if (t === "files") refreshDefaultBox();
     if (t === "code" && typeof refreshTools === "function") refreshTools();
+    if (t === "ext" && typeof renderExtensions === "function") renderExtensions();
   };
   d.querySelectorAll(".s-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -2185,6 +2194,7 @@ function openSettings(tab = "general") {
 
   updBox = d.querySelector("#sUpd");
   settingsPanel = { showTab, close, dialog: d };
+  if (typeof bindExtensionsPanel === "function") bindExtensionsPanel(d);
   renderUpdate();
   showTab(tab);
   el.modalRoot.appendChild(back);
@@ -2318,6 +2328,7 @@ function renderUpdate() {
 /* ================== Raccourcis & boutons ================== */
 document.addEventListener("keydown", (e) => {
   if (e.key === "F5") { e.preventDefault(); if (typeof runCode === "function") runCode(); return; }
+  if (e.key === "F6") { e.preventDefault(); if (typeof runProject === "function") runProject(); return; }
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const k = e.key.toLowerCase();
   if (e.shiftKey && k === "f" && typeof focusProjectSearch === "function") { e.preventDefault(); focusProjectSearch(); return; }
@@ -2391,6 +2402,7 @@ async function start() {
   applyTheme(false);
   renderConfirmBtn();
   code.setAutocomplete(state.settings.autocomplete !== false);
+  if (typeof loadExtensions === "function") await loadExtensions();
   if (typeof initProjects === "function") initProjects();
   renderList(true);
   const first = boot.opened ?? ((state.notes.find((n) => !inProject(n)) || state.notes[0] || {}).id);

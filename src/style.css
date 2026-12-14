@@ -952,3 +952,69 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .editor div[data-src^="p:"][data-src$=":0"]:not(.locked):has(> br:only-child)::before { content: "Titre de la diapositive"; color: var(--faint); position: absolute; pointer-events: none; }
 .editor div[data-src^="p:"][data-src$=":1"]:not(.locked):has(> br:only-child)::before { content: "Texte de la diapositive"; color: var(--faint); position: absolute; pointer-events: none; }
 .tool-path { border-bottom: 1px dotted var(--faint); cursor: help; }
+
+/* ================== Nouveau projet : choix du modèle ================== */
+.dialog.new-project { width: min(680px, 100%); }
+.new-project .tp-list { max-height: 300px; min-height: 160px; }
+.np-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px; }
+.np-rows .tp-item { min-width: 0; min-height: 52px; align-items: center; border-color: var(--line); }
+.np-rows .tp-item.on { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.np-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.np-desc { color: var(--faint); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-from { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; flex: none; padding: 2px 7px; border-radius: 20px; background: var(--accent-soft); color: var(--accent-text); font-size: 10.5px; font-weight: 600; }
+.np-from svg.ic, .tool-ext svg.ic { width: 11px; height: 11px; }
+.np-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-top: 12px; padding: 12px 12px 0; border-radius: 12px; background: var(--surface-2); }
+.np-fields .field small { display: block; margin-top: 4px; font-size: 11.5px; }
+.np-fields .select.boxed { display: flex; width: 100%; }
+.np-fields .select.boxed select { width: 100%; }
+
+/* bouton « Lancer le projet » et son menu */
+.mini-btn.run { color: var(--ok); }
+.mini-btn.run svg.ic { fill: currentColor; width: 13px; height: 13px; }
+.mini-btn.run:hover { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.run-menu { min-width: 280px; }
+.run-menu .pop-title { margin: 6px 10px 4px; }
+.run-menu .tm-item { height: auto; min-height: 34px; padding: 6px 10px; flex-wrap: wrap; row-gap: 0; }
+.run-menu .tm-item small { flex-basis: 100%; padding-left: 24px; color: var(--faint); font: 11px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run-menu .tm-item:first-of-type svg.ic { color: var(--ok); }
+
+/* ================== Palette de commandes (Ctrl+Maj+P) ================== */
+.dialog.palette { width: min(560px, 100%); padding: 10px; align-self: flex-start; margin-top: 12vh; }
+.dialog.palette .actions, .dialog.palette .d-actions { display: none; }
+.pal-search { margin: 0 0 8px; }
+.pal-search svg.ic { color: var(--accent-text); }
+.pal-list { max-height: 380px; overflow-y: auto; }
+.pal-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--text); font-size: 13.5px; text-align: left; }
+.pal-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-item small { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+.pal-item small svg.ic { width: 12px; height: 12px; }
+.pal-item:hover { background: var(--surface-2); }
+.pal-item.on { background: var(--accent-soft); }
+
+/* ================== Paramètres › Extensions ================== */
+.ext-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.ext-list { display: flex; flex-direction: column; gap: 8px; }
+.ext-list h4 { margin: 14px 0 2px; }
+.ext { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.ext.off { opacity: .6; }
+.ext.bad { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.ext.available { border-style: dashed; background: transparent; }
+.ext-ic { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 11px; background: var(--surface); color: var(--muted); }
+.ext-ic svg.ic { width: 20px; height: 20px; }
+.ext-ic.official { background: color-mix(in srgb, #5d9a3d 22%, transparent); color: #7cc04f; }
+.ext-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ext-text small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.ext-text .ext-meta { color: var(--faint); font-size: 11.5px; }
+.ext-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ext-title b { font-size: 14px; }
+.ext-v { color: var(--faint); font-size: 11.5px; }
+.ext-badge { padding: 1px 8px; border-radius: 20px; background: var(--accent-soft); color: var(--accent-text); font-size: 10.5px; font-weight: 700; letter-spacing: .02em; }
+.ext-err { display: flex; align-items: flex-start; gap: 6px; color: var(--danger) !important; font-family: var(--mono); font-size: 11.5px !important; }
+.ext-err svg.ic { width: 13px; height: 13px; flex: none; margin-top: 2px; }
+.ext-btns { display: flex; align-items: center; gap: 4px; flex: none; }
+.ext-btns .switch { margin-left: 6px; }
+.ext-empty { padding: 16px; text-align: center; }
+.s-info.warn { margin-top: 16px; }
+.tool-ext { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-text); }
+.ext-actions .btn { padding: 0 11px; font-size: 12.5px; }
+.ext-actions .cs-grow { flex: 1; }

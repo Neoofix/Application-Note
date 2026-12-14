@@ -11,7 +11,34 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// Étape d'exécution : programme et arguments.
+pub type Step = (PathBuf, Vec<OsString>);
+
+/// Dossier des outils téléchargés par Notes (Maven…), dans le dossier de l'appli.
+static TOOLS_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_tools_dir(dir: PathBuf) {
+    let _ = TOOLS_DIR.set(dir);
+}
+
+/// Dossiers `bin` des outils téléchargés (chaque outil note le sien dans `notes-bin.txt`).
+fn downloaded_bins() -> Vec<PathBuf> {
+    let Some(root) = TOOLS_DIR.get() else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(root) else { return Vec::new() };
+    rd.filter_map(Result::ok)
+        .filter_map(|e| {
+            let rel = std::fs::read_to_string(e.path().join("notes-bin.txt")).ok()?;
+            Some(e.path().join(rel.trim()))
+        })
+        .collect()
+}
+
+/// Un outil téléchargé (par une extension) est-il présent ?
+pub fn downloaded(id: &str) -> bool {
+    TOOLS_DIR.get().is_some_and(|d| d.join(id).join("notes-bin.txt").is_file())
+}
 
 /// Outil (compilateur ou interpréteur) que Notes sait installer.
 pub struct Tool {
@@ -76,6 +103,7 @@ pub fn fresh_path() -> OsString {
     if let Some(p) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&p));
     }
+    dirs.extend(downloaded_bins());
     #[cfg(windows)]
     {
         let pf = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
@@ -171,7 +199,7 @@ pub fn tools_state() -> Vec<ToolState> {
 /* ------------------------------ exécution ------------------------------ */
 
 /// Étapes pour lancer un fichier : (programme, arguments). Compiler puis exécuter pour C, C++, Rust.
-pub fn plan(file: &Path, out_dir: &Path, path: &OsString) -> Result<Vec<(PathBuf, Vec<OsString>)>, String> {
+pub fn plan(file: &Path, out_dir: &Path, path: &OsString) -> Result<Vec<Step>, String> {
     let ext = file.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let f = file.as_os_str().to_os_string();
     let need = |exe: &str| -> Result<PathBuf, String> {
@@ -205,6 +233,44 @@ pub fn plan(file: &Path, out_dir: &Path, path: &OsString) -> Result<Vec<(PathBuf
         "ps1" if cfg!(windows) => vec![(PathBuf::from("powershell"), vec![os("-NoProfile"), os("-ExecutionPolicy"), os("Bypass"), os("-File"), f])],
         _ => return Err("Notes ne sait pas lancer ce type de fichier.".into()),
     })
+}
+
+/// Étape qui passe une ligne de commande au shell (cmd sous Windows), pour les commandes de projet.
+pub fn shell_step(line: &str) -> Step {
+    if cfg!(windows) {
+        (PathBuf::from("cmd"), vec![OsString::from(SHELL_MARK), OsString::from(line)])
+    } else {
+        (PathBuf::from("sh"), vec![OsString::from("-c"), OsString::from(line)])
+    }
+}
+/// Marque d'une étape `shell_step` sous Windows (la ligne est passée telle quelle à cmd).
+const SHELL_MARK: &str = "/S /C";
+
+/// Ligne affichée dans la console avant une étape.
+fn shown(prog: &Path, args: &[OsString]) -> String {
+    if args.len() == 2 && (args[0] == SHELL_MARK || (args[0] == "-c" && prog == Path::new("sh"))) {
+        return args[1].to_string_lossy().into_owned();
+    }
+    std::iter::once(prog.file_name().unwrap_or(prog.as_os_str()).to_string_lossy().into_owned())
+        .chain(args.iter().map(|a| {
+            let a = a.to_string_lossy();
+            let a = Path::new(a.as_ref()).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|_| a.contains(['/', '\\'])).unwrap_or(a.into_owned());
+            if a.contains(' ') { format!("\"{a}\"") } else { a }
+        }))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// JAVA_HOME déduit du `java` trouvé (Maven et Gradle en ont besoin).
+fn java_home(path: &OsString) -> Option<PathBuf> {
+    if let Some(h) = std::env::var_os("JAVA_HOME").filter(|h| !h.is_empty()) {
+        return Some(PathBuf::from(h));
+    }
+    let java = which("java", path)?;
+    let java = std::fs::canonicalize(&java).unwrap_or(java);
+    let home = java.parent()?.parent()?;
+    // pas le faux java de « Common Files\Oracle\Java\javapath »
+    home.join("lib").is_dir().then(|| home.to_path_buf())
 }
 
 /// Programme en cours d'exécution.
@@ -273,7 +339,7 @@ impl Runner {
     /// Lance les étapes l'une après l'autre ; `emit` reçoit la sortie, `done` la fin.
     pub fn start(
         &self,
-        steps: Vec<(PathBuf, Vec<OsString>)>,
+        steps: Vec<Step>,
         cwd: PathBuf,
         path: OsString,
         emit: impl Fn(Output) + Send + Sync + 'static,
@@ -287,22 +353,18 @@ impl Runner {
             s.gen
         };
         let emit = Arc::new(emit);
+        let java_home = java_home(&path);
         std::thread::spawn(move || {
             let t0 = Instant::now();
             let mut code = Some(0);
             for (prog, args) in steps {
-                let shown = std::iter::once(prog.file_name().unwrap_or(prog.as_os_str()).to_string_lossy().into_owned())
-                    .chain(args.iter().map(|a| {
-                        let a = a.to_string_lossy();
-                        let a = Path::new(a.as_ref()).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|_| a.contains(['/', '\\'])).unwrap_or(a.into_owned());
-                        if a.contains(' ') { format!("\"{a}\"") } else { a }
-                    }))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                emit(Output { text: format!("> {shown}\n"), err: false, cmd: true });
+                emit(Output { text: format!("> {}\n", shown(&prog, &args)), err: false, cmd: true });
                 let mut cmd = Command::new(&prog);
-                cmd.args(&args)
-                    .current_dir(&cwd)
+                add_args(&mut cmd, &args);
+                if let Some(h) = &java_home {
+                    cmd.env("JAVA_HOME", h);
+                }
+                cmd.current_dir(&cwd)
                     .env("PATH", &path)
                     .env("PYTHONIOENCODING", "utf-8")
                     .env("PYTHONUTF8", "1")
@@ -408,6 +470,17 @@ impl Runner {
     }
 }
 
+/// Arguments d'une étape ; une ligne de `shell_step` est passée à cmd sans être retouchée.
+fn add_args(cmd: &mut Command, args: &[OsString]) {
+    #[cfg(windows)]
+    if args.len() == 2 && args[0] == SHELL_MARK {
+        use std::os::windows::process::CommandExt;
+        cmd.raw_arg(format!("{SHELL_MARK} \"{}\"", args[1].to_string_lossy()));
+        return;
+    }
+    cmd.args(args);
+}
+
 /// Arrête le programme et ceux qu'il a lancés (dotnet run, go run…).
 fn kill_tree(c: &mut Child) {
     #[cfg(windows)]
@@ -425,7 +498,7 @@ fn kill_tree(c: &mut Child) {
 }
 
 /// Commande winget qui installe un outil.
-pub fn install_steps(id: &str, path: &OsString) -> Result<Vec<(PathBuf, Vec<OsString>)>, String> {
+pub fn install_steps(id: &str, path: &OsString) -> Result<Vec<Step>, String> {
     if !cfg!(windows) {
         return Err("L'installation automatique n'est disponible que sous Windows.".into());
     }
@@ -439,9 +512,93 @@ pub fn install_steps(id: &str, path: &OsString) -> Result<Vec<(PathBuf, Vec<OsSt
     Ok(vec![(winget, args.iter().map(OsString::from).collect())])
 }
 
+/// Outil qu'une extension fait télécharger (archive .zip, sans installeur), comme Maven.
+#[derive(Deserialize, Clone)]
+pub struct ZipTool {
+    pub id: String,
+    pub name: String,
+    /// Adresse https de l'archive.
+    pub url: String,
+    /// Dossier des programmes dans l'archive (ex. « apache-maven-3.9.9/bin »).
+    pub bin: String,
+}
+
+fn valid_tool_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Télécharge et décompresse un outil dans le dossier des outils de Notes.
+pub fn install_zip_tool(tool: &ZipTool, mut log: impl FnMut(String)) -> Result<(), String> {
+    let root = TOOLS_DIR.get().ok_or("Dossier des outils introuvable.")?;
+    if !valid_tool_id(&tool.id) {
+        return Err("Identifiant d'outil invalide.".into());
+    }
+    if !tool.url.starts_with("https://") {
+        return Err("L'outil doit être téléchargé en https.".into());
+    }
+    let bin = Path::new(&tool.bin);
+    if bin.is_absolute() || bin.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return Err("Dossier « bin » invalide.".into());
+    }
+    log(format!("Téléchargement de {}…\n", tool.name));
+    let mut last = 0u64;
+    let file = crate::update::fetch_to_temp(&tool.url, &format!("notes-outil-{}.zip", tool.id), |done, total| {
+        if done - last >= 4 * 1024 * 1024 || (total > 0 && done == total) {
+            last = done;
+            log(if total > 0 { format!("  {} / {} Mo\n", done >> 20, total >> 20) } else { format!("  {} Mo\n", done >> 20) });
+        }
+    })?;
+    log("Décompression…\n".into());
+    let dest = root.join(&tool.id);
+    let tmp = root.join(format!("{}.part", tool.id));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let res = (|| {
+        let f = std::fs::File::open(&file).map_err(|e| e.to_string())?;
+        let mut zip = zip::ZipArchive::new(f).map_err(|e| format!("Archive illisible : {e}"))?;
+        zip.extract(&tmp).map_err(|e| format!("Décompression impossible : {e}"))?;
+        if !tmp.join(bin).is_dir() {
+            return Err(format!("Le dossier « {} » n'est pas dans l'archive.", tool.bin));
+        }
+        std::fs::write(tmp.join("notes-bin.txt"), &tool.bin).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_dir_all(&dest);
+        std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())
+    })();
+    let _ = std::fs::remove_file(&file);
+    if res.is_err() {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    res?;
+    log(format!("{} est installé.\n", tool.name));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ligne_affichee() {
+        let (p, a) = shell_step("mvn -B package");
+        assert_eq!(shown(&p, &a), "mvn -B package");
+        assert_eq!(shown(Path::new("/usr/bin/gcc"), &[OsString::from("/tmp/a b/mon fichier.c")]), "gcc \"mon fichier.c\"");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn commande_de_projet() {
+        let dir = std::env::temp_dir().join(format!("notes-shell-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let r = Runner::default();
+        let out = Arc::new(Mutex::new(String::new()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let o = out.clone();
+        r.start(vec![shell_step("echo un && echo \"deux trois\"")], dir.clone(), fresh_path(), move |x| o.lock().unwrap().push_str(&x.text), move |e| tx.send(e.code).unwrap());
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap(), Some(0));
+        let text = out.lock().unwrap().clone();
+        assert!(text.contains("> echo un") && text.contains("deux trois"), "{text}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn decodage_des_sorties() {
@@ -488,6 +645,25 @@ mod tests {
         assert_eq!(code, Some(3));
         let text = out.lock().unwrap().clone();
         assert!(text.contains("lu: salut") && text.contains("erreur"), "{text}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod essai_zip {
+    #[test]
+    #[ignore]
+    fn telecharger_maven() {
+        let dir = std::env::temp_dir().join("notes-outils-essai");
+        let _ = std::fs::remove_dir_all(&dir);
+        super::set_tools_dir(dir.clone());
+        let t = super::ZipTool { id: "maven".into(), name: "Maven".into(), url: "https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/apache-maven-3.9.9-bin.zip".into(), bin: "apache-maven-3.9.9/bin".into() };
+        super::install_zip_tool(&t, |m| print!("{m}")).unwrap();
+        assert!(super::downloaded("maven"));
+        assert!(dir.join("maven/apache-maven-3.9.9/bin/mvn.cmd").is_file());
+        // le dossier bin est ajouté au PATH (après celui du système)
+        let p = super::fresh_path();
+        assert!(std::env::split_paths(&p).any(|d| d == dir.join("maven/apache-maven-3.9.9/bin")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

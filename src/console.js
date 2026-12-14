@@ -7,7 +7,12 @@
 const con = {
   box: $("console"), out: $("conOut"), input: $("conIn"), state: $("conState"), grip: $("conGrip"),
   running: false, installing: null, height: 230, wanted: false,
+  /** Promesses qui attendent la fin du programme (commandes lancées par les extensions). */
+  waiters: [],
 };
+/** Outils ajoutés par les extensions (téléchargés en .zip) : id -> { id, name, url, bin, exes, langs }. */
+const extTools = new Map();
+const extToolExes = () => Object.fromEntries([...extTools.values()].map((t) => [t.id, t.exes || []]));
 
 /** Langages que Notes sait lancer (ou ouvrir, pour le HTML). */
 const RUNNABLE = new Set(["py", "pyw", "js", "mjs", "cjs", "ts", "mts", "c", "cpp", "cc", "cxx", "cs", "java", "go", "rs", "php", "rb", "lua", "dart", "sh", "bat", "cmd", "ps1", "html", "htm"]);
@@ -67,28 +72,54 @@ async function runCode() {
     await invoke("run_code", { id: n.id, text: code.getText() });
     if (html) toast("Page ouverte dans le navigateur", "ok");
     else { conState("En cours…", "busy"); con.input.focus(); }
-  } catch (e) {
-    setRunning(false);
-    const msg = String(e);
-    const missing = msg.match(/^MANQUE:(\w*):(.*)$/);
-    if (missing) {
-      conState("Outil manquant", "err");
-      conWrite(missing[2] + "\n", "c-err");
-      askInstall(missing[1], missing[2]);
-    } else {
-      conState("Erreur", "err");
-      conWrite(msg + "\n", "c-err");
-    }
+  } catch (e) { runFailed(e); }
+}
+
+/** Erreur de lancement : propose d'installer l'outil manquant (« MANQUE:id:message »). */
+function runFailed(e) {
+  setRunning(false);
+  const msg = String(e);
+  const missing = msg.match(/^MANQUE:([\w-]*):(.*)$/);
+  if (missing) {
+    conState("Outil manquant", "err");
+    conWrite(missing[2] + "\n", "c-err");
+    askInstall(missing[1], missing[2]);
+  } else {
+    conState("Erreur", "err");
+    conWrite(msg + "\n", "c-err");
   }
+}
+
+/** Lance une ligne de commande dans un dossier ; la promesse donne le code de sortie (null si rien n'a été lancé). */
+async function runShellLine({ cwd, line, tools = [], ref = null }) {
+  if (con.running) { toast("Un programme tourne déjà : arrête-le d'abord.", "info"); return null; }
+  await flush();
+  showConsole(true);
+  con.out.textContent = "";
+  conState("Démarrage…", "busy");
+  setRunning(true);
+  const done = new Promise((resolve) => con.waiters.push(resolve));
+  try {
+    if (ref) await invoke("project_run", { root: ref.root, index: ref.index, extra: extToolExes() });
+    else await invoke("run_shell", { cwd, line, tools, extra: extToolExes() });
+    conState("En cours…", "busy");
+  } catch (e) {
+    runFailed(e);
+    con.waiters.splice(0).forEach((f) => f(null));
+    return null;
+  }
+  return done;
 }
 
 async function askInstall(id, msg) {
   if (!id) return;
+  const zip = extTools.get(id);
   const res = await modal({
     className: "ask-default",
     html: `<div class="ad-ic">${svg("box")}</div>
-      <h3>${esc(msg)}</h3>
-      <p>Notes peut l'installer pour toi avec winget (le gestionnaire d'applications de Windows).<br>Le téléchargement peut prendre quelques minutes ; Windows peut te demander l'autorisation.</p>`,
+      <h3>${esc(zip ? `${zip.name} n'est pas installé.` : msg)}</h3>
+      <p>${zip ? `Notes peut le télécharger pour toi (il sera rangé dans le dossier de Notes, sans installeur).`
+        : `Notes peut l'installer pour toi avec winget (le gestionnaire d'applications de Windows).<br>Le téléchargement peut prendre quelques minutes ; Windows peut te demander l'autorisation.`}</p>`,
     actions: [{ label: "Plus tard", kind: "ghost", value: false }, { label: "Installer", kind: "primary", value: true, primary: true }],
   });
   if (res.value) installTool(id);
@@ -98,12 +129,16 @@ async function installTool(id) {
   if (con.running) { toast("Attends la fin du programme en cours.", "info"); return; }
   showConsole(true);
   con.out.textContent = "";
-  conWrite("Installation avec winget… (ne ferme pas Notes)\n", "c-cmd");
+  const zip = extTools.get(id);
+  conWrite(zip ? "Téléchargement… (ne ferme pas Notes)\n" : "Installation avec winget… (ne ferme pas Notes)\n", "c-cmd");
   conState("Installation…", "busy");
   con.installing = id;
   setRunning(true);
   renderTools();
-  try { await invoke("install_tool", { id }); } catch (e) {
+  try {
+    if (zip) await invoke("install_zip_tool", { tool: { id: zip.id, name: zip.name, url: zip.url, bin: zip.bin } });
+    else await invoke("install_tool", { id });
+  } catch (e) {
     con.installing = null;
     setRunning(false);
     conState("Erreur", "err");
@@ -126,11 +161,12 @@ listen("run-exit", (e) => {
     const ok = x.code === 0;
     conWrite(ok ? "\nInstallation terminée.\n" : `\nL'installation a échoué (code ${x.code ?? "?"}).\n`, ok ? "c-ok" : "c-err");
     conState(ok ? "Installé" : "Échec", ok ? "ok" : "err");
-    if (ok) toast("Outil installé : tu peux lancer ton code !", "ok");
+    if (ok) toast("Outil installé : tu peux relancer !", "ok");
     con.installing = null;
     refreshTools();
     return;
   }
+  con.waiters.splice(0).forEach((f) => f(x.code));
   if (x.code === 0) { conState(`Terminé · ${s}`, "ok"); conWrite(`\n— Terminé en ${s} —\n`, "c-dim"); }
   else { conState(`Erreur (code ${x.code ?? "?"}) · ${s}`, "err"); conWrite(`\n— Le programme s'est arrêté avec le code ${x.code ?? "?"} —\n`, "c-dim"); }
 });
@@ -142,6 +178,7 @@ async function stopRun() {
   conState("Arrêté", "err");
   conWrite("\n— Arrêté —\n", "c-dim");
   con.installing = null;
+  con.waiters.splice(0).forEach((f) => f(null));
 }
 
 con.input.addEventListener("keydown", (e) => {
@@ -180,6 +217,10 @@ con.grip.addEventListener("pointerdown", (e) => {
 let toolsCache = null;
 async function refreshTools() {
   try { toolsCache = await invoke("code_tools"); } catch { toolsCache = []; }
+  if (extTools.size) {
+    const present = new Set(await invoke("tools_present", { tools: extToolExes() }).catch(() => []));
+    for (const t of extTools.values()) toolsCache.push({ id: t.id, name: t.name, langs: t.langs || "", installed: present.has(t.id), ext: t.from });
+  }
   renderTools();
 }
 function renderTools() {
@@ -188,7 +229,7 @@ function renderTools() {
   box.innerHTML = toolsCache.map((t) => `
     <div class="tool">
       <span class="tool-dot ${t.installed ? "on" : ""}"></span>
-      <div class="tool-text"><b>${esc(t.name)}</b><small>${esc(t.langs)}${t.installed && t.path ? ` · <span class="tool-path" data-tip="${esc(t.path)}">installé</span>` : ""}</small></div>
+      <div class="tool-text"><b>${esc(t.name)}</b><small>${t.ext ? `<span class="tool-ext">${svg("puzzle")}${esc(t.ext)}</span> · ` : ""}${esc(t.langs)}${t.installed && t.path ? ` · <span class="tool-path" data-tip="${esc(t.path)}">installé</span>` : ""}</small></div>
       ${t.installed ? `<span class="ok-pill">${svg("check")}Installé</span>`
         : con.installing === t.id ? `<span class="muted">Installation…</span>`
         : `<button class="btn" data-install="${t.id}">${svg("download")}<span>Installer</span></button>`}

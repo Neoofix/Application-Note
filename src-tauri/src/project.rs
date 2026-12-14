@@ -2,11 +2,11 @@
 //! (explorateur de fichiers de l'IDE), avec liens entre notes `[[Nom]]`,
 //! recherche dans tous les fichiers et graphe des liens (un peu comme Obsidian).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::office::{self, Format};
 use crate::store::{self, decode_text};
@@ -94,8 +94,8 @@ fn clean_name(name: &str) -> Result<String, String> {
     Ok(n)
 }
 
-/// Crée un projet (dossier) avec une première note.
-pub fn create_project(parent: Option<&Path>, name: &str) -> Result<PathBuf, String> {
+/// Dossier (encore libre) d'un nouveau projet.
+fn new_project_dir(parent: Option<&Path>, name: &str) -> Result<PathBuf, String> {
     let parent = match parent {
         Some(p) => p.to_path_buf(),
         None => dirs::document_dir().or_else(dirs::home_dir).ok_or("Impossible de trouver le dossier Documents.")?.join("Projets Notes"),
@@ -108,6 +108,123 @@ pub fn create_project(parent: Option<&Path>, name: &str) -> Result<PathBuf, Stri
         n += 1;
     }
     fs::create_dir_all(&dir).map_err(|e| format!("Impossible de créer le projet : {e}"))?;
+    Ok(dir)
+}
+
+/// Chemin relatif sûr (« src/main.py ») : pas de « .. », pas de chemin absolu.
+fn safe_rel(rel: &str) -> Option<PathBuf> {
+    let p = Path::new(rel.trim());
+    let ok = !rel.trim().is_empty()
+        && !p.is_absolute()
+        && p.components().all(|c| matches!(c, std::path::Component::Normal(n) if !n.to_string_lossy().contains(':')));
+    ok.then(|| p.to_path_buf())
+}
+
+/// Crée un projet à partir d'un modèle : chemin relatif → contenu (« » = dossier vide si le chemin finit par /).
+/// Sans fichiers, crée un projet de notes avec une page d'accueil.
+pub fn create_from_template(parent: Option<&Path>, name: &str, files: &BTreeMap<String, String>) -> Result<PathBuf, String> {
+    if files.is_empty() {
+        return create_project(parent, name);
+    }
+    let rels = files
+        .iter()
+        .map(|(rel, text)| safe_rel(rel).map(|p| (p, rel.ends_with('/'), text)).ok_or_else(|| format!("Chemin refusé dans le modèle : {rel}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let dir = new_project_dir(parent, name)?;
+    for (rel, is_dir, text) in rels {
+        let path = dir.join(rel);
+        if is_dir {
+            fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(p) = path.parent() {
+            fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        }
+        fs::write(&path, text).map_err(|e| format!("Impossible d'écrire {} : {e}", path.display()))?;
+    }
+    Ok(dir)
+}
+
+/// Commande d'un projet (bouton « Lancer le projet »).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProjectCmd {
+    pub nom: String,
+    /// Ligne de commande lancée dans le dossier du projet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cmd: Option<String>,
+    /// Ou bien : fichier à ouvrir avec Windows (page web…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ouvrir: Option<String>,
+    /// Outils nécessaires (python, gcc, java, maven…).
+    #[serde(default)]
+    pub outils: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ProjectFile {
+    #[serde(default)]
+    commandes: Vec<ProjectCmd>,
+}
+
+/// Fichier de configuration d'un projet (écrit par les modèles).
+pub const PROJECT_FILE: &str = ".notes/projet.json";
+
+/// Commandes du projet : celles de `.notes/projet.json`, sinon devinées d'après ses fichiers.
+pub fn project_commands(root: &Path) -> Vec<ProjectCmd> {
+    if let Ok(text) = fs::read_to_string(root.join(PROJECT_FILE)) {
+        if let Ok(f) = serde_json::from_str::<ProjectFile>(text.trim_start_matches('\u{feff}')) {
+            if !f.commandes.is_empty() {
+                return f.commandes;
+            }
+        }
+    }
+    let has = |n: &str| root.join(n).is_file();
+    let any_ext = |ext: &str| fs::read_dir(root).map(|rd| rd.filter_map(Result::ok).any(|e| ext_of(&e.path()) == ext)).unwrap_or(false);
+    let c = |nom: &str, cmd: &str, outils: &[&str]| ProjectCmd { nom: nom.into(), cmd: Some(cmd.into()), ouvrir: None, outils: outils.iter().map(|s| s.to_string()).collect() };
+    let mut out = Vec::new();
+    if has("Cargo.toml") {
+        out.push(c("Lancer (cargo run)", "cargo run", &["rust"]));
+        out.push(c("Compiler en version finale", "cargo build --release", &["rust"]));
+    } else if has("pom.xml") {
+        out.push(c("Compiler (Maven)", "mvn -B -ntp package", &["java", "maven"]));
+    } else if has("build.gradle") || has("build.gradle.kts") {
+        out.push(c("Compiler (Gradle)", if has("gradlew.bat") || has("gradlew") { "gradlew build" } else { "gradle build" }, &["java"]));
+    } else if any_ext("csproj") || any_ext("sln") {
+        out.push(c("Lancer (dotnet run)", "dotnet run", &["dotnet"]));
+        out.push(c("Compiler (dotnet build)", "dotnet build", &["dotnet"]));
+    } else if has("go.mod") {
+        out.push(c("Lancer (go run)", "go run .", &["go"]));
+    } else if has("package.json") {
+        out.push(c("Lancer (npm start)", "npm start", &["node"]));
+        out.push(c("Installer les dépendances (npm install)", "npm install", &["node"]));
+    } else if has("Makefile") || has("makefile") {
+        out.push(c("Compiler (make)", if cfg!(windows) { "mingw32-make" } else { "make" }, &["gcc"]));
+    } else {
+        for (f, cmd, tool) in [("main.py", "python -u main.py", "python"), ("app.py", "python -u app.py", "python"), ("index.js", "node index.js", "node"), ("main.js", "node main.js", "node")] {
+            if has(f) {
+                out.push(c(&format!("Lancer {f}"), cmd, &[tool]));
+            }
+        }
+        if has("requirements.txt") {
+            out.push(c("Installer les dépendances (pip)", "python -m pip install -r requirements.txt", &["python"]));
+        }
+    }
+    if has("index.html") {
+        out.push(ProjectCmd { nom: "Ouvrir index.html dans le navigateur".into(), cmd: None, ouvrir: Some("index.html".into()), outils: vec![] });
+    }
+    out
+}
+
+/// Fichier à ouvrir d'une commande, vérifié (dans le projet).
+pub fn command_file(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let p = safe_rel(rel).map(|r| root.join(r)).ok_or("Fichier refusé.")?;
+    if p.exists() { Ok(p) } else { Err(format!("« {rel} » n'existe pas dans le projet.")) }
+}
+
+/// Crée un projet (dossier) avec une première note.
+pub fn create_project(parent: Option<&Path>, name: &str) -> Result<PathBuf, String> {
+    let dir = new_project_dir(parent, name)?;
+    let stem = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let welcome = format!(
         "# {stem}\r\n\r\nBienvenue dans ton projet ! Chaque fichier de ce dossier est une note.\r\n\r\n\
          - Crée des notes et des dossiers avec les boutons au-dessus de l'arbre.\r\n\
@@ -401,6 +518,36 @@ pub fn find_note(root: &Path, name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projet_depuis_un_modele() {
+        let base = std::env::temp_dir().join(format!("notes-modele-{}-{}", std::process::id(), store::now_ms()));
+        fs::create_dir_all(&base).unwrap();
+        let mut files = BTreeMap::new();
+        files.insert("src/main.py".to_string(), "print('ok')\n".to_string());
+        files.insert("donnees/".to_string(), String::new());
+        files.insert(PROJECT_FILE.to_string(), r#"{"commandes":[{"nom":"Lancer","cmd":"python -u src/main.py","outils":["python"]}]}"#.to_string());
+        let root = create_from_template(Some(&base), "Jeu", &files).unwrap();
+        assert!(root.join("src/main.py").is_file() && root.join("donnees").is_dir());
+        let cmds = project_commands(&root);
+        assert_eq!(cmds.len(), 1);
+        assert_eq!(cmds[0].cmd.as_deref(), Some("python -u src/main.py"));
+        assert_eq!(cmds[0].outils, vec!["python"]);
+        // chemins dangereux refusés, rien n'est créé
+        for bad in ["../x.txt", "/etc/x", "a/../../b", "C:\\x.txt", ""] {
+            let mut f = BTreeMap::new();
+            f.insert(bad.to_string(), "x".to_string());
+            assert!(create_from_template(Some(&base), "Mauvais", &f).is_err(), "{bad}");
+        }
+        assert!(!base.join("Mauvais").exists());
+        // sans fichier de projet : commandes devinées
+        let rs = create_from_template(Some(&base), "Rouille", &BTreeMap::from([("Cargo.toml".to_string(), String::new()), ("index.html".to_string(), String::new())])).unwrap();
+        let cmds = project_commands(&rs);
+        assert_eq!(cmds[0].cmd.as_deref(), Some("cargo run"));
+        assert_eq!(cmds.last().unwrap().ouvrir.as_deref(), Some("index.html"));
+        assert!(command_file(&rs, "../x").is_err());
+        fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn projet_complet() {

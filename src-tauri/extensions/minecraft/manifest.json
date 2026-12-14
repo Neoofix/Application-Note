@@ -1,0 +1,8 @@
+{
+  "id": "neoofix.minecraft",
+  "name": "Plugins Minecraft",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Crée des plugins Minecraft (Paper ou Spigot) : projet Maven prêt à compiler, compilation en .jar, copie dans le dossier plugins du serveur et extraits de code (commandes, événements, tâches).",
+  "main": "extension.js"
+}

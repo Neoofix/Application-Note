@@ -1,6 +1,7 @@
 // Pas de console noire en version finale sous Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ext;
 mod md;
 mod office;
 mod project;
@@ -269,6 +270,170 @@ fn run_code(app: AppHandle, db: State<Db>, id: u64, text: String) -> Result<(), 
     Ok(())
 }
 
+/* ------------------------------ commandes de projet ------------------------------ */
+
+/// Crée un projet à partir d'un modèle (fichiers déjà remplis par l'interface).
+#[tauri::command]
+fn project_create_from(name: String, parent: Option<String>, files: std::collections::BTreeMap<String, String>) -> Result<String, String> {
+    project::create_from_template(parent.as_deref().map(Path::new), &name, &files).map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn project_commands(root: String) -> Result<Vec<project::ProjectCmd>, String> {
+    Ok(project::project_commands(&ok_dir(&root)?))
+}
+
+/// Vérifie que les outils sont là ; sinon « MANQUE:<id>:… » (l'interface propose de l'installer).
+/// `extra` : outils des extensions (identifiant → programmes).
+fn check_tools(ids: &[String], extra: &std::collections::HashMap<String, Vec<String>>, path: &std::ffi::OsString) -> Result<(), String> {
+    for id in ids {
+        let ok = match run::TOOLS.iter().find(|t| t.id == id) {
+            Some(t) => t.exes.iter().any(|e| run::which(e, path).is_some()),
+            None => run::downloaded(id) || extra.get(id).is_some_and(|exes| exes.iter().any(|e| run::which(e, path).is_some())),
+        };
+        if !ok {
+            let name = run::TOOLS.iter().find(|t| t.id == id).map(|t| t.name).unwrap_or(id);
+            return Err(format!("MANQUE:{id}:{name} n'est pas installé."));
+        }
+    }
+    Ok(())
+}
+
+/// Lance une commande du projet (numéro dans `project_commands`).
+#[tauri::command]
+fn project_run(app: AppHandle, root: String, index: usize, extra: std::collections::HashMap<String, Vec<String>>) -> Result<(), String> {
+    let root = ok_dir(&root)?;
+    let cmd = project::project_commands(&root).into_iter().nth(index).ok_or("Cette commande n'existe plus.")?;
+    if let Some(f) = &cmd.ouvrir {
+        return open_external(project::command_file(&root, f)?.to_string_lossy().into_owned());
+    }
+    let line = cmd.cmd.ok_or("Commande vide.")?;
+    let path = run::fresh_path();
+    check_tools(&cmd.outils, &extra, &path)?;
+    start_steps(&app, vec![run::shell_step(&line)], root, path);
+    Ok(())
+}
+
+/// Ligne de commande lancée par une extension, dans un dossier (celui du projet en général).
+#[tauri::command]
+fn run_shell(app: AppHandle, cwd: String, line: String, tools: Vec<String>, extra: std::collections::HashMap<String, Vec<String>>) -> Result<(), String> {
+    let cwd = ok_dir(&cwd)?;
+    if line.trim().is_empty() {
+        return Err("Commande vide.".into());
+    }
+    let path = run::fresh_path();
+    check_tools(&tools, &extra, &path)?;
+    start_steps(&app, vec![run::shell_step(&line)], cwd, path);
+    Ok(())
+}
+
+/// Télécharge un outil d'extension (archive .zip) ; la progression s'affiche dans la console.
+#[tauri::command]
+fn install_zip_tool(app: AppHandle, tool: run::ZipTool) {
+    std::thread::spawn(move || {
+        let t0 = std::time::Instant::now();
+        let a = app.clone();
+        let log = move |text: String| {
+            let _ = a.emit("run-output", run::Output { text, err: false, cmd: false });
+        };
+        let _ = app.emit("run-output", run::Output { text: format!("> Installation de {}\n", tool.name), err: false, cmd: true });
+        let code = match run::install_zip_tool(&tool, log) {
+            Ok(()) => Some(0),
+            Err(e) => {
+                let _ = app.emit("run-output", run::Output { text: format!("{e}\n"), err: true, cmd: false });
+                Some(1)
+            }
+        };
+        let _ = app.emit("run-exit", run::Exit { code, ms: t0.elapsed().as_millis() as u64, stopped: false });
+    });
+}
+
+/// Outils d'extensions présents (téléchargés par Notes ou trouvés dans le PATH).
+#[tauri::command]
+async fn tools_present(tools: std::collections::HashMap<String, Vec<String>>) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = run::fresh_path();
+        tools.into_iter().filter(|(id, exes)| run::downloaded(id) || exes.iter().any(|e| run::which(e, &path).is_some())).map(|(id, _)| id).collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/* ------------------------------ extensions ------------------------------ */
+
+fn ext_dir(app: &AppHandle) -> PathBuf {
+    app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from(".")).join("extensions")
+}
+
+#[derive(Serialize)]
+struct ExtList {
+    installed: Vec<ext::Ext>,
+    available: Vec<ext::Available>,
+    dir: String,
+}
+
+#[tauri::command]
+async fn ext_list(app: AppHandle) -> ExtList {
+    let dir = ext_dir(&app);
+    tauri::async_runtime::spawn_blocking(move || ExtList { installed: ext::list(&dir), available: ext::available(&dir), dir: dir.to_string_lossy().into_owned() })
+        .await
+        .unwrap_or(ExtList { installed: vec![], available: vec![], dir: String::new() })
+}
+
+#[tauri::command]
+fn ext_install_official(app: AppHandle, id: String) -> Result<ext::Ext, String> {
+    ext::install_official(&ext_dir(&app), &id)
+}
+
+/// Installe une extension depuis un dossier ou une archive .zip choisis par l'utilisateur.
+#[tauri::command]
+async fn ext_install_pick(app: AppHandle, zip: bool) -> Result<Option<ext::Ext>, String> {
+    let dialog = app.dialog().file().set_title(if zip { "Choisir l'archive de l'extension" } else { "Choisir le dossier de l'extension" });
+    let picked = if zip { dialog.add_filter("Extension Notes", &["zip"]).blocking_pick_file() } else { dialog.blocking_pick_folder() };
+    let Some(p) = picked.and_then(|f| f.into_path().ok()) else { return Ok(None) };
+    let dir = ext_dir(&app);
+    if zip { ext::install_zip(&dir, &p) } else { ext::install_dir(&dir, &p) }.map(Some)
+}
+
+#[tauri::command]
+fn ext_uninstall(app: AppHandle, id: String) -> Result<(), String> {
+    ext::uninstall(&ext_dir(&app), &id)
+}
+
+#[tauri::command]
+fn ext_create(app: AppHandle, name: String) -> Result<String, String> {
+    ext::create(&ext_dir(&app), &name).map(|p| p.to_string_lossy().into_owned())
+}
+
+/* ------------------------------ fichiers (pour les extensions) ------------------------------ */
+
+#[tauri::command]
+fn fs_read_text(path: String) -> Result<String, String> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("Impossible de lire {path} : {e}"))?;
+    store::decode_text(&bytes).map_err(|e| format!("Impossible de lire {path} : {e}"))
+}
+
+#[tauri::command]
+fn fs_write_text(path: String, text: String) -> Result<(), String> {
+    if let Some(p) = Path::new(&path).parent() {
+        std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, text).map_err(|e| format!("Impossible d'écrire {path} : {e}"))
+}
+
+#[tauri::command]
+fn fs_copy(from: String, to: String) -> Result<(), String> {
+    if let Some(p) = Path::new(&to).parent() {
+        std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    }
+    std::fs::copy(&from, &to).map(|_| ()).map_err(|e| format!("Copie impossible : {e}"))
+}
+
+#[tauri::command]
+fn fs_exists(path: String) -> bool {
+    Path::new(&path).exists()
+}
+
 #[tauri::command]
 fn run_stop(runner: State<run::Runner>) -> bool {
     runner.stop()
@@ -490,6 +655,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
+            run::set_tools_dir(dir.join("outils"));
             let mut store = Store::load(dir);
             store.data.launches += 1;
             let launches = store.data.launches;
@@ -554,6 +720,21 @@ fn main() {
             run_code,
             run_stop,
             run_input,
+            project_create_from,
+            project_commands,
+            project_run,
+            run_shell,
+            install_zip_tool,
+            tools_present,
+            ext_list,
+            ext_install_official,
+            ext_install_pick,
+            ext_uninstall,
+            ext_create,
+            fs_read_text,
+            fs_write_text,
+            fs_copy,
+            fs_exists,
             code_tools,
             install_tool,
             get_note,

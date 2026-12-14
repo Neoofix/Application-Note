@@ -44,6 +44,7 @@ async function openProject(path) {
   setTab("projet");
   renderList();
   loadGraph();
+  if (typeof emitExt === "function") emitExt("project", path);
 }
 function closeProject() {
   changeSetting("project", null);
@@ -51,31 +52,141 @@ function closeProject() {
   renderProject();
   renderList();
 }
-async function newProject() {
+/** Tous les modèles : ceux de Notes puis ceux des extensions. */
+function allTemplates() {
+  return [...TEMPLATES, ...(typeof exts !== "undefined" ? exts.templates : [])];
+}
+const fieldDefault = (f, v) => (typeof f.default === "function" ? f.default(v) : f.default ?? (f.options ? (f.options[0].value ?? f.options[0]) : ""));
+const joinPath = (root, rel) => root + (root.includes("\\") ? "\\" : "/") + rel.replace(/[\\/]+/g, root.includes("\\") ? "\\" : "/");
+
+/** Nouveau projet : nom, modèle (langage, plugin Minecraft…), champs du modèle et emplacement. */
+async function newProject(preset = null) {
+  const tpls = allTemplates();
+  let sel = Math.max(0, tpls.findIndex((t) => t.id === preset));
+  let shown = tpls;
   const res = await modal({
-    html: `<h3>Nouveau projet</h3>
-      <p>Un projet est un dossier qui regroupe tes notes (et ton code). Relie-les avec [[Nom de la note]].</p>
-      <label class="field"><span>Nom du projet</span><input id="npName" type="text" placeholder="Ex. : Cours de maths, Mon jeu…" autocomplete="off"></label>
+    className: "type-pick new-project",
+    html: `<div class="tp-head"><h3>Nouveau projet</h3></div>
+      <label class="field"><span>Nom du projet</span><input id="npName" type="text" placeholder="Ex. : Cours de maths, Mon jeu, MonPlugin…" autocomplete="off" spellcheck="false"></label>
+      <label class="search tp-search">${svg("search")}<input type="text" placeholder="Rechercher un modèle : python, c++, minecraft…" autocomplete="off" spellcheck="false"></label>
+      <div class="tp-list np-list"></div>
+      <div class="np-fields" id="npFields"></div>
       <div class="np-where"><span class="muted">Dans</span> <span class="path" id="npDir">Documents › Projets Notes</span>
         <button class="btn ghost" id="npPick">${svg("folderOpen")}<span>Changer…</span></button></div>`,
     focus: "#npName",
     build: (d) => {
+      const name = d.querySelector("#npName"), q = d.querySelector(".tp-search input"), list = d.querySelector(".np-list"), fields = d.querySelector("#npFields");
+      const vars = () => templateVars(name.value || "Projet");
+      const drawFields = () => {
+        const t = tpls[sel];
+        const v = vars();
+        fields.innerHTML = (t.fields || []).map((f, i) => {
+          const val = fieldDefault(f, v);
+          const input = f.options
+            ? `<label class="select boxed"><select data-f="${i}">${f.options.map((o) => { const ov = o.value ?? o, ol = o.label ?? o; return `<option value="${esc(ov)}"${ov === val ? " selected" : ""}>${esc(ol)}</option>`; }).join("")}</select>${svg("chevron")}</label>`
+            : `<input data-f="${i}" type="text" value="${esc(val)}" placeholder="${esc(f.placeholder || "")}" autocomplete="off" spellcheck="false">`;
+          return `<label class="field"><span>${esc(f.label || f.id)}</span>${input}${f.hint ? `<small class="muted">${esc(f.hint)}</small>` : ""}</label>`;
+        }).join("");
+        fields.hidden = !(t.fields || []).length;
+        fields.querySelectorAll("input[data-f]").forEach((inp) => inp.addEventListener("input", () => { inp.dataset.touched = "1"; inp.classList.remove("bad"); }));
+      };
+      const draw = () => {
+        const words = fold(q.value.trim()).split(/\s+/).filter(Boolean);
+        shown = tpls.filter((t) => words.every((w) => fold(`${t.name} ${t.description || ""} ${t.lang} ${t.from || ""}`).includes(w)));
+        list.innerHTML = shown.length ? `<div class="tp-rows np-rows">${shown.map((t) => {
+          const i = tpls.indexOf(t);
+          const type = typeOf(t.lang) || { ext: t.lang, name: t.lang };
+          return `<button class="tp-item${i === sel ? " on" : ""}" data-i="${i}">${typeBadge(type)}<span class="np-text"><span class="tp-name">${esc(t.name)}</span><span class="np-desc">${esc(t.description || "")}</span></span>${t.from ? `<span class="np-from">${svg("puzzle")}${esc(t.from)}</span>` : ""}</button>`;
+        }).join("")}</div>` : `<div class="tp-none">Aucun modèle</div>`;
+        list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+      };
+      list.addEventListener("click", (e) => {
+        const b = e.target.closest(".tp-item");
+        if (!b) return;
+        sel = +b.dataset.i;
+        draw(); drawFields();
+      });
+      q.addEventListener("input", () => { draw(); if (shown.length && !shown.includes(tpls[sel])) { sel = tpls.indexOf(shown[0]); draw(); drawFields(); } });
+      q.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        e.preventDefault();
+        const j = shown.indexOf(tpls[sel]);
+        const next = shown[(j + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length];
+        if (next) { sel = tpls.indexOf(next); draw(); drawFields(); }
+      });
+      // les champs non modifiés suivent le nom du projet (package Java…)
+      name.addEventListener("input", () => {
+        const t = tpls[sel], v = vars();
+        fields.querySelectorAll("input[data-f]").forEach((inp) => { if (!inp.dataset.touched) inp.value = fieldDefault(t.fields[+inp.dataset.f], v); });
+        name.classList.remove("bad");
+      });
       d.querySelector("#npPick").addEventListener("click", async () => {
         const dir = await invoke("pick_folder", { title: "Où créer le projet ?" }).catch(() => null);
         if (dir) { d.dataset.dir = dir; d.querySelector("#npDir").textContent = dir; }
       });
+      draw(); drawFields();
     },
-    validate: (d, v) => { if (v && !d.querySelector("#npName").value.trim()) { d.querySelector("#npName").focus(); return false; } return true; },
+    validate: (d, v) => {
+      if (!v) return true;
+      const name = d.querySelector("#npName");
+      if (!name.value.trim()) { name.classList.add("bad"); name.focus(); return false; }
+      const t = tpls[sel];
+      for (const inp of d.querySelectorAll("#npFields [data-f]")) {
+        const f = t.fields[+inp.dataset.f];
+        if (f.check && !new RegExp(f.check).test(inp.value.trim())) { inp.classList.add("bad"); inp.focus(); toast(f.hint || `« ${f.label} » n'est pas valide.`, "info"); return false; }
+      }
+      return true;
+    },
     actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Créer le projet", kind: "primary", value: true, primary: true }],
   });
   if (!res.value) return;
+  const d = res.dialog, t = tpls[sel];
+  const name = d.querySelector("#npName").value.trim();
+  const v = templateVars(name);
+  d.querySelectorAll("#npFields [data-f]").forEach((inp) => { v[t.fields[+inp.dataset.f].id] = inp.value.trim(); });
+  let files;
+  try { files = t.files(v) || {}; } catch (e) { toast(`Modèle « ${t.name} » : ${e.message || e}`, "error"); return; }
   try {
-    const path = await invoke("project_create", { name: res.dialog.querySelector("#npName").value, parent: res.dialog.dataset.dir || null });
+    const path = await invoke("project_create_from", { name, parent: d.dataset.dir || null, files });
     await openProject(path);
-    const welcome = await invoke("project_find_note", { root: path, name: "Accueil" });
-    if (welcome) openNoteQuiet(welcome);
+    const rel = typeof t.open === "function" ? t.open(v) : t.open;
+    const first = rel ? await invoke("open_path_cmd", { path: joinPath(path, rel) }).catch(() => null) : await invoke("project_find_note", { root: path, name: "Accueil" });
+    if (first) openNoteQuiet(first);
+    if (Object.keys(files).some((f) => f.startsWith(".notes/"))) toast("Projet créé ! Lance-le avec ▶ (F6).", "ok");
   } catch (e) { toast(String(e), "error"); }
 }
+
+/* ---------- lancer le projet (F6) ---------- */
+async function runProject() {
+  const root = state.settings.project;
+  if (!root) { toast("Ouvre d'abord un projet (onglet Projets).", "info"); return; }
+  let cmds;
+  try { cmds = await invoke("project_commands", { root }); } catch (e) { toast(String(e), "error"); return; }
+  if (!cmds.length) {
+    toast("Notes ne sait pas lancer ce projet. Crée-le depuis un modèle, ou ajoute .notes/projet.json.", "info");
+    return;
+  }
+  const go = (i) => {
+    const c = cmds[i];
+    if (c.ouvrir) {
+      invoke("project_run", { root, index: i, extra: extToolExes() }).then(() => toast("Ouvert dans le navigateur", "ok")).catch((e) => toast(String(e), "error"));
+      return;
+    }
+    runShellLine({ ref: { root, index: i } });
+  };
+  if (cmds.length === 1) { go(0); return; }
+  closeTreeMenu();
+  const r = $("projRun").getBoundingClientRect();
+  const m = document.createElement("div");
+  m.className = "popover tree-menu run-menu";
+  m.innerHTML = `<div class="pop-title">Lancer le projet</div>` + cmds.map((c, i) => `<button class="tm-item" data-i="${i}">${svg(c.ouvrir ? "external" : i === 0 ? "play" : "terminal")}<span>${esc(c.nom)}</span>${c.cmd ? `<small>${esc(c.cmd)}</small>` : ""}</button>`).join("");
+  document.body.appendChild(m);
+  m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + "px";
+  m.style.top = r.bottom + 6 + "px";
+  m.addEventListener("click", (e) => { const b = e.target.closest(".tm-item"); if (b) { closeTreeMenu(); go(+b.dataset.i); } });
+  proj.menu = m;
+}
+
 async function openFolder() {
   const dir = await invoke("pick_folder", { title: "Ouvrir un dossier comme projet" }).catch((e) => { toast(String(e), "error"); return null; });
   if (dir) openProject(dir);
@@ -377,6 +488,7 @@ async function projectNewFile(t) {
 }
 
 /* --- en-tête : boutons et menu des projets --- */
+$("projRun").addEventListener("click", runProject);
 $("projNewFile").addEventListener("click", () => projectAsk(state.settings.project));
 $("projNewFolder").addEventListener("click", () => newFolder(state.settings.project));
 $("projRefresh").addEventListener("click", () => { loadTree(); loadGraph(); });
