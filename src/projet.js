@@ -11,9 +11,28 @@ const proj = {
   paneNotes: $("paneNotes"), panePro: $("paneProject"),
   open: new Set(JSON.parse(localStorage.getItem("notes.ouverts") || "[]")),
   graph: null, graphTimer: null, searchTimer: null, menu: null,
+  /** Presse-papiers de l'arbre : { path, cut } (Ctrl+C / Ctrl+X puis Ctrl+V). */
+  clip: null,
+  /** Numéro du dernier chargement de l'arbre (un chargement dépassé est abandonné). */
+  treeToken: 0,
+  /** Dernier fichier révélé dans l'arbre (dossiers parents ouverts automatiquement). */
+  revealed: "",
+  /** Dossier visé pendant un glisser depuis l'Explorateur. */
+  dropDir: null,
 };
 const BINARY_EXT = new Set(["png", "jpg", "jpeg", "gif", "bmp", "ico", "webp", "svgz", "tif", "tiff", "psd", "mp3", "wav", "ogg", "flac", "mp4", "mkv", "avi", "mov", "webm", "zip", "7z", "rar", "gz", "tar", "exe", "dll", "msi", "pdf", "ttf", "otf", "woff", "woff2", "iso", "db", "sqlite", "class", "jar", "pyc", "o", "obj", "lib", "pdb", "ppt"]);
 const saveOpen = () => localStorage.setItem("notes.ouverts", JSON.stringify([...proj.open].slice(-300)));
+const parentOf = (p) => p.replace(/[\\/][^\\/]+$/, "");
+/** Message de réussite (coupé par le bouton cloche). */
+const okToast = (text, action) => { if (state.settings.confirmations) toast(text, "ok", action); };
+// icônes en plus pour le menu de l'arbre
+Object.assign(ICONS, {
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/>',
+  clipboard: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+  files: '<path d="M15 2H9a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7z"/><path d="M15 2v5h5M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/>',
+  collapse: '<path d="m7 20 5-5 5 5M7 4l5 5 5-5"/>',
+  cog: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+});
 
 /* ---------- onglets Notes / Projets ---------- */
 function setTab(tab) {
@@ -33,25 +52,182 @@ $("sideTabs").addEventListener("click", (e) => { const b = e.target.closest("but
 function initProjects() {
   setTab(state.settings.tab === "projet" ? "projet" : "notes");
   if (state.settings.project) loadGraph();
+  // fichiers déposés depuis l'Explorateur de Windows sur l'arbre (copiés dans le dossier visé)
+  listen("tauri://drag-enter", () => setDropDir(null, true));
+  listen("tauri://drag-over", (e) => setDropDir(dropDirAt(e.payload && e.payload.position)));
+  listen("tauri://drag-leave", () => setDropDir(null, true));
+  listen("tauri://drag-drop", () => { proj.dropDir = null; showDropDir(null); });
+  listen("project-imported", (e) => imported(e.payload));
+  listen("project-open-folder", (e) => openProject(String(e.payload)));
+  // après une commande (compilation…), de nouveaux fichiers ont pu apparaître
+  listen("run-exit", () => { if (state.settings.project) setTimeout(refreshTree, 300); });
 }
+const isCurrent = (path) => !!state.settings.project && normPath(state.settings.project) === normPath(path);
+
 async function openProject(path) {
   await flush();
+  const [exists] = await invoke("project_status", { paths: [path] }).catch(() => [true]);
+  if (!exists) { missingProject(path); return; }
+  if (state.settings.project && !isCurrent(path)) await closeNotesUnder(state.settings.project);
   const list = (state.settings.projects || []).filter((p) => normPath(p) !== normPath(path));
   list.unshift(path);
   changeSetting("projects", list.slice(0, 12));
   changeSetting("project", path);
   proj.graph = null;
+  proj.clip = null;
+  proj.revealed = "";
+  proj.tree.scrollTop = 0;
   setTab("projet");
   renderList();
   loadGraph();
   if (typeof emitExt === "function") emitExt("project", path);
 }
-function closeProject() {
+/** Ferme la note affichée si son fichier est dans `dir` (projet fermé, supprimé…). */
+async function closeNotesUnder(dir) {
+  const n = active();
+  if (!n || !n.path || !isUnder(n.path, dir)) return;
+  await flush();
+  closeEditor();
+}
+/** Plus de note affichée (son fichier a été supprimé, son projet fermé…). */
+function closeEditor() {
+  state.activeId = null;
+  showEditor(false);
+  el.backlinks.hidden = true;
+  el.btnRun.hidden = true;
+  if (typeof syncConsole === "function") syncConsole(false);
+  markActiveCard();
+}
+async function closeProject() {
+  const root = state.settings.project;
+  if (!root) return;
+  await closeNotesUnder(root);
   changeSetting("project", null);
   proj.graph = null;
+  proj.clip = null;
+  renderProject();
+  renderList();
+  if (typeof emitExt === "function") emitExt("project", null);
+}
+/** Retire un projet de la liste (et, si on le demande, met son dossier à la Corbeille). */
+async function forgetProject(path, deleteFolder) {
+  await closeNotesUnder(path);
+  await state.queue;
+  await invoke("project_remove", { path, delete: !!deleteFolder });
+  state.notes = state.notes.filter((x) => !(x.path && isUnder(x.path, path)));
+  changeSetting("projects", (state.settings.projects || []).filter((p) => normPath(p) !== normPath(path)));
+  for (const k of [...proj.open]) if (isUnder(k, path)) proj.open.delete(k);
+  saveOpen();
+  if (isCurrent(path)) {
+    changeSetting("project", null);
+    proj.graph = null;
+    proj.clip = null;
+    if (typeof emitExt === "function") emitExt("project", null);
+  }
   renderProject();
   renderList();
 }
+/** Fenêtre « Supprimer le projet » : retirer de la liste ou mettre le dossier à la Corbeille. */
+async function removeProject(path = state.settings.project) {
+  if (!path) return;
+  const name = fileName(path) || path;
+  const res = await modal({
+    className: "proj-del",
+    html: `<h3>Supprimer le projet « ${esc(name)} » ?</h3>
+      <div class="pd-path" data-tip="Chemin du dossier">${svg("folder")}<span>${esc(path)}</span></div>
+      <p class="pd-info">Calcul du contenu…</p>
+      <ul class="pd-help">
+        <li><b>Retirer de la liste</b> : le projet disparaît de Notes, le dossier et ses fichiers restent sur le disque.</li>
+        <li><b>Supprimer le dossier</b> : le dossier et tout ce qu'il contient vont dans la Corbeille de Windows (tu pourras les récupérer).</li>
+      </ul>`,
+    build: (d) => {
+      invoke("project_info", { path }).then((info) => {
+        const p = d.querySelector(".pd-info"), del = d.querySelector(".d-actions .danger-solid");
+        if (!info.exists) {
+          p.textContent = "Ce dossier n'existe plus : il ne reste qu'à retirer le projet de la liste.";
+          if (del) del.disabled = true;
+          return;
+        }
+        const plural = (n, w) => `${n.toLocaleString("fr-FR")}${info.more ? "+" : ""} ${w}${n > 1 ? "s" : ""}`;
+        p.textContent = `Contient ${plural(info.files, "fichier")} et ${plural(info.dirs, "dossier")} (${humanSize(info.bytes)}${info.more ? " ou plus" : ""}).`;
+        if (info.danger) {
+          p.textContent = info.danger;
+          p.classList.add("bad");
+          if (del) { del.disabled = true; del.dataset.tip = "Notes refuse de supprimer ce dossier"; }
+        }
+      }).catch(() => { d.querySelector(".pd-info").textContent = ""; });
+    },
+    actions: [
+      { label: "Annuler", kind: "ghost", value: null },
+      { label: "Supprimer le dossier", kind: "danger-solid", value: "delete" },
+      { label: "Retirer de la liste", kind: "primary", value: "list", primary: true },
+    ],
+  });
+  if (!res.value) return;
+  const del = res.value === "delete";
+  try {
+    await forgetProject(path, del);
+    okToast(del ? `« ${name} » est dans la Corbeille.` : `« ${name} » est retiré de la liste. Le dossier reste sur le disque.`);
+  } catch (e) { toast(String(e), "error"); }
+}
+const humanSize = (b) => (b < 1024 ? `${b} o` : b < 1048576 ? `${(b / 1024).toFixed(0)} Ko` : b < 1073741824 ? `${(b / 1048576).toFixed(1).replace(".", ",")} Mo` : `${(b / 1073741824).toFixed(1).replace(".", ",")} Go`);
+
+/** Projet dont le dossier a disparu (déplacé, renommé ou supprimé hors de Notes). */
+async function missingProject(path) {
+  const res = await modal({
+    className: "proj-del",
+    html: `<h3>Dossier introuvable</h3><p>Le dossier du projet « ${esc(fileName(path) || path)} » n'existe plus. Il a peut-être été déplacé, renommé ou supprimé.</p>
+      <div class="pd-path">${svg("folder")}<span>${esc(path)}</span></div>`,
+    actions: [{ label: "Annuler", kind: "ghost", value: null }, { label: "Chercher le dossier…", kind: "", value: "pick" }, { label: "Retirer de la liste", kind: "primary", value: "list", primary: true }],
+  });
+  if (res.value === "list") {
+    try { await forgetProject(path, false); } catch (e) { toast(String(e), "error"); }
+  } else if (res.value === "pick") {
+    const dir = await invoke("pick_folder", { title: `Où est le projet « ${fileName(path)} » ?` }).catch(() => null);
+    if (!dir) return;
+    try { await forgetProject(path, false); } catch { /* ignoré */ }
+    openProject(dir);
+  }
+}
+
+/** Renomme le dossier du projet ; les notes ouvertes et la liste des projets suivent. */
+async function renameProject(path = state.settings.project) {
+  if (!path) return;
+  const old = fileName(path);
+  const name = await askName("Renommer le projet", old, "Nouveau nom du dossier", true);
+  if (!name || name === old) return;
+  await flush();
+  try {
+    const to = await invoke("project_rename_root", { path, name });
+    const cur = isCurrent(path);
+    changeSetting("projects", (state.settings.projects || []).map((p) => (normPath(p) === normPath(path) ? to : p)));
+    if (cur) changeSetting("project", to);
+    // les dossiers ouverts de l'arbre suivent
+    const from = normPath(path);
+    for (const k of [...proj.open]) if (isUnder(k, path)) { proj.open.delete(k); proj.open.add(normPath(to) + k.slice(from.length)); }
+    saveOpen();
+    await refreshNotesPaths();
+    renderProject();
+    if (cur) { loadGraph(); if (typeof emitExt === "function") emitExt("project", to); }
+    okToast(`Projet renommé en « ${fileName(to)} ».`);
+  } catch (e) { toast(String(e), "error"); }
+}
+
+/** Copie un texte (chemin…) dans le presse-papiers de Windows. */
+function copyText(text, what = "Chemin copié") {
+  navigator.clipboard.writeText(text).then(() => okToast(what), () => toast("Impossible de copier dans le presse-papiers.", "error"));
+}
+/** Commandes du projet (bouton ▶) : ouvre .notes/projet.json, créé avec les commandes devinées s'il manque. */
+async function editProjectCommands() {
+  const root = state.settings.project;
+  if (!root) return;
+  await flush();
+  try {
+    await openNoteQuiet(await invoke("project_config", { root }));
+    okToast("Commandes du bouton ▶ : modifie « commandes » (nom, cmd, outils), puis F6.");
+  } catch (e) { toast(String(e), "error"); }
+}
+
 /** Tous les modèles : ceux de Notes puis ceux des extensions. */
 function allTemplates() {
   return [...TEMPLATES, ...(typeof exts !== "undefined" ? exts.templates : [])];
@@ -200,37 +376,75 @@ function renderProject() {
   proj.empty.hidden = !!root;
   if (!root) { renderProjectEmpty(); return; }
   proj.name.querySelector("span").textContent = fileName(root) || root;
-  proj.name.dataset.tip = `${root}\n(clic : changer de projet)`;
+  proj.name.dataset.tip = `${root}\n(clic : menu du projet)`;
   loadTree();
 }
-function renderProjectEmpty() {
-  const recents = (state.settings.projects || []).slice(0, 8);
+
+/** Projets récents, avec ceux dont le dossier n'existe plus signalés. */
+async function recentProjects(skipCurrent = false) {
+  const list = (state.settings.projects || []).filter((p) => !(skipCurrent && isCurrent(p)));
+  const ok = await invoke("project_status", { paths: list }).catch(() => list.map(() => true));
+  return list.map((path, i) => ({ path, missing: ok[i] === false }));
+}
+async function renderProjectEmpty() {
+  const recents = await recentProjects();
+  if (state.settings.project) return;
   proj.empty.innerHTML = `
     <div class="pe-ic">${svg("folder")}</div>
     <b>Projets</b>
     <p>Regroupe des notes et du code dans un dossier, relie tes notes avec [[Nom]] et navigue dans tes fichiers.</p>
     <button class="btn primary" data-act="new">${svg("folderPlus")}<span>Nouveau projet</span></button>
     <button class="btn" data-act="open">${svg("folderOpen")}<span>Ouvrir un dossier</span></button>
-    ${recents.length ? `<div class="pe-sec">Récents</div>${recents.map((p, i) => `<button class="pe-recent" data-i="${i}" data-tip="${esc(p)}">${svg("folder")}<span>${esc(fileName(p) || p)}</span></button>`).join("")}` : ""}`;
+    ${recents.length ? `<div class="pe-sec">Récents</div>${recents.map((r, i) => `
+      <div class="pe-row${r.missing ? " missing" : ""}" data-i="${i}">
+        <button class="pe-recent" data-tip="${esc(r.path)}${r.missing ? "\n(dossier introuvable)" : ""}">${svg("folder")}<span class="pe-text"><span class="pe-name">${esc(fileName(r.path) || r.path)}</span><small>${r.missing ? "Introuvable · " : ""}${esc(parentOf(r.path))}</small></span></button>
+        <button class="pe-x" data-tip="Retirer de la liste (le dossier reste sur le disque)">${svg("x")}</button>
+      </div>`).join("")}` : ""}`;
   proj.empty.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => (b.dataset.act === "new" ? newProject() : openFolder())));
-  proj.empty.querySelectorAll(".pe-recent").forEach((b) => b.addEventListener("click", () => openProject(recents[+b.dataset.i])));
+  proj.empty.querySelectorAll(".pe-row").forEach((row) => {
+    const r = recents[+row.dataset.i];
+    row.querySelector(".pe-recent").addEventListener("click", () => openProject(r.path));
+    row.querySelector(".pe-x").addEventListener("click", async () => {
+      try { await forgetProject(r.path, false); okToast(`« ${fileName(r.path)} » est retiré de la liste.`); } catch (e) { toast(String(e), "error"); }
+    });
+    row.addEventListener("contextmenu", (e) => { e.preventDefault(); projectMenu(e.clientX, e.clientY, r.path, r.missing); });
+  });
 }
 
+/** Actualise l'arbre sans perdre les dossiers ouverts, la sélection ni le défilement. */
+function refreshTree() {
+  if (state.settings.project && !proj.panePro.hidden && proj.hits.hidden) loadTree();
+}
 async function loadTree() {
   const root = state.settings.project;
+  if (!root) return;
+  const token = ++proj.treeToken;
+  const scroll = proj.tree.scrollTop;
+  const sel = proj.tree.querySelector(".tn.sel");
+  const selPath = sel ? sel.dataset.path : null;
   try {
     const entries = await invoke("project_list", { path: root });
     const frag = document.createDocumentFragment();
     await appendEntries(frag, entries, 0);
+    if (token !== proj.treeToken || state.settings.project !== root) return; // une actualisation plus récente a gagné
     proj.tree.replaceChildren(frag);
-    if (!entries.length) proj.tree.innerHTML = `<div class="tree-empty">Dossier vide : crée ta première note avec ${svg("filePlus")}</div>`;
+    if (!entries.length) proj.tree.innerHTML = `<div class="tree-empty">Dossier vide : crée ta première note avec ${svg("filePlus")}<br><small>ou glisse des fichiers ici depuis l'Explorateur.</small></div>`;
+    if (selPath) selectRow(rowOf(selPath), false);
+    proj.tree.scrollTop = scroll;
+    markClip();
     markTree();
   } catch (e) {
-    proj.tree.innerHTML = `<div class="tree-empty">${esc(String(e))}<br><button class="btn" id="treeClose">Fermer ce projet</button></div>`;
-    $("treeClose").addEventListener("click", closeProject);
+    if (token !== proj.treeToken) return;
+    const [exists] = await invoke("project_status", { paths: [root] }).catch(() => [true]);
+    proj.tree.innerHTML = `<div class="tree-empty">${esc(exists ? String(e) : "Le dossier de ce projet n'existe plus (déplacé, renommé ou supprimé ?).")}
+      <br><button class="btn" data-a="close">Fermer ce projet</button>${exists ? "" : ` <button class="btn" data-a="forget">Retirer de la liste</button>`}</div>`;
+    proj.tree.querySelector('[data-a="close"]').addEventListener("click", closeProject);
+    proj.tree.querySelector('[data-a="forget"]')?.addEventListener("click", () => forgetProject(root, false).catch((err) => toast(String(err), "error")));
   }
 }
+/** Ajoute les lignes d'un dossier ; les sous-dossiers ouverts sont lus en parallèle. */
 async function appendEntries(parent, entries, depth) {
+  const pending = [];
   for (const e of entries) {
     const row = document.createElement("div");
     row.className = "tn" + (e.dir ? " dir" : "");
@@ -242,6 +456,7 @@ async function appendEntries(parent, entries, depth) {
       ? `<span class="tn-chev">${svg("chevronRight")}</span>${svg("folder")}<span class="tn-name"></span>`
       : `<span class="tn-chev"></span><span class="tn-ic">${fileIcon(e.ext)}</span><span class="tn-name"></span>`;
     row.querySelector(".tn-name").textContent = e.dir || !t || t.kind === "code" ? e.name : e.name.replace(/\.(md|txt)$/i, "");
+    if (!e.dir && e.name !== row.querySelector(".tn-name").textContent) row.dataset.tip = e.name;
     parent.appendChild(row);
     if (e.dir) {
       const kids = document.createElement("div");
@@ -250,10 +465,20 @@ async function appendEntries(parent, entries, depth) {
       parent.appendChild(kids);
       if (proj.open.has(normPath(e.path))) {
         row.classList.add("open");
-        try { await appendEntries(kids, await invoke("project_list", { path: e.path }), depth + 1); } catch { /* ignoré */ }
+        pending.push(invoke("project_list", { path: e.path })
+          .then((list) => appendEntries(kids, list, depth + 1))
+          .catch(() => { proj.open.delete(normPath(e.path)); row.classList.remove("open"); kids.hidden = true; }));
       } else kids.hidden = true;
     }
   }
+  if (entries.length >= 5000) {
+    const more = document.createElement("div");
+    more.className = "tn tn-more";
+    more.style.setProperty("--d", depth);
+    more.textContent = "Dossier très grand : seuls les 5 000 premiers éléments sont affichés.";
+    parent.appendChild(more);
+  }
+  await Promise.all(pending);
 }
 function fileIcon(ext) {
   const t = typeOf(ext);
@@ -262,17 +487,19 @@ function fileIcon(ext) {
   if (t && (t.ext === "txt" || t.ext === "md")) return `<span class="fi note">${svg("fileText")}</span>`;
   return typeBadge(t || { ext, name: ext });
 }
-async function toggleDir(row) {
+const rowOf = (path) => [...proj.tree.querySelectorAll(".tn[data-path]")].find((r) => normPath(r.dataset.path) === normPath(path)) || null;
+const depthOf = (row) => +row.style.getPropertyValue("--d") || 0;
+async function toggleDir(row, open = !row.classList.contains("open")) {
   const path = row.dataset.path;
   const kids = row.nextElementSibling;
-  const open = !row.classList.contains("open");
   row.classList.toggle("open", open);
   if (open) {
     proj.open.add(normPath(path));
     if (!kids.childElementCount) {
-      try { await appendEntries(kids, await invoke("project_list", { path }), +row.style.getPropertyValue("--d") + 1); } catch (e) { toast(String(e), "error"); }
+      try { await appendEntries(kids, await invoke("project_list", { path }), depthOf(row) + 1); } catch (e) { toast(String(e), "error"); }
     }
     kids.hidden = false;
+    markClip();
     markTree();
   } else {
     proj.open.delete(normPath(path));
@@ -280,15 +507,44 @@ async function toggleDir(row) {
   }
   saveOpen();
 }
+/** Replie tous les dossiers. */
+function collapseAll() {
+  proj.open.clear();
+  saveOpen();
+  proj.tree.querySelectorAll(".tn.open").forEach((r) => { r.classList.remove("open"); r.nextElementSibling.hidden = true; });
+}
 function markTree() {
   const n = active();
   const cur = n && n.path ? normPath(n.path) : "";
+  let found = false;
   proj.tree.querySelectorAll(".tn").forEach((r) => {
     const on = !!cur && normPath(r.dataset.path) === cur;
     r.classList.toggle("active", on);
-    if (on && !proj.tree.hidden) r.scrollIntoView({ block: "nearest" });
+    if (on) { found = true; if (!proj.tree.hidden) r.scrollIntoView({ block: "nearest" }); }
   });
+  // fichier du projet dans un dossier fermé : on ouvre ses dossiers parents (une seule fois par fichier)
+  const root = state.settings.project;
+  if (!found && cur && root && inProject(n) && proj.revealed !== cur && proj.tree.childElementCount) {
+    proj.revealed = cur;
+    let dir = parentOf(n.path);
+    while (dir && isUnder(dir, root) && normPath(dir) !== normPath(root)) { proj.open.add(normPath(dir)); dir = parentOf(dir); }
+    saveOpen();
+    loadTree();
+  }
 }
+/** Sélectionne une ligne de l'arbre (clavier, après un collage…). */
+function selectRow(row, scroll = true) {
+  proj.tree.querySelectorAll(".tn.sel").forEach((r) => r.classList.remove("sel"));
+  if (!row) return;
+  row.classList.add("sel");
+  if (scroll) row.scrollIntoView({ block: "nearest" });
+}
+/** Dossier où créer / coller : le dossier sélectionné, celui du fichier sélectionné (ou ouvert), sinon la racine. */
+function targetDir(row = proj.tree.querySelector(".tn.sel") || proj.tree.querySelector(".tn.active")) {
+  if (!row || !row.dataset.path) return state.settings.project;
+  return row.dataset.dir ? row.dataset.path : parentOf(row.dataset.path);
+}
+const visibleRows = () => [...proj.tree.querySelectorAll(".tn[data-path]")].filter((r) => r.offsetParent !== null);
 
 /** Ouvre un fichier du projet sans message (comme un clic dans l'explorateur de fichiers). */
 async function openNoteQuiet(n) {
@@ -309,45 +565,113 @@ async function openTreeFile(path) {
 }
 
 proj.tree.addEventListener("click", (e) => {
-  const row = e.target.closest(".tn");
+  const row = e.target.closest(".tn[data-path]");
   if (!row || proj.dragged) return;
-  proj.tree.querySelectorAll(".tn.sel").forEach((r) => r.classList.remove("sel"));
-  row.classList.add("sel");
+  selectRow(row, false);
   if (row.dataset.dir) toggleDir(row); else openTreeFile(row.dataset.path);
 });
 proj.tree.addEventListener("contextmenu", (e) => {
   e.preventDefault();
-  const row = e.target.closest(".tn");
+  const row = e.target.closest(".tn[data-path]");
+  if (row) selectRow(row, false);
   treeMenu(e.clientX, e.clientY, row);
 });
+/* --- clavier : flèches, Entrée, F2, Suppr, Ctrl+C / X / V / D --- */
 proj.tree.addEventListener("keydown", (e) => {
+  const rows = visibleRows();
   const row = proj.tree.querySelector(".tn.sel") || proj.tree.querySelector(".tn.active");
+  const i = row ? rows.indexOf(row) : -1;
+  const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+  const go = (r) => { e.preventDefault(); if (r) selectRow(r); };
+  if (k === "ArrowDown") return go(rows[Math.min(rows.length - 1, i + 1)]);
+  if (k === "ArrowUp") return go(rows[Math.max(0, i - 1)] || rows[0]);
+  if (k === "Home") return go(rows[0]);
+  if (k === "End") return go(rows[rows.length - 1]);
+  if (k === "Escape" && proj.clip) { proj.clip = null; markClip(); return; }
+  if (ctrl && !e.shiftKey && !e.altKey && k.toLowerCase() === "v") { e.preventDefault(); pasteInto(targetDir(row)); return; }
   if (!row) return;
-  if (e.key === "F2") { e.preventDefault(); renameEntry(row); }
-  else if (e.key === "Delete") { e.preventDefault(); deleteEntry(row); }
+  if (k === "ArrowRight") {
+    e.preventDefault();
+    if (row.dataset.dir && !row.classList.contains("open")) toggleDir(row, true);
+    else if (row.dataset.dir) selectRow(rows[i + 1] && depthOf(rows[i + 1]) > depthOf(row) ? rows[i + 1] : row);
+  } else if (k === "ArrowLeft") {
+    e.preventDefault();
+    if (row.dataset.dir && row.classList.contains("open")) toggleDir(row, false);
+    else selectRow(rows.slice(0, i).reverse().find((r) => depthOf(r) < depthOf(row)) || row);
+  } else if (k === "Enter") { e.preventDefault(); if (row.dataset.dir) toggleDir(row); else openTreeFile(row.dataset.path); }
+  else if (k === "F2") { e.preventDefault(); renameEntry(row); }
+  else if (k === "Delete") { e.preventDefault(); deleteEntry(row); }
+  else if (ctrl && !e.shiftKey && !e.altKey) {
+    const c = k.toLowerCase();
+    if (c === "c" || c === "x") { e.preventDefault(); setClip(row.dataset.path, c === "x"); }
+    else if (c === "d") { e.preventDefault(); duplicateEntry(row); }
+  }
 });
 
-/* --- glisser un fichier sur un dossier pour le déplacer --- */
+/* --- copier / couper / coller / dupliquer --- */
+function setClip(path, cut) {
+  proj.clip = { path, cut };
+  markClip();
+  okToast(cut ? `« ${fileName(path)} » coupé : Ctrl+V dans un dossier pour le déplacer.` : `« ${fileName(path)} » copié : Ctrl+V dans un dossier pour le coller.`);
+}
+function markClip() {
+  const c = proj.clip && proj.clip.cut ? normPath(proj.clip.path) : "";
+  proj.tree.querySelectorAll(".tn[data-path]").forEach((r) => r.classList.toggle("cut", !!c && normPath(r.dataset.path) === c));
+}
+/** Après une création, un collage… : actualise l'arbre et sélectionne le nouvel élément. */
+async function showNew(path, dir) {
+  if (dir) { proj.open.add(normPath(dir)); saveOpen(); }
+  await loadTree();
+  selectRow(rowOf(path));
+  proj.tree.focus({ preventScroll: true });
+}
+async function pasteInto(dir) {
+  const c = proj.clip;
+  if (!c || !dir) return;
+  await flush();
+  try {
+    let dest;
+    if (c.cut) {
+      if (normPath(parentOf(c.path)) === normPath(dir)) { proj.clip = null; markClip(); return; }
+      dest = await invoke("project_move", { path: c.path, dir });
+      proj.clip = null;
+      await refreshNotesPaths();
+    } else dest = await invoke("project_copy", { path: c.path, dir });
+    await showNew(dest, dir);
+    loadGraph();
+  } catch (e) { toast(String(e), "error"); }
+}
+async function duplicateEntry(row) {
+  try {
+    const dest = await invoke("project_copy", { path: row.dataset.path, dir: parentOf(row.dataset.path) });
+    await showNew(dest);
+    loadGraph();
+  } catch (e) { toast(String(e), "error"); }
+}
+
+/* --- glisser un fichier sur un dossier pour le déplacer (Ctrl : copier) --- */
 proj.tree.addEventListener("pointerdown", (e) => {
-  const row = e.target.closest(".tn");
+  const row = e.target.closest(".tn[data-path]");
   if (!row || e.button !== 0) return;
   const x0 = e.clientX, y0 = e.clientY;
-  let ghost = null, target = null;
+  let ghost = null, target = null, copy = false;
   proj.dragged = false;
   const move = (ev) => {
     if (!ghost && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
     if (!ghost) {
       ghost = document.createElement("div");
       ghost.className = "tn-ghost";
-      ghost.textContent = row.querySelector(".tn-name").textContent;
       document.body.appendChild(ghost);
       proj.dragged = true;
     }
+    copy = ev.ctrlKey;
+    ghost.textContent = (copy ? "Copier « " : "") + row.querySelector(".tn-name").textContent + (copy ? " »" : "");
     ghost.style.left = ev.clientX + 12 + "px";
     ghost.style.top = ev.clientY + 6 + "px";
     const over = document.elementFromPoint(ev.clientX, ev.clientY);
     const t = over && over.closest(".tn[data-dir], .tree");
     proj.tree.querySelectorAll(".drop-on").forEach((r) => r.classList.remove("drop-on"));
+    proj.tree.classList.remove("drop-on");
     target = t && t !== row && !isUnder(t.dataset ? t.dataset.path || "" : "", row.dataset.path) ? t : null;
     if (target) target.classList.add("drop-on");
   };
@@ -355,18 +679,17 @@ proj.tree.addEventListener("pointerdown", (e) => {
     document.removeEventListener("pointermove", move);
     document.removeEventListener("pointerup", up);
     proj.tree.querySelectorAll(".drop-on").forEach((r) => r.classList.remove("drop-on"));
+    proj.tree.classList.remove("drop-on");
     if (ghost) ghost.remove();
     setTimeout(() => { proj.dragged = false; }, 0);
     if (!ghost || !target) return;
     const dir = target.classList.contains("tree") ? state.settings.project : target.dataset.path;
-    const parent = row.dataset.path.replace(/[\\/][^\\/]+$/, "");
-    if (normPath(parent) === normPath(dir)) return;
+    if (!copy && normPath(parentOf(row.dataset.path)) === normPath(dir)) return;
     await flush();
     try {
-      await invoke("project_move", { path: row.dataset.path, dir });
-      proj.open.add(normPath(dir));
-      await refreshNotesPaths();
-      loadTree();
+      const dest = await invoke(copy ? "project_copy" : "project_move", { path: row.dataset.path, dir });
+      if (!copy) await refreshNotesPaths();
+      await showNew(dest, dir);
       loadGraph();
     } catch (err) { toast(String(err), "error"); }
   };
@@ -374,38 +697,125 @@ proj.tree.addEventListener("pointerdown", (e) => {
   document.addEventListener("pointerup", up);
 });
 
+/* --- fichiers glissés depuis l'Explorateur de Windows --- */
+/** Dossier de l'arbre sous le pointeur (position en pixels physiques), ou null hors de l'arbre. */
+function dropDirAt(pos) {
+  const root = state.settings.project;
+  if (!root || !pos || proj.panePro.hidden || proj.tree.hidden) return null;
+  const x = pos.x / devicePixelRatio, y = pos.y / devicePixelRatio;
+  const r = proj.tree.getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  const row = document.elementsFromPoint(x, y).map((n) => n.closest && n.closest(".tn[data-path]")).find(Boolean);
+  return row ? targetDir(row) : root;
+}
+function setDropDir(dir, force = false) {
+  if (!force && (dir || null) === proj.dropDir) return;
+  proj.dropDir = dir || null;
+  invoke("project_drop_target", { dir: proj.dropDir }).catch(() => {});
+  showDropDir(proj.dropDir);
+}
+function showDropDir(dir) {
+  proj.tree.querySelectorAll(".drop-on").forEach((r) => r.classList.remove("drop-on"));
+  proj.tree.classList.toggle("drop-on", !!dir && isCurrent(dir));
+  const row = dir && !isCurrent(dir) ? rowOf(dir) : null;
+  if (row) row.classList.add("drop-on");
+  el.drop.classList.toggle("to-tree", !!dir);
+}
+async function imported({ dir, paths, errors }) {
+  for (const e of errors || []) toast(String(e), "error");
+  if (!paths || !paths.length) return;
+  await showNew(paths[0], isCurrent(dir) ? null : dir);
+  loadGraph();
+  okToast(paths.length > 1 ? `${paths.length} éléments copiés dans « ${fileName(dir)} ».` : `« ${fileName(paths[0])} » copié dans « ${fileName(dir)} ».`);
+}
+
 /* --- menu clic droit --- */
-function treeMenu(x, y, row) {
+/** Affiche un menu : items = [icône, texte, action, classe?, raccourci?] ou null (séparateur). */
+function popMenu(x, y, items, title = "") {
   closeTreeMenu();
-  const isDir = !row || row.dataset.dir;
-  const dir = !row ? state.settings.project : row.dataset.dir ? row.dataset.path : row.dataset.path.replace(/[\\/][^\\/]+$/, "");
+  const m = document.createElement("div");
+  m.className = "popover tree-menu";
+  m.innerHTML = (title ? `<div class="pop-title">${esc(title)}</div>` : "") + items.map((it, i) => (it
+    ? `<button class="tm-item ${it[3] || ""}" data-i="${i}">${svg(it[0])}<span>${esc(it[1])}</span>${it[4] ? `<small class="tm-key">${esc(it[4])}</small>` : ""}</button>`
+    : `<div class="tm-sep"></div>`)).join("");
+  document.body.appendChild(m);
+  m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + "px";
+  m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + "px";
+  m.addEventListener("click", (e) => { const b = e.target.closest(".tm-item"); if (b) { closeTreeMenu(); items[+b.dataset.i][2](); } });
+  proj.menu = m;
+  return m;
+}
+function treeMenu(x, y, row) {
+  const isDir = !row || !!row.dataset.dir;
+  const path = row ? row.dataset.path : state.settings.project;
+  const dir = targetDir(row);
+  const clip = proj.clip;
   const items = [
     ["filePlus", "Nouvelle note ou fichier…", () => projectAsk(dir)],
     ["folderPlus", "Nouveau dossier…", () => newFolder(dir)],
-    ...(row ? [null, ["edit", "Renommer (F2)", () => renameEntry(row)], ["copy", "Copier le chemin", () => navigator.clipboard.writeText(row.dataset.path)],
-      ["folderOpen", "Afficher dans l'explorateur", () => invoke("show_in_folder", { path: row.dataset.path })],
-      ...(!isDir ? [["external", "Ouvrir avec Windows", () => invoke("open_external", { path: row.dataset.path })]] : []),
-      null, ["trash", "Supprimer (Suppr)", () => deleteEntry(row), "danger"]] : []),
+    ...(clip ? [["clipboard", `Coller « ${fileName(clip.path)} »`, () => pasteInto(dir), "", "Ctrl+V"]] : []),
   ];
-  const m = document.createElement("div");
-  m.className = "popover tree-menu";
-  m.innerHTML = items.map((it, i) => (it ? `<button class="tm-item ${it[3] || ""}" data-i="${i}">${svg(it[0])}<span>${esc(it[1])}</span></button>` : `<div class="tm-sep"></div>`)).join("");
-  document.body.appendChild(m);
-  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 8) + "px";
-  m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + "px";
-  m.addEventListener("click", (e) => { const b = e.target.closest(".tm-item"); if (b) { closeTreeMenu(); items[+b.dataset.i][2](); } });
-  proj.menu = m;
+  if (row) {
+    items.push(null,
+      ...(!isDir ? [["external", "Ouvrir avec Windows", () => invoke("open_external", { path }).catch((e) => toast(String(e), "error"))]] : []),
+      ["scissors", "Couper", () => setClip(path, true), "", "Ctrl+X"],
+      ["copy", "Copier", () => setClip(path, false), "", "Ctrl+C"],
+      ["files", "Dupliquer", () => duplicateEntry(row), "", "Ctrl+D"],
+      null,
+      ["edit", "Renommer…", () => renameEntry(row), "", "F2"],
+      ["link", "Copier le chemin", () => copyText(path)],
+      ["link", "Copier le chemin relatif", () => copyText(path.slice(state.settings.project.length).replace(/^[\\/]+/, ""), "Chemin relatif copié")],
+      isDir ? ["folderOpen", "Ouvrir dans l'Explorateur", () => invoke("open_external", { path }).catch((e) => toast(String(e), "error"))]
+        : ["folderOpen", "Afficher dans l'Explorateur", () => invoke("show_in_folder", { path }).catch((e) => toast(String(e), "error"))],
+      null,
+      ["trash", "Supprimer", () => deleteEntry(row), "danger", "Suppr"]);
+  } else {
+    items.push(null,
+      ["collapse", "Tout replier", collapseAll],
+      ["refresh", "Actualiser", () => { loadTree(); loadGraph(); }],
+      ["folderOpen", "Ouvrir dans l'Explorateur", () => invoke("open_external", { path }).catch((e) => toast(String(e), "error"))]);
+  }
+  popMenu(x, y, items);
 }
 function closeTreeMenu() { if (proj.menu) { proj.menu.remove(); proj.menu = null; } }
 document.addEventListener("mousedown", (e) => { if (proj.menu && !proj.menu.contains(e.target)) closeTreeMenu(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTreeMenu(); });
 
-/** Demande un nom (renommer, nouveau dossier). */
-async function askName(title, value, label = "Nom") {
+/** Problème d'un nom sous Windows (vérifié aussi côté Rust), ou "" s'il est bon. */
+function nameProblem(name) {
+  const n = name.trim().replace(/[. ]+$/, "");
+  if (!n) return "Donne un nom.";
+  const bad = n.match(/[\\/:*?"<>|\x00-\x1f]/);
+  if (bad) return `Un nom ne peut pas contenir ${bad[0] < " " ? "de caractère invisible" : `« ${bad[0]} »`} (interdits : \\ / : * ? " < > |).`;
+  const base = n.split(".")[0].trim().toUpperCase();
+  if (/^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])$/.test(base)) return `« ${base} » est un nom réservé par Windows : choisis-en un autre.`;
+  if (n.length > 200) return "Ce nom est trop long (200 caractères au plus).";
+  return "";
+}
+/** Demande un nom (renommer, nouveau dossier). `whole` : tout sélectionner, sinon le nom sans l'extension. */
+async function askName(title, value, label = "Nom", whole = false) {
   const res = await modal({
-    html: `<h3>${esc(title)}</h3><label class="field"><span>${esc(label)}</span><input id="anName" type="text" autocomplete="off" spellcheck="false"></label>`,
+    html: `<h3>${esc(title)}</h3><label class="field"><span>${esc(label)}</span><input id="anName" type="text" autocomplete="off" spellcheck="false"></label><small class="an-err" hidden></small>`,
     focus: "#anName",
-    build: (d) => { d.querySelector("#anName").value = value || ""; },
+    build: (d) => {
+      const inp = d.querySelector("#anName"), err = d.querySelector(".an-err");
+      inp.value = value || "";
+      inp.addEventListener("input", () => { inp.classList.remove("bad"); err.hidden = true; });
+      const dot = (value || "").lastIndexOf(".");
+      // comme l'Explorateur : seul le nom est sélectionné, pas l'extension
+      if (!whole && dot > 0) requestAnimationFrame(() => requestAnimationFrame(() => inp.setSelectionRange(0, dot)));
+    },
+    validate: (d, v) => {
+      if (!v) return true;
+      const inp = d.querySelector("#anName"), err = d.querySelector(".an-err");
+      const problem = nameProblem(inp.value);
+      if (!problem) return true;
+      err.textContent = problem;
+      err.hidden = false;
+      inp.classList.add("bad");
+      inp.focus();
+      return false;
+    },
     actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "OK", kind: "primary", value: true, primary: true }],
   });
   const v = res.value ? res.dialog.querySelector("#anName").value.trim() : "";
@@ -415,42 +825,53 @@ async function newFolder(dir) {
   const name = await askName("Nouveau dossier", "", "Nom du dossier");
   if (!name) return;
   try {
-    await invoke("project_new_folder", { dir, name });
-    proj.open.add(normPath(dir));
-    saveOpen();
-    loadTree();
+    const path = await invoke("project_new_folder", { dir, name });
+    await showNew(path, dir);
   } catch (e) { toast(String(e), "error"); }
 }
 async function renameEntry(row) {
   const old = fileName(row.dataset.path);
-  const name = await askName(row.dataset.dir ? "Renommer le dossier" : "Renommer le fichier", old);
+  const name = await askName(row.dataset.dir ? "Renommer le dossier" : "Renommer le fichier", old, "Nouveau nom", !!row.dataset.dir);
   if (!name || name === old) return;
   await flush();
   try {
-    await invoke("project_rename", { path: row.dataset.path, name });
+    const to = await invoke("project_rename", { path: row.dataset.path, name });
+    // les dossiers ouverts à l'intérieur restent ouverts
+    const from = normPath(row.dataset.path);
+    for (const k of [...proj.open]) if (isUnder(k, row.dataset.path)) { proj.open.delete(k); proj.open.add(normPath(to) + k.slice(from.length)); }
+    saveOpen();
+    if (proj.clip && isUnder(proj.clip.path, row.dataset.path)) proj.clip = null;
     await refreshNotesPaths();
-    loadTree();
+    await showNew(to);
     loadGraph();
   } catch (e) { toast(String(e), "error"); }
 }
 async function deleteEntry(row) {
-  const name = fileName(row.dataset.path);
+  const path = row.dataset.path;
+  const name = fileName(path);
   if (state.settings.confirmations) {
     const res = await modal({
       title: row.dataset.dir ? `Supprimer le dossier « ${name} » ?` : `Supprimer « ${name} » ?`,
-      text: row.dataset.dir ? "Le dossier et tout ce qu'il contient vont dans la Corbeille de Windows." : "Le fichier va dans la Corbeille de Windows (tu pourras le récupérer).",
+      text: row.dataset.dir ? "Le dossier et tout ce qu'il contient vont dans la Corbeille de Windows (tu pourras les récupérer)." : "Le fichier va dans la Corbeille de Windows (tu pourras le récupérer).",
       actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Supprimer", kind: "danger-solid", value: true, primary: true }],
     });
     if (!res.value) return;
   }
   const n = active();
-  const wasActive = n && n.path && isUnder(n.path, row.dataset.path);
+  const wasActive = n && n.path && isUnder(n.path, path);
   if (wasActive) { clearTimeout(state.timer); state.dirty = false; await state.queue; }
+  // la ligne suivante sera sélectionnée
+  const rows = visibleRows();
+  const next = rows.slice(rows.indexOf(row) + 1).find((r) => !isUnder(r.dataset.path, path)) || rows.slice(0, rows.indexOf(row)).reverse()[0];
   try {
-    await invoke("project_delete", { path: row.dataset.path });
-    state.notes = state.notes.filter((x) => !(x.path && isUnder(x.path, row.dataset.path)));
-    if (wasActive) { state.activeId = null; showEditor(false); }
-    loadTree();
+    await invoke("project_delete", { path });
+    state.notes = state.notes.filter((x) => !(x.path && isUnder(x.path, path)));
+    if (wasActive) closeEditor();
+    if (proj.clip && isUnder(proj.clip.path, path)) proj.clip = null;
+    for (const k of [...proj.open]) if (isUnder(k, path)) proj.open.delete(k);
+    saveOpen();
+    await loadTree();
+    if (next) selectRow(rowOf(next.dataset.path));
     loadGraph();
     renderList();
   } catch (e) { toast(String(e), "error"); }
@@ -458,10 +879,9 @@ async function deleteEntry(row) {
 /** Après un renommage ou un déplacement : relit les chemins des notes. */
 async function refreshNotesPaths() {
   try {
-    const boot = await invoke("boot");
-    for (const fresh of boot.notes) {
-      const n = state.notes.find((x) => x.id === fresh.id);
-      if (n) { n.path = fresh.path; n.title = fresh.title; }
+    for (const [id, path, title] of await invoke("project_note_paths")) {
+      const n = state.notes.find((x) => x.id === id);
+      if (n) { n.path = path; n.title = title; }
     }
     const a = active();
     if (a) { el.title.value = a.title; renderFileChip(); }
@@ -482,39 +902,59 @@ async function projectNewFile(t) {
     if (state.settings.tab !== "projet") setTab("projet");
     await loadTree();
     await openNoteQuiet(n);
+    selectRow(rowOf(n.path));
     loadGraph();
     if (isPlainNote(n)) code.focus(); else el.editor.focus();
   } catch (e) { toast(String(e), "error"); }
 }
 
-/* --- en-tête : boutons et menu des projets --- */
-$("projRun").addEventListener("click", runProject);
-$("projNewFile").addEventListener("click", () => projectAsk(state.settings.project));
-$("projNewFolder").addEventListener("click", () => newFolder(state.settings.project));
+/* --- en-tête : boutons et menu du projet --- */
+$("projRun").addEventListener("click", () => runProject());
+$("projNewFile").addEventListener("click", () => projectAsk(targetDir()));
+$("projNewFolder").addEventListener("click", () => newFolder(targetDir()));
 $("projRefresh").addEventListener("click", () => { loadTree(); loadGraph(); });
 $("projGraph").addEventListener("click", showGraph);
-proj.name.addEventListener("click", (e) => {
-  closeTreeMenu();
-  const r = proj.name.getBoundingClientRect();
-  const recents = (state.settings.projects || []).filter((p) => normPath(p) !== normPath(state.settings.project)).slice(0, 8);
-  const items = [
-    ...recents.map((p) => ["folder", fileName(p) || p, () => openProject(p)]),
-    ...(recents.length ? [null] : []),
-    ["folderPlus", "Nouveau projet…", newProject],
-    ["folderOpen", "Ouvrir un dossier…", openFolder],
-    ["folderOpen", "Afficher dans l'explorateur", () => invoke("show_in_folder", { path: state.settings.project })],
-    ["x", "Fermer le projet", closeProject],
-  ];
-  const m = document.createElement("div");
-  m.className = "popover tree-menu";
-  m.innerHTML = items.map((it, i) => (it ? `<button class="tm-item" data-i="${i}">${svg(it[0])}<span>${esc(it[1])}</span></button>` : `<div class="tm-sep"></div>`)).join("");
-  document.body.appendChild(m);
-  m.style.left = r.left + "px";
-  m.style.top = r.bottom + 6 + "px";
-  m.addEventListener("click", (ev) => { const b = ev.target.closest(".tm-item"); if (b) { closeTreeMenu(); items[+b.dataset.i][2](); } });
-  proj.menu = m;
+/** Menu d'un projet : celui ouvert (nom en haut de l'onglet) ou un projet récent (clic droit). */
+async function projectMenu(x, y, path, missing = false) {
+  const cur = isCurrent(path);
+  const items = missing
+    ? [["x", "Retirer de la liste", () => forgetProject(path, false).catch((e) => toast(String(e), "error"))]]
+    : [
+      ...(cur ? [] : [["folderOpen", "Ouvrir", () => openProject(path)]]),
+      ["edit", "Renommer le projet…", () => renameProject(path)],
+      ["folderOpen", "Ouvrir dans l'Explorateur", () => invoke("open_external", { path }).catch((e) => toast(String(e), "error"))],
+      ["link", "Copier le chemin", () => copyText(path)],
+      ...(cur ? [["cog", "Commandes du projet (▶)…", editProjectCommands], ["collapse", "Tout replier", collapseAll]] : []),
+      null,
+      ...(cur ? [["x", "Fermer le projet", closeProject]] : [["x", "Retirer de la liste", () => forgetProject(path, false).catch((e) => toast(String(e), "error"))]]),
+      ["trash", "Supprimer le projet…", () => removeProject(path), "danger"],
+    ];
+  popMenu(x, y, items, fileName(path) || path);
+}
+proj.name.addEventListener("click", async (e) => {
   e.stopPropagation();
+  const r = proj.name.getBoundingClientRect();
+  const root = state.settings.project;
+  const recents = (await recentProjects(true)).slice(0, 8);
+  const items = [
+    ...recents.map((p) => [p.missing ? "alert" : "folder", (fileName(p.path) || p.path) + (p.missing ? " (introuvable)" : ""), () => openProject(p.path), p.missing ? "missing" : ""]),
+    ...(recents.length ? [null] : []),
+    ["folderPlus", "Nouveau projet…", () => newProject()],
+    ["folderOpen", "Ouvrir un dossier…", openFolder],
+    null,
+    ["edit", "Renommer le projet…", () => renameProject(root)],
+    ["folderOpen", "Ouvrir dans l'Explorateur", () => invoke("open_external", { path: root }).catch((er) => toast(String(er), "error"))],
+    ["link", "Copier le chemin", () => copyText(root)],
+    ["cog", "Commandes du projet (▶)…", editProjectCommands],
+    null,
+    ["x", "Fermer le projet", closeProject],
+    ["trash", "Supprimer le projet…", () => removeProject(root), "danger"],
+  ];
+  const m = popMenu(r.left, r.bottom + 6, items, recents.length ? "Projets récents" : "");
+  m.classList.add("proj-menu");
 });
+// retour dans Notes (après l'Explorateur, une compilation…) : l'arbre suit les changements du disque
+window.addEventListener("focus", () => setTimeout(refreshTree, 120));
 
 /* ---------- recherche dans le projet ---------- */
 function focusProjectSearch() {
@@ -546,10 +986,11 @@ function renderHits(hits, q) {
   const groups = new Map();
   for (const h of hits) { if (!groups.has(h.path)) groups.set(h.path, []); groups.get(h.path).push(h); }
   const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-  const mark = (t) => esc(t).replace(re, (m) => `<mark>${m}</mark>`);
+  // le mot trouvé en gras (sur le texte brut, puis échappé morceau par morceau)
+  const mark = (t) => { let out = "", last = 0; for (const m of t.matchAll(re)) { out += esc(t.slice(last, m.index)) + `<mark>${esc(m[0])}</mark>`; last = m.index + m[0].length; } return out + esc(t.slice(last)); };
   proj.hits.innerHTML = `<div class="hits-head">${hits.length >= 300 ? "300+" : hits.length} résultat${hits.length > 1 ? "s" : ""} dans ${groups.size} fichier${groups.size > 1 ? "s" : ""}</div>`
     + [...groups].map(([path, hs]) => `
-      <div class="hit-file" data-path="${esc(path)}" data-line="0">${fileIcon(extOf(path))}<span>${mark(hs[0].name)}</span></div>
+      <div class="hit-file" data-path="${esc(path)}" data-line="0" data-tip="${esc(path)}">${fileIcon(extOf(path))}<span>${mark(hs[0].name)}</span>${hs[0].dir ? `<small class="hit-dir">${esc(hs[0].dir)}</small>` : ""}</div>
       ${hs.filter((h) => h.line).map((h) => `<div class="hit-line" data-path="${esc(path)}" data-line="${h.line}"><small>${h.line}</small><span>${mark(h.text)}</span></div>`).join("")}`).join("");
 }
 proj.hits.addEventListener("click", async (e) => {

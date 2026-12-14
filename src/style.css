@@ -1021,3 +1021,55 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .tool-ext { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-text); }
 .ext-actions .btn { padding: 0 11px; font-size: 12.5px; }
 .ext-actions .cs-grow { flex: 1; }
+
+/* ---- Projets (finitions) ---- */
+/* projets récents : nom + dossier parent, bouton × pour retirer de la liste */
+.pe-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.pe-row:hover { background: var(--surface-2); }
+.pe-row .pe-recent { flex: 1; min-width: 0; height: auto; min-height: 38px; padding: 4px 8px; background: transparent; }
+.pe-row .pe-recent:hover { background: transparent; }
+.pe-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.pe-text .pe-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 11px; }
+.pe-x { display: grid; place-items: center; flex: none; width: 26px; height: 26px; margin-right: 4px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--faint); opacity: 0; transition: opacity .15s var(--ease); }
+.pe-x svg.ic { width: 13px; height: 13px; }
+.pe-row:hover .pe-x, .pe-x:focus-visible { opacity: 1; }
+.pe-x:hover { background: var(--surface-3); color: var(--text); }
+.pe-row.missing .pe-name { color: var(--muted); text-decoration: line-through; }
+.pe-row.missing small { color: var(--danger); }
+.pe-row.missing .pe-x { opacity: 1; }
+
+/* menus : raccourci à droite, projet introuvable */
+.tree-menu .pop-title { margin: 6px 10px 4px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-item .tm-key { margin-left: auto; padding-left: 18px; color: var(--faint); font-size: 11.5px; }
+.tm-item.missing span { color: var(--muted); text-decoration: line-through; }
+.tm-item.missing svg.ic { color: var(--danger); }
+.proj-menu { max-height: calc(100vh - 80px); overflow-y: auto; }
+
+/* arbre : élément coupé (Ctrl+X), dossier trop grand, focus clavier */
+.tn.cut { opacity: .45; }
+.tn.tn-more { cursor: default; color: var(--faint); font-size: 11.5px; font-style: italic; white-space: normal; }
+.tn.tn-more:hover { background: transparent; }
+.tree:focus-visible .tn.sel { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.tree-empty small { color: var(--faint); }
+.tree.drop-on { border-radius: 10px; }
+/* fichiers glissés depuis l'Explorateur sur l'arbre : pas de grand voile, seul le dossier visé s'allume */
+.drop.to-tree { opacity: 0 !important; }
+
+/* recherche : dossier du fichier trouvé */
+.hit-file > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit-file .hit-dir { margin-left: auto; padding-left: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 11px; font-weight: 400; }
+
+/* nom refusé (caractère interdit, nom réservé de Windows) */
+.an-err { display: block; margin-top: 8px; color: var(--danger); font-size: 12.5px; line-height: 1.45; }
+
+/* fenêtre « Supprimer le projet » */
+.dialog.proj-del { width: min(520px, 100%); }
+.pd-path { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 9px 12px; border-radius: 10px; background: var(--surface-2); font: 12.5px var(--mono); color: var(--text); word-break: break-all; }
+.pd-path svg.ic { flex: none; width: 15px; height: 15px; color: var(--accent-text); }
+.dialog p.pd-info { margin-top: 10px; font-size: 13px; }
+.dialog p.pd-info.bad { color: var(--danger); }
+.pd-help { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+.pd-help b { color: var(--text); }
+.proj-del .d-actions { flex-wrap: wrap; }
+.proj-del .d-actions .ghost { margin-right: auto; }

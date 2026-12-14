@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -34,55 +35,127 @@ fn is_ignored_dir(name: &str) -> bool {
     IGNORED.iter().any(|i| i.eq_ignore_ascii_case(name))
 }
 
-/// Contenu d'un dossier : sous-dossiers d'abord, puis fichiers, par ordre alphabétique.
+/// Nombre maximum d'éléments affichés pour un dossier (les très gros dossiers sont coupés).
+pub const MAX_LIST: usize = 5000;
+
+/// Contenu d'un dossier : sous-dossiers d'abord, puis fichiers, par ordre « naturel ».
 pub fn list_dir(dir: &Path) -> Result<Vec<Entry>, String> {
-    let rd = fs::read_dir(dir).map_err(|e| format!("Impossible de lire « {} » : {e}", dir.display()))?;
+    let rd = fs::read_dir(dir).map_err(|e| io_msg(&format!("Impossible de lire « {} »", dir.display()), &e))?;
     let mut out: Vec<Entry> = rd
         .filter_map(Result::ok)
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let path = e.path();
-            let dir = e.file_type().ok()?.is_dir() || path.is_dir();
+            let ft = e.file_type().ok()?;
+            // un seul accès disque de plus, et seulement pour les liens (jonctions…)
+            let dir = ft.is_dir() || (ft.is_symlink() && path.is_dir());
             if (dir && (is_ignored_dir(&name) || name.starts_with('.'))) || HIDDEN_FILES.iter().any(|h| h.eq_ignore_ascii_case(&name)) {
                 return None;
             }
             Some(Entry { ext: if dir { String::new() } else { ext_of(&path) }, path: path.to_string_lossy().into_owned(), name, dir })
         })
-        .take(5000)
         .collect();
-    out.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| natural(&a.name, &b.name)));
+    out.sort_by_cached_key(|e| (!e.dir, natural_key(&e.name)));
+    out.truncate(MAX_LIST);
     Ok(out)
 }
 
-/// Tri « naturel » : « note 2 » avant « note 10 ».
-fn natural(a: &str, b: &str) -> std::cmp::Ordering {
-    let key = |s: &str| -> Vec<(u8, u64, String)> {
-        let mut parts = Vec::new();
-        let mut num = String::new();
-        let mut txt = String::new();
-        for c in s.to_lowercase().chars() {
-            if c.is_ascii_digit() {
-                if !txt.is_empty() {
-                    parts.push((1, 0, std::mem::take(&mut txt)));
-                }
-                num.push(c);
-            } else {
-                if !num.is_empty() {
-                    parts.push((0, num.parse().unwrap_or(u64::MAX), String::new()));
-                    num.clear();
-                }
-                txt.push(c);
+/// Clé de tri « naturel » : « note 2 » avant « note 10 ».
+fn natural_key(s: &str) -> Vec<(u8, u64, String)> {
+    let mut parts = Vec::new();
+    let mut num = String::new();
+    let mut txt = String::new();
+    for c in s.to_lowercase().chars() {
+        if c.is_ascii_digit() {
+            if !txt.is_empty() {
+                parts.push((1, 0, std::mem::take(&mut txt)));
             }
+            num.push(c);
+        } else {
+            if !num.is_empty() {
+                parts.push((0, num.parse().unwrap_or(u64::MAX), String::new()));
+                num.clear();
+            }
+            txt.push(c);
         }
-        if !num.is_empty() {
-            parts.push((0, num.parse().unwrap_or(u64::MAX), String::new()));
-        }
-        if !txt.is_empty() {
-            parts.push((1, 0, txt));
-        }
-        parts
+    }
+    if !num.is_empty() {
+        parts.push((0, num.parse().unwrap_or(u64::MAX), String::new()));
+    }
+    if !txt.is_empty() {
+        parts.push((1, 0, txt));
+    }
+    parts
+}
+
+#[cfg(test)]
+fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    natural_key(a).cmp(&natural_key(b))
+}
+
+/// Message d'erreur clair pour une opération sur le disque.
+pub fn io_msg(what: &str, e: &std::io::Error) -> String {
+    // 5 = accès refusé, 32 = fichier utilisé par un autre programme (Windows)
+    if e.kind() == std::io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32) | Some(33)) {
+        return format!("{what} : accès refusé. Un programme utilise peut-être ce fichier ou ce dossier (console, Explorateur, éditeur…).");
+    }
+    if e.kind() == std::io::ErrorKind::NotFound {
+        return format!("{what} : le fichier ou le dossier n'existe plus.");
+    }
+    format!("{what} : {e}")
+}
+
+/// Nom donné par l'utilisateur dans l'arbre (nouveau fichier, dossier, renommage) :
+/// refusé s'il n'est pas valide sous Windows, au lieu d'être changé en douce.
+pub fn check_name(name: &str) -> Result<String, String> {
+    // Windows ignore les points et espaces en fin de nom
+    let n = name.trim().trim_end_matches(['.', ' ']).to_string();
+    if n.is_empty() {
+        return Err("Donne un nom.".into());
+    }
+    if let Some(c) = n.chars().find(|c| c.is_control() || r#"\/:*?"<>|"#.contains(*c)) {
+        let c = if c.is_control() { "un caractère invisible".to_string() } else { format!("« {c} »") };
+        return Err(format!("Un nom ne peut pas contenir {c} (interdits sous Windows : \\ / : * ? \" < > |)."));
+    }
+    let base = n.split('.').next().unwrap_or("").trim_end().to_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&base.as_str())
+        || ((base.starts_with("COM") || base.starts_with("LPT"))
+            && base.chars().count() == 4
+            && base.chars().nth(3).is_some_and(|c| c.is_ascii_digit() || "¹²³".contains(c)));
+    if reserved {
+        return Err(format!("« {base} » est un nom réservé par Windows : choisis-en un autre."));
+    }
+    if n.chars().count() > 200 {
+        return Err("Ce nom est trop long (200 caractères au plus).".into());
+    }
+    Ok(n)
+}
+
+/// « md », « py », « docx »… : ressemble à une extension de fichier (pas « 2 notes » dans « v1.2 notes »).
+fn looks_like_ext(e: &str) -> bool {
+    !e.is_empty() && e.len() <= 12 && e.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && e.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+/// Nom libre dans `dir` : « nom (copie).ext », « nom (copie 2).ext »… si `name` est déjà pris.
+pub fn free_name(dir: &Path, name: &str, copy: bool) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() && !copy {
+        return first;
+    }
+    let p = Path::new(name);
+    let (stem, ext) = match (p.file_stem(), p.extension()) {
+        (Some(s), Some(e)) if !name.starts_with('.') || name.matches('.').count() > 1 => (s.to_string_lossy().into_owned(), format!(".{}", e.to_string_lossy())),
+        _ => (name.to_string(), String::new()),
     };
-    key(a).cmp(&key(b))
+    let mut n = 1;
+    loop {
+        let label = if copy { if n == 1 { " (copie)".to_string() } else { format!(" (copie {n})") } } else { format!(" ({})", n + 1) };
+        let cand = dir.join(format!("{stem}{label}{ext}"));
+        if !cand.exists() {
+            return cand;
+        }
+        n += 1;
+    }
 }
 
 /// Nom de fichier ou de dossier valide sous Windows.
@@ -271,13 +344,14 @@ pub fn starter_code(ext: &str, stem: &str) -> String {
 }
 
 /// Crée un fichier vide (ou un document Office vierge) dans `dir`.
+/// Le nom est nettoyé en douce (lien `[[Notes : semaine 1]]` → « Notes semaine 1.md »).
 pub fn create_file(dir: &Path, name: &str, ext: &str) -> Result<PathBuf, String> {
     let ext = store::clean_ext(ext).unwrap_or_else(|| "txt".into());
-    let stem = store::stem_for(name, &ext);
     clean_name(name)?;
+    let stem = store::stem_for(name, &ext);
     let path = dir.join(format!("{stem}.{ext}"));
     if path.exists() {
-        return Err(format!("« {stem}.{ext} » existe déjà."));
+        return Err(format!("« {stem}.{ext} » existe déjà dans ce dossier."));
     }
     let bytes = match Format::from_ext(&ext) {
         Some(fmt) => office::write(fmt, None, &store::starter_blocks(&ext))?,
@@ -287,23 +361,24 @@ pub fn create_file(dir: &Path, name: &str, ext: &str) -> Result<PathBuf, String>
             if cfg!(windows) { code.replace('\n', "\r\n") } else { code }.into_bytes()
         }
     };
-    fs::write(&path, bytes).map_err(|e| format!("Impossible de créer « {stem}.{ext} » : {e}"))?;
+    fs::write(&path, bytes).map_err(|e| io_msg(&format!("Impossible de créer « {stem}.{ext} »"), &e))?;
     Ok(path)
 }
 
 pub fn create_folder(dir: &Path, name: &str) -> Result<PathBuf, String> {
-    let path = dir.join(clean_name(name)?);
+    let name = check_name(name)?;
+    let path = dir.join(&name);
     if path.exists() {
-        return Err("Ce dossier existe déjà.".into());
+        return Err(format!("« {name} » existe déjà dans ce dossier."));
     }
-    fs::create_dir(&path).map_err(|e| format!("Impossible de créer le dossier : {e}"))?;
+    fs::create_dir(&path).map_err(|e| io_msg("Impossible de créer le dossier", &e))?;
     Ok(path)
 }
 
 /// Renomme un fichier ou un dossier (l'extension est gardée si on ne la retape pas).
 pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
-    let mut name = clean_name(new_name)?;
-    if path.is_file() && Path::new(&name).extension().is_none() {
+    let mut name = check_name(new_name)?;
+    if path.is_file() && !Path::new(&name).extension().is_some_and(|e| looks_like_ext(&e.to_string_lossy())) {
         if let Some(e) = path.extension() {
             name = format!("{name}.{}", e.to_string_lossy());
         }
@@ -312,12 +387,30 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
     if dest == path {
         return Ok(dest);
     }
+    // sous Windows, « note.txt » → « Note.txt » est le même fichier : on peut juste changer la casse
     let same_ignoring_case = dest.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
     if dest.exists() && !same_ignoring_case {
-        return Err(format!("« {name} » existe déjà."));
+        return Err(format!("« {name} » existe déjà dans ce dossier."));
     }
-    fs::rename(path, &dest).map_err(|e| format!("Impossible de renommer : {e}"))?;
+    fs::rename(path, &dest).map_err(|e| io_msg("Impossible de renommer", &e))?;
     Ok(dest)
+}
+
+/// Copie un fichier ou un dossier entier (sans suivre les liens).
+fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    let meta = fs::symlink_metadata(from)?;
+    if meta.is_dir() {
+        fs::create_dir(to)?;
+        for e in fs::read_dir(from)? {
+            let e = e?;
+            copy_all(&e.path(), &to.join(e.file_name()))?;
+        }
+        Ok(())
+    } else if meta.file_type().is_symlink() {
+        Ok(())
+    } else {
+        fs::copy(from, to).map(|_| ())
+    }
 }
 
 /// Déplace un fichier ou un dossier dans un autre dossier.
@@ -327,17 +420,226 @@ pub fn move_into(path: &Path, dir: &Path) -> Result<PathBuf, String> {
     if store::is_under(dir, path) {
         return Err("Impossible de déplacer un dossier dans lui-même.".into());
     }
+    if path.parent().is_some_and(|p| p == dir) {
+        return Ok(path.to_path_buf());
+    }
     if dest.exists() {
         return Err(format!("« {} » existe déjà dans ce dossier.", name.to_string_lossy()));
     }
-    fs::rename(path, &dest).map_err(|e| format!("Impossible de déplacer : {e}"))?;
+    if let Err(e) = fs::rename(path, &dest) {
+        // autre disque (17 sous Windows, 18 sous Linux) : copie puis suppression
+        if !matches!(e.raw_os_error(), Some(17) | Some(18)) {
+            return Err(io_msg("Impossible de déplacer", &e));
+        }
+        copy_all(path, &dest).map_err(|e| {
+            let _ = if dest.is_dir() { fs::remove_dir_all(&dest) } else { fs::remove_file(&dest) };
+            io_msg("Impossible de déplacer", &e)
+        })?;
+        let _ = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
+    }
     Ok(dest)
 }
 
-/// Met à la corbeille.
+/// Copie (coller, dupliquer, glisser avec Ctrl, fichiers déposés depuis l'Explorateur).
+/// Si le nom est pris, la copie s'appelle « nom (copie).ext ».
+pub fn copy_into(path: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let name = path.file_name().ok_or("Impossible de copier.")?.to_string_lossy().into_owned();
+    if !path.exists() {
+        return Err(format!("« {name} » n'existe plus."));
+    }
+    if path.is_dir() && store::is_under(dir, path) {
+        return Err("Impossible de copier un dossier dans lui-même.".into());
+    }
+    let dest = free_name(dir, &name, dir.join(&name).exists());
+    copy_all(path, &dest).map_err(|e| {
+        let _ = if dest.is_dir() { fs::remove_dir_all(&dest) } else { fs::remove_file(&dest) };
+        io_msg(&format!("Impossible de copier « {name} »"), &e)
+    })?;
+    Ok(dest)
+}
+
+/// Met à la Corbeille. Jamais de suppression définitive en douce : si la Corbeille
+/// n'est pas disponible, on le dit.
 pub fn delete(path: &Path) -> Result<(), String> {
-    trash::delete(path).or_else(|_| if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }.map_err(|e| e.to_string()))
-        .map_err(|e| format!("Impossible de supprimer : {e}"))
+    if !path.exists() {
+        return Ok(());
+    }
+    trash::delete(path).map_err(|e| format!("Impossible de mettre « {} » à la Corbeille : {e}", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()))
+}
+
+/* ------------------------- gestion des projets ------------------------- */
+
+/// Comparaison de chemins sans tenir compte de `\\?\`, des / et (sous Windows) des majuscules.
+fn path_key(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    let mut s = if cfg!(windows) { s.replace('/', "\\").to_lowercase() } else { s.to_string() };
+    while s.len() > 1 && (s.ends_with('\\') || s.ends_with('/')) && !s.ends_with(":\\") {
+        s.pop();
+    }
+    s
+}
+
+fn key_under(p: &str, dir: &str) -> bool {
+    let sep = if cfg!(windows) { '\\' } else { '/' };
+    p == dir || (p.starts_with(dir) && (dir.ends_with(sep) || p[dir.len()..].starts_with(sep)))
+}
+
+/// Dossiers à protéger : un projet ne peut être ni l'un d'eux, ni un dossier qui en contient un.
+pub struct Protected {
+    /// Interdits, ainsi que tout dossier qui les contient (Documents, Bureau, dossier personnel…).
+    pub roots: Vec<PathBuf>,
+    /// Interdits, ainsi que tout ce qu'ils contiennent (Windows, Program Files, dossier de Notes…).
+    pub inside: Vec<PathBuf>,
+}
+
+impl Protected {
+    /// Dossiers de Windows et de l'utilisateur. `app_dir` : dossier des données de Notes.
+    pub fn system(app_dir: Option<&Path>) -> Protected {
+        let mut roots: Vec<PathBuf> = [
+            dirs::home_dir(),
+            dirs::document_dir(),
+            dirs::desktop_dir(),
+            dirs::download_dir(),
+            dirs::picture_dir(),
+            dirs::audio_dir(),
+            dirs::video_dir(),
+            dirs::public_dir(),
+            dirs::config_dir(),
+            dirs::data_local_dir(),
+            dirs::document_dir().map(|d| d.join("Projets Notes")),
+            Some(std::env::temp_dir()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        for v in ["USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial", "PUBLIC"] {
+            if let Some(p) = std::env::var_os(v) {
+                roots.push(PathBuf::from(p));
+            }
+        }
+        let mut inside: Vec<PathBuf> = ["SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from)
+            .collect();
+        inside.extend(app_dir.map(Path::to_path_buf));
+        if let Some(exe_dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+            inside.push(exe_dir);
+        }
+        Protected { roots, inside }
+    }
+}
+
+/// Garde-fou avant de supprimer ou renommer le dossier d'un projet.
+pub fn check_project_dir(path: &Path, protected: &Protected) -> Result<(), String> {
+    if !path.is_absolute() {
+        return Err("Chemin du projet invalide.".into());
+    }
+    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let has_name = |p: &Path| p.components().any(|c| matches!(c, std::path::Component::Normal(_)));
+    if !has_name(path) || !has_name(&real) {
+        return Err("Notes refuse de toucher à la racine d'un disque.".into());
+    }
+    for p in [path, real.as_path()] {
+        let k = path_key(p);
+        for r in &protected.roots {
+            let rk = path_key(r);
+            let rk_real = fs::canonicalize(r).map(|c| path_key(&c)).unwrap_or_else(|_| rk.clone());
+            if key_under(&rk, &k) || key_under(&rk_real, &k) {
+                return Err(format!("Notes refuse de toucher à « {} » : c'est un dossier important de Windows ou il en contient un.", path.display()));
+            }
+        }
+        for d in &protected.inside {
+            let dk = path_key(d);
+            let dk_real = fs::canonicalize(d).map(|c| path_key(&c)).unwrap_or_else(|_| dk.clone());
+            if key_under(&k, &dk) || key_under(&k, &dk_real) || key_under(&dk, &k) || key_under(&dk_real, &k) {
+                return Err(format!("Notes refuse de toucher à « {} » : ce dossier appartient à Windows ou à une application.", path.display()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Supprime le dossier d'un projet : vérifié, puis envoyé à la Corbeille (jamais définitivement).
+pub fn delete_project(path: &Path, protected: &Protected) -> Result<(), String> {
+    if !path.is_dir() {
+        return Err("Ce dossier n'existe plus.".into());
+    }
+    check_project_dir(path, protected)?;
+    trash::delete(path).map_err(|e| format!("Impossible de mettre le dossier à la Corbeille : {e}\nRien n'a été supprimé. Ferme les programmes qui l'utilisent, ou supprime-le depuis l'Explorateur."))
+}
+
+/// Renomme le dossier d'un projet.
+pub fn rename_project(path: &Path, name: &str, protected: &Protected) -> Result<PathBuf, String> {
+    if !path.is_dir() {
+        return Err("Ce dossier n'existe plus.".into());
+    }
+    check_project_dir(path, protected)?;
+    rename(path, name)
+}
+
+/// Taille d'un projet (pour la confirmation de suppression), comptée rapidement.
+#[derive(Serialize, Default, Debug)]
+pub struct ProjectInfo {
+    pub exists: bool,
+    pub files: u64,
+    pub dirs: u64,
+    pub bytes: u64,
+    /// Comptage arrêté avant la fin (très gros dossier).
+    pub more: bool,
+    /// Raison pour laquelle le dossier ne peut pas être supprimé (garde-fou).
+    pub danger: Option<String>,
+}
+
+pub fn project_info(path: &Path, protected: &Protected) -> ProjectInfo {
+    let mut info = ProjectInfo { exists: path.is_dir(), ..Default::default() };
+    if !info.exists {
+        return info;
+    }
+    info.danger = check_project_dir(path, protected).err();
+    let start = std::time::Instant::now();
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&d) else { continue };
+        for e in rd.filter_map(Result::ok) {
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                info.dirs += 1;
+                stack.push(e.path());
+            } else {
+                info.files += 1;
+                info.bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+        if info.files + info.dirs > 200_000 || start.elapsed() > std::time::Duration::from_millis(1500) {
+            info.more = !stack.is_empty();
+            break;
+        }
+    }
+    info
+}
+
+/// Fichier de configuration du projet, créé avec les commandes devinées s'il n'existe pas.
+pub fn ensure_config(root: &Path) -> Result<PathBuf, String> {
+    let path = root.join(PROJECT_FILE);
+    if path.is_file() {
+        return Ok(path);
+    }
+    #[derive(Serialize)]
+    struct Out {
+        commandes: Vec<ProjectCmd>,
+    }
+    let mut cmds = project_commands(root);
+    if cmds.is_empty() {
+        cmds.push(ProjectCmd { nom: "Ma commande".into(), cmd: Some("echo Bonjour !".into()), ouvrir: None, outils: vec![] });
+    }
+    let json = serde_json::to_string_pretty(&Out { commandes: cmds }).map_err(|e| e.to_string())?;
+    if let Some(p) = path.parent() {
+        fs::create_dir_all(p).map_err(|e| io_msg("Impossible de créer .notes", &e))?;
+    }
+    fs::write(&path, json + "\n").map_err(|e| io_msg("Impossible de créer projet.json", &e))?;
+    Ok(path)
 }
 
 /* ------------------------- parcours du projet ------------------------- */
@@ -353,6 +655,11 @@ fn is_text_like(p: &Path) -> bool {
     !BINARY.contains(&ext_of(p).as_str())
 }
 
+/// Dossiers de compilation, sautés par la recherche et le graphe (mais affichés dans l'arbre).
+const BUILD_DIRS: &[&str] = &["bin", "obj", "dist", "build", "out", "packages", "bower_components", "vendor"];
+/// Fichiers générés, très longs et sans intérêt pour la recherche.
+const SKIPPED_FILES: &[&str] = &["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "composer.lock", "poetry.lock"];
+
 fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     if depth > 12 || out.len() >= 20000 {
         return;
@@ -362,13 +669,22 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let name = e.file_name().to_string_lossy().into_owned();
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_dir() {
-            if !is_ignored_dir(&name) && !name.starts_with('.') {
+            let build = BUILD_DIRS.iter().any(|b| b.eq_ignore_ascii_case(&name)) && has_build_marker(dir);
+            if !is_ignored_dir(&name) && !name.starts_with('.') && !build {
                 walk(&e.path(), depth + 1, out);
             }
-        } else if ft.is_file() {
+        } else if ft.is_file() && !SKIPPED_FILES.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
             out.push(e.path());
         }
     }
+}
+
+/// Le dossier est celui d'un projet de code (les dossiers bin, obj, dist… y sont générés).
+fn has_build_marker(dir: &Path) -> bool {
+    ["package.json", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "go.mod", "composer.json", "Makefile", "CMakeLists.txt"]
+        .iter()
+        .any(|f| dir.join(f).is_file())
+        || fs::read_dir(dir).map(|rd| rd.filter_map(Result::ok).any(|e| matches!(ext_of(&e.path()).as_str(), "csproj" | "sln" | "fsproj" | "vbproj"))).unwrap_or(false)
 }
 
 fn read_small(p: &Path) -> Option<String> {
@@ -382,35 +698,62 @@ fn read_small(p: &Path) -> Option<String> {
 pub struct Hit {
     pub path: String,
     pub name: String,
+    /// Dossier du fichier, relatif au projet (vide à la racine).
+    pub dir: String,
     /// Numéro de ligne (à partir de 1) ; 0 = le nom du fichier correspond.
     pub line: usize,
     pub text: String,
 }
 
-/// Recherche dans les noms et le contenu des fichiers du projet.
+/// Numéro de la dernière recherche lancée : une recherche dépassée s'arrête d'elle-même.
+static SEARCH_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Recherche dans les noms et le contenu des fichiers du projet. Si une autre recherche
+/// est lancée entre-temps (l'utilisateur tape encore), celle-ci s'arrête tout de suite.
+pub fn search_latest(root: &Path, query: &str) -> Vec<Hit> {
+    let gen = SEARCH_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    search_with(root, query, &|| SEARCH_GEN.load(Ordering::SeqCst) != gen)
+}
+
+#[cfg(test)]
 pub fn search(root: &Path, query: &str) -> Vec<Hit> {
+    search_with(root, query, &|| false)
+}
+
+fn search_with(root: &Path, query: &str, stale: &dyn Fn() -> bool) -> Vec<Hit> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
     }
     let mut files = Vec::new();
     walk(root, 0, &mut files);
+    // les notes et le code d'abord, plus près de la racine d'abord
+    files.sort_by_cached_key(|p| (p.components().count(), natural_key(&p.to_string_lossy())));
     let mut hits = Vec::new();
     for p in files {
+        if stale() {
+            return Vec::new();
+        }
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let path = p.to_string_lossy().into_owned();
+        let dir = p.parent().and_then(|d| d.strip_prefix(root).ok()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
         if name.to_lowercase().contains(&q) {
-            hits.push(Hit { path: path.clone(), name: name.clone(), line: 0, text: String::new() });
+            hits.push(Hit { path: path.clone(), name: name.clone(), dir: dir.clone(), line: 0, text: String::new() });
         }
         if !is_text_like(&p) {
             continue;
         }
         let Some(text) = read_small(&p) else { continue };
+        // tri rapide : la plupart des fichiers ne contiennent pas le mot cherché
+        let lower = text.to_lowercase();
+        if !lower.contains(&q) {
+            continue;
+        }
         let mut found = 0;
         for (i, l) in text.lines().enumerate() {
             if l.to_lowercase().contains(&q) {
                 let t: String = l.trim().chars().take(160).collect();
-                hits.push(Hit { path: path.clone(), name: name.clone(), line: i + 1, text: t });
+                hits.push(Hit { path: path.clone(), name: name.clone(), dir: dir.clone(), line: i + 1, text: t });
                 found += 1;
                 if found >= 5 {
                     break;
@@ -595,7 +938,148 @@ mod tests {
         assert!(move_into(&sub, &sub).is_err());
         delete(&sub).unwrap();
         assert!(!sub.exists());
+        assert!(delete(&sub).is_ok(), "déjà supprimé : rien à faire");
         assert_eq!(natural("note 2", "note 10"), std::cmp::Ordering::Less);
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    fn base(nom: &str) -> PathBuf {
+        let b = std::env::temp_dir().join(format!("notes-{nom}-{}-{}", std::process::id(), store::now_ms()));
+        fs::create_dir_all(&b).unwrap();
+        b
+    }
+
+    #[test]
+    fn noms_windows() {
+        assert_eq!(check_name("  Idées  ").unwrap(), "Idées");
+        assert_eq!(check_name("rapport. ").unwrap(), "rapport");
+        assert_eq!(check_name("été 2025 (v2)").unwrap(), "été 2025 (v2)");
+        assert_eq!(check_name(".gitignore").unwrap(), ".gitignore");
+        for bad in ["", "  ", "...", "a:b", "a/b", "a\\b", "quoi?", "x*y", "<x>", "\"guillemets\"", "pipe|", "tab\tici"] {
+            assert!(check_name(bad).is_err(), "{bad:?}");
+        }
+        for bad in ["CON", "con.txt", "Prn", "aux.tar.gz", "NUL ", "com1", "LPT9.md", "conin$"] {
+            assert!(check_name(bad).unwrap_err().contains("réservé"), "{bad:?}");
+        }
+        for ok in ["console", "COM10", "lpt", "contrat.txt", "nullement"] {
+            assert!(check_name(ok).is_ok(), "{ok:?}");
+        }
+        assert!(check_name(&"a".repeat(201)).is_err());
+        assert!(looks_like_ext("md") && looks_like_ext("7z") && !looks_like_ext("2 notes") && !looks_like_ext("5"));
+    }
+
+    #[test]
+    fn renommer_copier_coller() {
+        let root = base("arbre");
+        let a = create_file(&root, "Chapitre", "md").unwrap();
+        // un point dans le nom ne fait pas perdre l'extension
+        let v = rename(&a, "v1.2 notes").unwrap();
+        assert_eq!(v.file_name().unwrap(), "v1.2 notes.md");
+        // changer seulement les majuscules
+        let maj = rename(&v, "V1.2 Notes").unwrap();
+        assert_eq!(maj.file_name().unwrap(), "V1.2 Notes.md");
+        assert!(rename(&maj, "CON").is_err() && rename(&maj, "a:b").is_err());
+        let autre = create_file(&root, "Autre", "md").unwrap();
+        assert!(rename(&autre, "V1.2 Notes").unwrap_err().contains("existe déjà"));
+        assert!(create_folder(&root, "aux").is_err());
+        assert_eq!(create_file(&root, "nul", "txt").unwrap().file_name().unwrap(), "nul_.txt");
+        assert_eq!(create_file(&root, "Notes : semaine 1", "md").unwrap().file_name().unwrap(), "Notes semaine 1.md");
+
+        // dupliquer (copie dans le même dossier) : « (copie) », puis « (copie 2) »
+        let c1 = copy_into(&autre, &root).unwrap();
+        let c2 = copy_into(&autre, &root).unwrap();
+        assert_eq!(c1.file_name().unwrap(), "Autre (copie).md");
+        assert_eq!(c2.file_name().unwrap(), "Autre (copie 2).md");
+        assert_eq!(fs::read(&c1).unwrap(), fs::read(&autre).unwrap());
+
+        // copier un dossier entier, dans un autre dossier puis dans lui-même (refusé)
+        let d = create_folder(&root, "Dossier é").unwrap();
+        fs::write(d.join("x.txt"), "x").unwrap();
+        create_folder(&d, "sous").unwrap();
+        let cible = create_folder(&root, "Cible").unwrap();
+        let cd = copy_into(&d, &cible).unwrap();
+        assert!(cd.join("x.txt").is_file() && cd.join("sous").is_dir());
+        assert!(copy_into(&d, &d.join("sous")).is_err());
+        let cd2 = copy_into(&d, &root).unwrap();
+        assert_eq!(cd2.file_name().unwrap(), "Dossier é (copie)");
+
+        // couper / coller : déplacer, collision, même dossier
+        let moved = move_into(&c2, &cible).unwrap();
+        assert!(moved.exists() && !c2.exists());
+        assert_eq!(move_into(&moved, &cible).unwrap(), moved, "déjà dans ce dossier");
+        fs::write(root.join("Autre (copie 2).md"), "y").unwrap();
+        assert!(move_into(&root.join("Autre (copie 2).md"), &cible).unwrap_err().contains("existe déjà"));
+        assert_eq!(free_name(&root, "neuf.txt", false), root.join("neuf.txt"));
+        assert_eq!(free_name(&root, "Autre.md", false), root.join("Autre (2).md"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn garde_fous_des_projets() {
+        let b = base("garde");
+        let maison = b.join("Utilisateur");
+        let docs = maison.join("Documents");
+        let appli = b.join("AppData").join("Notes");
+        let projet = docs.join("Projets Notes").join("Mon projet");
+        fs::create_dir_all(&projet).unwrap();
+        fs::create_dir_all(&appli).unwrap();
+        fs::write(projet.join("a.md"), "a").unwrap();
+        let prot = Protected { roots: vec![maison.clone(), docs.clone(), docs.join("Projets Notes")], inside: vec![appli.clone()] };
+        assert!(check_project_dir(&projet, &prot).is_ok());
+        // dossiers importants, ou qui en contiennent un
+        for bad in [&maison, &docs, &docs.join("Projets Notes"), &b, &appli, &appli.join("extensions"), &b.join("AppData")] {
+            fs::create_dir_all(bad).unwrap();
+            assert!(check_project_dir(bad, &prot).is_err(), "{}", bad.display());
+        }
+        // même écrit autrement (« .. »)
+        assert!(check_project_dir(&projet.join("..").join(".."), &prot).is_err());
+        // racine du disque, chemin relatif
+        let racine = if cfg!(windows) { PathBuf::from("C:\\") } else { PathBuf::from("/") };
+        assert!(check_project_dir(&racine, &prot).is_err());
+        assert!(check_project_dir(Path::new("relatif"), &prot).is_err());
+        // les vrais dossiers du système sont protégés
+        let sys = Protected::system(Some(&appli));
+        if let Some(h) = dirs::home_dir() {
+            assert!(check_project_dir(&h, &sys).is_err());
+        }
+        assert!(check_project_dir(&std::env::temp_dir(), &sys).is_err());
+        assert!(delete_project(&docs, &prot).is_err() && docs.exists());
+
+        // informations et renommage
+        let info = project_info(&projet, &prot);
+        assert!(info.exists && info.files == 1 && info.danger.is_none());
+        assert!(project_info(&docs, &prot).danger.is_some());
+        assert!(!project_info(&b.join("absent"), &prot).exists);
+        let renomme = rename_project(&projet, "Projet renommé", &prot).unwrap();
+        assert!(renomme.join("a.md").is_file() && !projet.exists());
+        assert!(rename_project(&docs, "Docs", &prot).is_err() && docs.exists());
+        assert!(rename_project(&renomme, "PRN", &prot).is_err());
+
+        // configuration des commandes
+        let cfg = ensure_config(&renomme).unwrap();
+        assert!(cfg.ends_with(PROJECT_FILE));
+        assert_eq!(project_commands(&renomme)[0].nom, "Ma commande");
+        fs::remove_dir_all(&b).unwrap();
+    }
+
+    #[test]
+    fn recherche_ignore_les_dossiers_generes() {
+        let root = base("recherche");
+        fs::write(root.join("package.json"), "{}").unwrap();
+        fs::create_dir_all(root.join("dist")).unwrap();
+        fs::write(root.join("dist").join("app.js"), "const aiguille = 1;").unwrap();
+        fs::write(root.join("package-lock.json"), "aiguille").unwrap();
+        fs::create_dir_all(root.join("src").join("Sous dossier")).unwrap();
+        fs::write(root.join("src").join("Sous dossier").join("main.js"), "// AIGUILLE ici\n").unwrap();
+        let hits = search(&root, "aiguille");
+        assert_eq!(hits.len(), 1, "{:?}", hits.iter().map(|h| &h.path).collect::<Vec<_>>());
+        assert_eq!(hits[0].line, 1);
+        assert_eq!(Path::new(&hits[0].dir), Path::new("src").join("Sous dossier"));
+        // sans package.json, « dist » est un dossier comme un autre
+        fs::remove_file(root.join("package.json")).unwrap();
+        assert_eq!(search(&root, "aiguille").len(), 2);
+        // une recherche dépassée s'arrête
+        assert!(search_with(&root, "aiguille", &|| true).is_empty());
+        fs::remove_dir_all(&root).unwrap();
     }
 }
