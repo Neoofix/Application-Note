@@ -497,6 +497,78 @@ fn kill_tree(c: &mut Child) {
     let _ = c.wait();
 }
 
+/* ------------------------ exécuter dans une fenêtre ------------------------ */
+
+/// Argument écrit dans un fichier .cmd : entre guillemets s'il le faut, `%` doublés.
+fn bat_arg(a: &str) -> String {
+    let a = a.replace('%', "%%");
+    if a.is_empty() || a.contains([' ', '\t', '&', '|', '<', '>', '^', '(', ')', ',', ';', '=', '"']) {
+        format!("\"{}\"", a.replace('"', "\"\""))
+    } else {
+        a
+    }
+}
+
+/// Script .cmd qui lance les étapes dans une vraie fenêtre de console, puis attend une touche.
+pub fn window_script(steps: &[Step], cwd: &Path, title: &str) -> String {
+    let title: String = title.chars().filter(|c| !"&|<>^%\"".contains(*c) && !c.is_control()).collect();
+    let mut s = String::from("@echo off\r\nchcp 65001 >nul\r\n");
+    s += &format!("title Notes - {title}\r\ncd /d {}\r\n", bat_arg(&cwd.to_string_lossy()));
+    for (i, (prog, args)) in steps.iter().enumerate() {
+        if i > 0 {
+            s += "if errorlevel 1 goto fin\r\n";
+        }
+        let line = if args.len() == 2 && (args[0] == SHELL_MARK || args[0] == "-c") {
+            args[1].to_string_lossy().into_owned()
+        } else {
+            std::iter::once(bat_arg(&prog.to_string_lossy())).chain(args.iter().map(|a| bat_arg(&a.to_string_lossy()))).collect::<Vec<_>>().join(" ")
+        };
+        s += &format!("echo ^> {}\r\n{line}\r\n", line.replace('^', "^^").replace(['&', '|', '<', '>', '(', ')'], "").replace('%', "%%"));
+    }
+    s += ":fin\r\necho.\r\necho --- Programme termine (code %errorlevel%). Appuie sur une touche pour fermer. ---\r\npause >nul\r\n";
+    s
+}
+
+/// Lance les étapes dans une nouvelle fenêtre de console (Console.Clear, ReadKey, couleurs… y marchent).
+pub fn start_in_window(steps: &[Step], cwd: &Path, path: &OsString, title: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        let dir = std::env::temp_dir().join("notes-execution").join("fenetres");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        // anciens scripts (une fenêtre lit le sien pendant qu'elle tourne : on ne réécrit jamais le même)
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d.as_secs() > 86_400)) {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let script = dir.join(format!("lancer-{stamp}.cmd"));
+        std::fs::write(&script, window_script(steps, cwd, title)).map_err(|e| e.to_string())?;
+        let mut cmd = Command::new("cmd");
+        cmd.raw_arg(format!("/S /C \"\"{}\"\"", script.display()));
+        if let Some(h) = java_home(path) {
+            cmd.env("JAVA_HOME", h);
+        }
+        cmd.current_dir(cwd)
+            .env("PATH", path)
+            .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
+            .env("DOTNET_NOLOGO", "1")
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .map_err(|e| format!("Impossible d'ouvrir la fenêtre : {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (steps, cwd, path, title);
+        Err("L'exécution dans une fenêtre n'existe que sous Windows.".into())
+    }
+}
+
 /// Commande winget qui installe un outil.
 pub fn install_steps(id: &str, path: &OsString) -> Result<Vec<Step>, String> {
     if !cfg!(windows) {
@@ -604,6 +676,22 @@ pub fn install_zip_tool(tool: &ZipTool, mut log: impl FnMut(String)) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn script_de_fenetre() {
+        let steps = vec![
+            (PathBuf::from(r"C:\Program Files\gcc\g++.exe"), vec![OsString::from(r"C:\Mes 100% projets\main.cpp"), OsString::from("-o"), OsString::from(r"C:\t\main.exe")]),
+            (PathBuf::from(r"C:\t\main.exe"), vec![]),
+        ];
+        let s = window_script(&steps, Path::new(r"C:\Mes projets"), "main.cpp & co");
+        assert!(s.starts_with("@echo off\r\nchcp 65001 >nul\r\ntitle Notes - main.cpp  co\r\ncd /d \"C:\\Mes projets\"\r\n"), "{s}");
+        assert!(s.contains("\r\n\"C:\\Program Files\\gcc\\g++.exe\" \"C:\\Mes 100%% projets\\main.cpp\" -o C:\\t\\main.exe\r\nif errorlevel 1 goto fin\r\n"), "{s}");
+        assert!(s.contains("\r\nC:\\t\\main.exe\r\n:fin\r\n"), "{s}");
+        assert!(s.ends_with("pause >nul\r\n"));
+        // commande de projet : la ligne est gardée telle quelle
+        let s = window_script(&[shell_step("dotnet run && echo ok")], Path::new("C:\\p"), "test");
+        assert!(s.contains("echo ^> dotnet run  echo ok\r\ndotnet run && echo ok\r\n"), "{s}");
+    }
 
     #[test]
     fn langages_de_l_installeur() {

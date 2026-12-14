@@ -889,6 +889,9 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 #conStop svg.ic { fill: currentColor; width: 12px; height: 12px; }
 .con-out { flex: 1; min-height: 0; margin: 0; padding: 10px 14px; overflow: auto; font: 13px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; user-select: text; color: var(--text); }
 .con-out::-webkit-scrollbar { width: 10px; }
+.con-hint { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; white-space: normal; font: 13px/1.45 var(--font); color: var(--text); }
+.con-hint span { flex: 1; }
+.con-hint .btn { flex: none; }
 .con-out::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
 .con-out .c-err { color: var(--t-err); }
 .con-out .c-cmd { color: var(--t-fn); }

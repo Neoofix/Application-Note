@@ -238,7 +238,7 @@ fn start_steps(app: &AppHandle, steps: Vec<(PathBuf, Vec<std::ffi::OsString>)>, 
 
 /// Lance le code de la note. Une note pas encore enregistrée est lancée depuis un fichier temporaire.
 #[tauri::command]
-fn run_code(app: AppHandle, db: State<Db>, id: u64, text: String) -> Result<(), String> {
+fn run_code(app: AppHandle, db: State<Db>, id: u64, text: String, fenetre: Option<bool>) -> Result<(), String> {
     let (path, ext, title) = {
         let store = lock(&db);
         let n = store.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
@@ -266,6 +266,10 @@ fn run_code(app: AppHandle, db: State<Db>, id: u64, text: String) -> Result<(), 
     let sys_path = run::fresh_path();
     let steps = run::plan(&file, &build, &sys_path)?;
     let cwd = file.parent().map(Path::to_path_buf).unwrap_or(build);
+    if fenetre == Some(true) {
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return run::start_in_window(&steps, &cwd, &sys_path, &name);
+    }
     start_steps(&app, steps, cwd, sys_path);
     Ok(())
 }
@@ -301,7 +305,7 @@ fn check_tools(ids: &[String], extra: &std::collections::HashMap<String, Vec<Str
 
 /// Lance une commande du projet (numéro dans `project_commands`).
 #[tauri::command]
-fn project_run(app: AppHandle, root: String, index: usize, extra: std::collections::HashMap<String, Vec<String>>) -> Result<(), String> {
+fn project_run(app: AppHandle, root: String, index: usize, extra: std::collections::HashMap<String, Vec<String>>, fenetre: Option<bool>) -> Result<(), String> {
     let root = ok_dir(&root)?;
     let cmd = project::project_commands(&root).into_iter().nth(index).ok_or("Cette commande n'existe plus.")?;
     if let Some(f) = &cmd.ouvrir {
@@ -310,6 +314,9 @@ fn project_run(app: AppHandle, root: String, index: usize, extra: std::collectio
     let line = cmd.cmd.ok_or("Commande vide.")?;
     let path = run::fresh_path();
     check_tools(&cmd.outils, &extra, &path)?;
+    if fenetre == Some(true) {
+        return run::start_in_window(&[run::shell_step(&line)], &root, &path, &cmd.nom);
+    }
     start_steps(&app, vec![run::shell_step(&line)], root, path);
     Ok(())
 }

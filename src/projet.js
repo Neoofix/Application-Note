@@ -157,7 +157,7 @@ async function newProject(preset = null) {
 }
 
 /* ---------- lancer le projet (F6) ---------- */
-async function runProject() {
+async function runProject(fenetre = false) {
   const root = state.settings.project;
   if (!root) { toast("Ouvre d'abord un projet (onglet Projets).", "info"); return; }
   let cmds;
@@ -172,7 +172,7 @@ async function runProject() {
       invoke("project_run", { root, index: i, extra: extToolExes() }).then(() => toast("Ouvert dans le navigateur", "ok")).catch((e) => toast(String(e), "error"));
       return;
     }
-    runShellLine({ ref: { root, index: i } });
+    runShellLine({ ref: { root, index: i }, fenetre });
   };
   if (cmds.length === 1) { go(0); return; }
   closeTreeMenu();

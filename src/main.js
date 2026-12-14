@@ -2019,7 +2019,7 @@ const SHORTCUTS = [
   ["Ctrl + F / H", "Rechercher / remplacer (code)"], ["Ctrl + /", "Commenter les lignes (code)"],
   ["Alt + ↑ / ↓", "Déplacer les lignes (code)"], ["Ctrl + D", "Dupliquer la ligne (code)"],
   ["F5", "Exécuter le code"], ["Ctrl + G", "Aller à la ligne (code)"], ["Ctrl + Espace", "Suggestions (code)"],
-  ["# puis espace", "Titre"], ["[[", "Relier une autre note"], ["Ctrl + Maj + F", "Rechercher dans le projet"], ["Ctrl + Maj + P", "Palette de commandes"], ["F6", "Lancer le projet"],
+  ["# puis espace", "Titre"], ["[[", "Relier une autre note"], ["Ctrl + Maj + F", "Rechercher dans le projet"], ["Ctrl + Maj + P", "Palette de commandes"], ["F6", "Lancer le projet"], ["Maj + F5 / F6", "Lancer dans une fenêtre de console"],
 ];
 
 let settingsPanel = null;
@@ -2327,8 +2327,8 @@ function renderUpdate() {
 
 /* ================== Raccourcis & boutons ================== */
 document.addEventListener("keydown", (e) => {
-  if (e.key === "F5") { e.preventDefault(); if (typeof runCode === "function") runCode(); return; }
-  if (e.key === "F6") { e.preventDefault(); if (typeof runProject === "function") runProject(); return; }
+  if (e.key === "F5") { e.preventDefault(); if (typeof runCode === "function") runCode(e.shiftKey); return; }
+  if (e.key === "F6") { e.preventDefault(); if (typeof runProject === "function") runProject(e.shiftKey); return; }
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const k = e.key.toLowerCase();
   if (e.shiftKey && k === "f" && typeof focusProjectSearch === "function") { e.preventDefault(); focusProjectSearch(); return; }

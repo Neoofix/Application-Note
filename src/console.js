@@ -56,12 +56,21 @@ function setRunning(on) {
   el.btnRun.querySelector("span").textContent = on ? "En cours…" : "Exécuter";
 }
 
-async function runCode() {
+/** Lance la note active ; `fenetre` : dans une vraie fenêtre de console Windows. */
+async function runCode(fenetre = false) {
   const n = active();
   if (!n || !isPlainNote(n) || el.sheet.hidden) return;
   if (!isRunnable(n)) { toast(`Notes ne sait pas lancer les fichiers ${noteLang(n).name}.`, "info"); return; }
   await flush();
   const html = /^html?$/.test(noteExt(n));
+  if (fenetre && !html) {
+    if (con.running) await stopRun();
+    con.last = { id: n.id };
+    try { await invoke("run_code", { id: n.id, text: code.getText(), fenetre: true }); toast("Programme lancé dans une fenêtre", "ok"); }
+    catch (e) { showConsole(true); con.out.textContent = ""; runFailed(e); }
+    return;
+  }
+  if (!html) con.last = { id: n.id };
   if (!html) {
     showConsole(true);
     con.out.textContent = "";
@@ -91,9 +100,18 @@ function runFailed(e) {
 }
 
 /** Lance une ligne de commande dans un dossier ; la promesse donne le code de sortie (null si rien n'a été lancé). */
-async function runShellLine({ cwd, line, tools = [], ref = null }) {
+async function runShellLine({ cwd, line, tools = [], ref = null, fenetre = false }) {
+  if (fenetre && ref) {
+    if (con.running) await stopRun();
+    await flush();
+    con.last = { ref };
+    try { await invoke("project_run", { root: ref.root, index: ref.index, extra: extToolExes(), fenetre: true }); toast("Commande lancée dans une fenêtre", "ok"); }
+    catch (e) { showConsole(true); con.out.textContent = ""; runFailed(e); }
+    return null;
+  }
   if (con.running) { toast("Un programme tourne déjà : arrête-le d'abord.", "info"); return null; }
   await flush();
+  con.last = ref ? { ref } : null;
   showConsole(true);
   con.out.textContent = "";
   conState("Démarrage…", "busy");
@@ -213,8 +231,32 @@ listen("run-exit", (e) => {
   }
   con.waiters.splice(0).forEach((f) => f(x.code));
   if (x.code === 0) { conState(`Terminé · ${s}`, "ok"); conWrite(`\n— Terminé en ${s} —\n`, "c-dim"); }
-  else { conState(`Erreur (code ${x.code ?? "?"}) · ${s}`, "err"); conWrite(`\n— Le programme s'est arrêté avec le code ${x.code ?? "?"} —\n`, "c-dim"); }
+  else {
+    conState(`Erreur (code ${x.code ?? "?"}) · ${s}`, "err");
+    conWrite(`\n— Le programme s'est arrêté avec le code ${x.code ?? "?"} —\n`, "c-dim");
+    if (NEEDS_WINDOW.test(con.out.textContent)) windowHint();
+  }
 });
+
+/* La console de Notes n'est pas une vraie console Windows (la sortie passe par des tuyaux) :
+   effacer l'écran, lire une touche, déplacer le curseur… y échouent. */
+const NEEDS_WINDOW = /ConsolePal|Console\.(Clear|ReadKey|SetCursorPosition|CursorLeft|CursorTop|WindowWidth|BufferWidth|KeyAvailable)|Cannot read keys|Impossible de lire les touches|handle is invalid|Descripteur non valide|_curses|redirection d.entrée n.est pas|Input redirection is not supported|not a tty|n'est pas un terminal/i;
+
+function windowHint() {
+  const box = document.createElement("div");
+  box.className = "con-hint";
+  box.innerHTML = `<span>Ce programme a besoin d'une vraie fenêtre de console (effacer l'écran, lire une touche…), ce que la console de Notes ne peut pas faire.</span>
+    <button class="btn primary">${svg("external")}<span>Relancer dans une fenêtre</span></button>`;
+  box.querySelector("button").addEventListener("click", relaunchInWindow);
+  con.out.appendChild(box);
+  con.out.scrollTop = con.out.scrollHeight;
+}
+
+/** Relance le dernier programme (ou la note active) dans une fenêtre de console. */
+function relaunchInWindow() {
+  if (con.last && con.last.ref) runShellLine({ ref: con.last.ref, fenetre: true });
+  else runCode(true);
+}
 
 async function stopRun() {
   if (!con.running) return;
@@ -235,8 +277,9 @@ con.input.addEventListener("keydown", (e) => {
   invoke("run_input", { text: text + "\n" }).catch((err) => conWrite(String(err) + "\n", "c-err"));
 });
 el.btnRun.addEventListener("click", () => (con.running && !con.installing ? stopRun() : runCode()));
-$("conRun").addEventListener("click", runCode);
+$("conRun").addEventListener("click", () => (con.last && con.last.ref ? runShellLine({ ref: con.last.ref }) : runCode()));
 $("conStop").addEventListener("click", stopRun);
+$("conWin").addEventListener("click", relaunchInWindow);
 $("conClear").addEventListener("click", () => { con.out.textContent = ""; });
 $("conClose").addEventListener("click", () => showConsole(false));
 $("conStop").disabled = true;
