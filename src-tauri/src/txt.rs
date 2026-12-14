@@ -189,7 +189,8 @@ pub fn parse_wiki(rest: &str, style: &Run) -> Option<(usize, Run)> {
         return None;
     }
     let (target, alias) = match inner.split_once('|') {
-        Some((t, a)) => (t, Some(a.trim())),
+        // « [[Note\\|texte]] » : écriture d'Obsidian dans un tableau
+        Some((t, a)) => (t.strip_suffix('\\').unwrap_or(t), Some(a.trim())),
         None => (inner, None),
     };
     let name = wiki_name(target)?;
@@ -249,8 +250,9 @@ fn escape_into(out: &mut String, text: &str, in_cell: bool) {
             }
             '[' => {
                 let rest: String = chars[idx + 1..].iter().take(10).collect();
-                // « [[ » serait lu comme un lien vers une note
-                if rest.starts_with('[') || TAGS.iter().any(|t| rest.starts_with(t)) {
+                // « [[ » serait lu comme un lien vers une note ; un « [ » en fin de morceau
+                // peut être suivi d'un marqueur ([COULEUR:…]) ou d'un autre « [ »
+                if rest.is_empty() || rest.starts_with('[') || TAGS.iter().any(|t| rest.starts_with(t)) {
                     out.push_str("\\[");
                 } else {
                     out.push('[');
@@ -310,6 +312,8 @@ fn write_runs(out: &mut String, runs: &[Run], in_cell: bool) {
             out.push('*');
         }
         match wiki {
+            // dans un tableau : « [[Note\|texte]] », comme Obsidian
+            Some(t) if in_cell => out.push_str(&wiki_text(t, &r.text).replace('|', "\\|")),
             Some(t) => out.push_str(&wiki_text(t, &r.text)),
             None => escape_into(out, &r.text, in_cell),
         }
@@ -385,7 +389,9 @@ pub fn to_txt(blocks: &[Block]) -> String {
             }
             Kind::P | Kind::Table => {
                 n = 0;
-                if body.starts_with("• ") || body.starts_with('|') || looks_like_number_prefix(&body).is_some() {
+                // « \ » devant « • » ou un chiffre serait pris pour l'échappement d'une liste
+                let backslash = body.strip_prefix('\\').is_some_and(|r| r.starts_with('•') || r.starts_with(|c: char| c.is_ascii_digit()));
+                if body.starts_with("• ") || body.starts_with('|') || looks_like_number_prefix(&body).is_some() || backslash {
                     line.push('\\');
                 }
             }
@@ -823,6 +829,25 @@ mod tests {
     }
 
     #[test]
+    fn crochet_en_fin_de_morceau() {
+        // « a[ » puis un texte rouge : « [[COULEUR… » était lu comme un lien vers une note
+        roundtrip(vec![Block {
+            runs: vec![run("a["), Run { color: Some("#ff0000".into()), ..run("rouge") }],
+            ..Default::default()
+        }]);
+        // « \\1. » en début de ligne n'est pas une liste échappée
+        roundtrip(vec![Block { runs: vec![run("\\1. pas une liste")], ..Default::default() }]);
+        // lien vers une note avec un autre texte, dans un tableau
+        let t = vec![Block {
+            kind: Kind::Table,
+            rows: vec![vec![vec![Run { link: Some("wiki:Plan".into()), ..run("le plan") }], cell("b")]],
+            ..Default::default()
+        }];
+        assert_eq!(to_txt(&t), "| [[Plan\\|le plan]] | b |\r\n");
+        roundtrip(t);
+    }
+
+    #[test]
     fn liens_entre_notes() {
         let blocks = from_txt("Voir [[Idées]], [[Plan|le plan]] et \\[[pas un lien]].\r\n");
         let runs = &blocks[0].runs;
@@ -834,5 +859,61 @@ mod tests {
         assert_eq!(to_txt(&blocks), "Voir [[Idées]], [[Plan|le plan]] et \\[[pas un lien]].\r\n");
         assert_eq!(normalize_link("wiki: a]b|c "), Some("wiki:abc".into()));
         assert_eq!(normalize_link("wiki:  "), None);
+    }
+}
+
+#[cfg(test)]
+/// Aller-retour au hasard : des milliers de notes pleines de caractères spéciaux
+/// (`*`, `_`, `\\`, `[`, `|`, `[[`…) écrites puis relues doivent revenir identiques.
+mod aller_retour_au_hasard {
+    use super::*;
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; self.0 }
+        fn pick<T: Clone>(&mut self, v: &[T]) -> T { v[(self.next() % v.len() as u64) as usize].clone() }
+        fn chance(&mut self, n: u64) -> bool { self.next() % n == 0 }
+    }
+    const PIECES: [&str; 22] = ["a", "b", "mot", " ", "*", "_", "\\", "[", "]", "|", "• ", "1. ", "[[", "]]", "**", "__", "[COULEUR:#fff]", "[/LIEN]", "é", "x_y", "#", "\t"];
+    fn text(r: &mut Rng) -> String { (0..1 + r.next() % 5).map(|_| r.pick(&PIECES)).collect() }
+    fn runs(r: &mut Rng) -> Vec<Run> {
+        let mut out: Vec<Run> = Vec::new();
+        for _ in 0..r.next() % 4 {
+            let run = Run {
+                text: text(r), b: r.chance(3), i: r.chance(3), u: r.chance(4),
+                color: r.chance(5).then(|| "#ff0000".to_string()), size: r.chance(6).then_some(24),
+                font: r.chance(7).then(|| "Georgia".to_string()),
+                link: if r.chance(6) { Some("https://a.fr/x".into()) } else if r.chance(8) { Some("wiki:Note".into()) } else { None },
+            };
+            let mut run = run;
+            if run.link.as_deref() == Some("wiki:Note") { run.text = r.pick(&["Note", "le plan", "é x"]).to_string(); }
+            match out.last_mut() { Some(l) if l.same_style(&run) => l.text.push_str(&run.text), _ => out.push(run) }
+        }
+        out
+    }
+    #[test]
+    fn textes_au_hasard() {
+        let mut r = Rng(0x2545F4914F6CDD1D);
+        let mut fails = 0;
+        for _ in 0..5000 {
+            let kind = r.pick(&[Kind::P, Kind::P, Kind::Ul, Kind::Ol]);
+            let align = r.pick(&[Align::Left, Align::Left, Align::Center, Align::Right]);
+            let mut blocks = vec![Block { kind, align, runs: runs(&mut r), ..Default::default() }];
+            if r.chance(3) {
+                let cols = 1 + r.next() % 3;
+                let rows = (0..1 + r.next() % 3).map(|_| (0..cols).map(|_| { let mut c = runs(&mut r); for x in c.iter_mut() { x.text = x.text.replace(' ', "-"); } c }).collect()).collect();
+                blocks.push(Block { kind: Kind::Table, header: r.chance(2), rows, ..Default::default() });
+                blocks.push(Block { kind: Kind::P, runs: runs(&mut r), ..Default::default() });
+            }
+            // les espaces au bord d'une cellule ne sont pas gardés (« | a | »)
+            for b in &mut blocks { for row in &mut b.rows { for c in row.iter_mut() { for x in c.iter_mut() { x.text = x.text.replace([' ', '\t'], "-"); } } } }
+            sanitize_blocks(&mut blocks);
+            let t = to_txt(&blocks);
+            let back = from_txt(&t);
+            if back != blocks && fails < 15 {
+                fails += 1;
+                eprintln!("ÉCHEC\n  {:?}\n  txt={:?}\n  lu={:?}", blocks, t, back);
+            }
+        }
+        assert_eq!(fails, 0);
     }
 }
