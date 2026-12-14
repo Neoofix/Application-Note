@@ -2415,6 +2415,8 @@ async function start() {
     if (boot.defaultApp === false && state.settings.askDefault) await askDefaultApp();
   })();
   if (state.settings.autoUpdate) setTimeout(() => checkUpdate(false), 5000);
+  // langages cochés dans l'installeur
+  if (typeof installPending === "function") setTimeout(installPending, 1200);
 
   listen("open-note", (e) => receiveNote(e.payload, false));
   listen("app-error", (e) => toast(String(e.payload), "error"));

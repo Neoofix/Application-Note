@@ -125,11 +125,13 @@ async function askInstall(id, msg) {
   if (res.value) installTool(id);
 }
 
-async function installTool(id) {
-  if (con.running) { toast("Attends la fin du programme en cours.", "info"); return; }
+/** Installe un outil ; la promesse donne le code de sortie (0 = installé, null = pas lancé). */
+async function installTool(id, keep = false) {
+  if (con.running) { toast("Attends la fin du programme en cours.", "info"); return null; }
   showConsole(true);
-  con.out.textContent = "";
+  if (!keep) con.out.textContent = "";
   const zip = extTools.get(id);
+  const done = new Promise((resolve) => con.waiters.push(resolve));
   conWrite(zip ? "Téléchargement… (ne ferme pas Notes)\n" : "Installation avec winget… (ne ferme pas Notes)\n", "c-cmd");
   conState("Installation…", "busy");
   con.installing = id;
@@ -144,7 +146,49 @@ async function installTool(id) {
     conState("Erreur", "err");
     conWrite(String(e) + "\n", "c-err");
     renderTools();
+    con.waiters.splice(0).forEach((f) => f(null));
   }
+  return done;
+}
+
+/** Langages cochés pendant l'installation de Notes : installés un par un au premier lancement. */
+async function installPending() {
+  let ids = [];
+  try { ids = await invoke("take_pending_tools"); } catch { return; }
+  if (!ids.length) return;
+  // plugins Minecraft : Java, l'extension officielle (qui ajoute Maven), puis Maven
+  if (ids.includes("minecraft")) {
+    ids = ids.filter((i) => i !== "minecraft");
+    if (!ids.includes("java")) ids.push("java");
+    if (!exts.list.some((e) => e.id === "neoofix.minecraft")) {
+      try {
+        const e = await invoke("ext_install_official", { id: "neoofix.minecraft" });
+        exts.list.push(e);
+        runExtension(e);
+      } catch (e) { toast(String(e), "error"); }
+    }
+    if (extTools.has("maven")) ids.push("maven");
+  }
+  const tools = await invoke("code_tools").catch(() => []);
+  const present = new Set(tools.filter((t) => t.installed).map((t) => t.id));
+  if (extTools.size) (await invoke("tools_present", { tools: extToolExes() }).catch(() => [])).forEach((i) => present.add(i));
+  const todo = ids.filter((i) => !present.has(i));
+  if (!todo.length) return;
+  const name = (id) => (tools.find((t) => t.id === id) || extTools.get(id) || { name: id }).name;
+  con.batch = true;
+  showConsole(true);
+  con.out.textContent = "";
+  conWrite(`Installation des langages choisis pendant l'installation de Notes : ${todo.map(name).join(", ")}\n\n`, "c-cmd");
+  const failed = [];
+  for (const id of todo) {
+    conWrite(`\n▶ ${name(id)}\n`, "c-cmd");
+    const code = await installTool(id, true);
+    if (code !== 0) failed.push(name(id));
+  }
+  con.batch = false;
+  conWrite(failed.length ? `\nPas installé : ${failed.join(", ")}. Réessaie dans Paramètres › Programmation.\n` : "\nTout est installé : tu peux lancer ton code !\n", failed.length ? "c-err" : "c-ok");
+  conState(failed.length ? "Terminé avec des erreurs" : "Langages installés", failed.length ? "err" : "ok");
+  toast(failed.length ? `Installation terminée, sauf : ${failed.join(", ")}` : "Langages installés : tu peux lancer ton code !", failed.length ? "error" : "ok");
 }
 
 listen("run-output", (e) => {
@@ -161,9 +205,10 @@ listen("run-exit", (e) => {
     const ok = x.code === 0;
     conWrite(ok ? "\nInstallation terminée.\n" : `\nL'installation a échoué (code ${x.code ?? "?"}).\n`, ok ? "c-ok" : "c-err");
     conState(ok ? "Installé" : "Échec", ok ? "ok" : "err");
-    if (ok) toast("Outil installé : tu peux relancer !", "ok");
+    if (ok && !con.batch) toast("Outil installé : tu peux relancer !", "ok");
     con.installing = null;
     refreshTools();
+    con.waiters.splice(0).forEach((f) => f(x.code));
     return;
   }
   con.waiters.splice(0).forEach((f) => f(x.code));

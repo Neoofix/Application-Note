@@ -348,6 +348,12 @@ fn install_zip_tool(app: AppHandle, tool: run::ZipTool) {
     });
 }
 
+/// Langages cochés dans l'installeur, à installer maintenant (lus une seule fois).
+#[tauri::command]
+fn take_pending_tools() -> Vec<String> {
+    run::take_pending()
+}
+
 /// Outils d'extensions présents (téléchargés par Notes ou trouvés dans le PATH).
 #[tauri::command]
 async fn tools_present(tools: std::collections::HashMap<String, Vec<String>>) -> Vec<String> {
@@ -726,6 +732,7 @@ fn main() {
             run_shell,
             install_zip_tool,
             tools_present,
+            take_pending_tools,
             ext_list,
             ext_install_official,
             ext_install_pick,

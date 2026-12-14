@@ -512,6 +512,34 @@ pub fn install_steps(id: &str, path: &OsString) -> Result<Vec<Step>, String> {
     Ok(vec![(winget, args.iter().map(OsString::from).collect())])
 }
 
+/// Langages cochés dans l'installeur (`HKCU\Software\Neoofix\Notes\OutilsAInstaller`),
+/// effacés après lecture : Notes les installe à son lancement.
+pub fn take_pending() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+        use winreg::RegKey;
+        if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(r"Software\Neoofix\Notes", KEY_READ | KEY_WRITE) {
+            if let Ok(v) = k.get_value::<String, _>("OutilsAInstaller") {
+                let _ = k.delete_value("OutilsAInstaller");
+                return parse_pending(&v);
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// « python,gcc,,minecraft,inconnu » -> ["python", "gcc", "minecraft"]
+fn parse_pending(v: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in v.split(',').map(|s| s.trim().to_ascii_lowercase()) {
+        if (id == "minecraft" || TOOLS.iter().any(|t| t.id == id)) && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
 /// Outil qu'une extension fait télécharger (archive .zip, sans installeur), comme Maven.
 #[derive(Deserialize, Clone)]
 pub struct ZipTool {
@@ -576,6 +604,12 @@ pub fn install_zip_tool(tool: &ZipTool, mut log: impl FnMut(String)) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn langages_de_l_installeur() {
+        assert_eq!(parse_pending("python,gcc,,minecraft,inconnu,python,"), vec!["python", "gcc", "minecraft"]);
+        assert!(parse_pending("").is_empty());
+    }
 
     #[test]
     fn ligne_affichee() {

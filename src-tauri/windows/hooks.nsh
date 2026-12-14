@@ -4,39 +4,88 @@
 ; La liste des extensions doit rester identique a EXTENSIONS dans windows.rs.
 ; Fichier en UTF-8 avec BOM (accents des messages).
 
-; Outils de programmation (mode IDE) : proposes a la premiere installation.
-; Le choix est garde dans HKCU\Software\Neoofix\Notes (OutilsCode) pour ne plus le demander
-; aux mises a jour. Ils s'installent aussi plus tard dans Parametres > Programmation.
-!macro NOTES_WINGET NAME ID
-  DetailPrint "Installation de ${NAME}…"
-  nsExec::ExecToLog 'winget install --id ${ID} -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity'
-  Pop $1
-  ${If} $1 != 0
-    DetailPrint "${NAME} : non installé (code $1). Réessaie depuis Notes › Paramètres › Programmation."
+; Page « Programmation » : a la premiere installation (-setup.exe, pas en mode /P des mises a jour),
+; on demande quels langages installer. Le choix est ecrit dans HKCU\Software\Neoofix\Notes :
+;   Langages         = "fait" (la question n'est plus posee)
+;   OutilsAInstaller = "python,node,gcc,dotnet,java,go,minecraft" (Notes les installe au lancement,
+;                      avec la progression dans sa console, puis efface la valeur)
+; Ils s'installent aussi plus tard dans Notes > Parametres > Programmation.
+!include LogicLib.nsh
+!include nsDialogs.nsh
+
+!macro NOTES_CASE VAR TEXT Y
+  ${NSD_CreateCheckbox} 12u ${Y}u 100% 12u "${TEXT}"
+  Pop ${VAR}
+!macroend
+
+!macro NOTES_SI_COCHE VAR ID
+  ${NSD_GetState} ${VAR} $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $1 "$1${ID},"
   ${EndIf}
 !macroend
 
-!macro NSIS_HOOK_POSTINSTALL
-  ${If} $PassiveMode <> 1
-  ${AndIfNot} ${Silent}
-    ReadRegStr $0 HKCU "Software\Neoofix\Notes" "OutilsCode"
-    ${If} $0 == ""
-      ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION "Installer aussi les outils de programmation ?$\r$\n$\r$\nNotes devient alors un vrai IDE : le bouton « Exécuter » lance ton code Python, JavaScript, C, C++, C# et Java.$\r$\n$\r$\nTéléchargement d'environ 1 Go avec winget, cela peut prendre plusieurs minutes. Tu pourras aussi les installer plus tard dans Paramètres › Programmation." IDYES`
-        WriteRegStr HKCU "Software\Neoofix\Notes" "OutilsCode" "oui"
-        !insertmacro NOTES_WINGET "Python" "Python.Python.3.13"
-        !insertmacro NOTES_WINGET "Node.js (JavaScript)" "OpenJS.NodeJS.LTS"
-        !insertmacro NOTES_WINGET "GCC (C et C++)" "BrechtSanders.WinLibs.POSIX.UCRT"
-        !insertmacro NOTES_WINGET ".NET (C#)" "Microsoft.DotNet.SDK.10"
-        !insertmacro NOTES_WINGET "Java" "EclipseAdoptium.Temurin.21.JDK"
-        DetailPrint "Outils de programmation : terminé."
-      ${Else}
-        WriteRegStr HKCU "Software\Neoofix\Notes" "OutilsCode" "non"
-      ${EndIf}
+; Page inseree entre l'installation des fichiers et la page de fin.
+!macro NSIS_HOOK_PREFINISHPAGE
+  Var NotesLgPython
+  Var NotesLgNode
+  Var NotesLgGcc
+  Var NotesLgDotnet
+  Var NotesLgJava
+  Var NotesLgGo
+  Var NotesLgMinecraft
+
+  Page custom NotesLangagesPage NotesLangagesLeave
+
+  Function NotesLangagesPage
+    ${If} $PassiveMode = 1
+      Abort
     ${EndIf}
-  ${EndIf}
+    ${If} ${Silent}
+      Abort
+    ${EndIf}
+    ReadRegStr $0 HKCU "Software\Neoofix\Notes" "Langages"
+    ${If} $0 != ""
+      Abort
+    ${EndIf}
+    !insertmacro MUI_HEADER_TEXT "Programmation" "Quels langages veux-tu utiliser dans Notes ?"
+    nsDialogs::Create 1018
+    Pop $0
+    ${If} $0 == error
+      Abort
+    ${EndIf}
+    ${NSD_CreateLabel} 0 0 100% 26u "Coche les langages que tu veux programmer : Notes installera leurs outils (compilateur, interpréteur) à son premier lancement, pour que le bouton « Exécuter » marche. Tu peux ne rien cocher et le faire plus tard dans Paramètres › Programmation."
+    Pop $0
+    !insertmacro NOTES_CASE $NotesLgPython "Python" 30
+    !insertmacro NOTES_CASE $NotesLgNode "JavaScript et TypeScript  (Node.js)" 44
+    !insertmacro NOTES_CASE $NotesLgGcc "C et C++  (GCC)" 58
+    !insertmacro NOTES_CASE $NotesLgDotnet "C#  (.NET)" 72
+    !insertmacro NOTES_CASE $NotesLgJava "Java" 86
+    !insertmacro NOTES_CASE $NotesLgGo "Go" 100
+    !insertmacro NOTES_CASE $NotesLgMinecraft "Plugins Minecraft  (Java + Maven + extension officielle)" 114
+    ${NSD_CreateLabel} 0 130u 100% 12u "Téléchargement avec winget (le gestionnaire de Windows) : de 30 Mo à 300 Mo par langage."
+    Pop $0
+    nsDialogs::Show
+  FunctionEnd
+
+  Function NotesLangagesLeave
+    StrCpy $1 ""
+    !insertmacro NOTES_SI_COCHE $NotesLgPython "python"
+    !insertmacro NOTES_SI_COCHE $NotesLgNode "node"
+    !insertmacro NOTES_SI_COCHE $NotesLgGcc "gcc"
+    !insertmacro NOTES_SI_COCHE $NotesLgDotnet "dotnet"
+    !insertmacro NOTES_SI_COCHE $NotesLgJava "java"
+    !insertmacro NOTES_SI_COCHE $NotesLgGo "go"
+    !insertmacro NOTES_SI_COCHE $NotesLgMinecraft "minecraft"
+    WriteRegStr HKCU "Software\Neoofix\Notes" "Langages" "fait"
+    ${If} $1 != ""
+      WriteRegStr HKCU "Software\Neoofix\Notes" "OutilsAInstaller" $1
+    ${EndIf}
+  FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  DeleteRegKey HKCU "Software\Neoofix\Notes"
   DeleteRegKey HKCU "Software\Classes\Neoofix.Notes"
   DeleteRegKey HKCU "Software\Classes\Applications\Notes.exe"
   DeleteRegValue HKCU "Software\Classes\.txt\OpenWithProgids" "Neoofix.Notes"

@@ -157,6 +157,14 @@ function emitExt(event, payload) {
   if (ls.length) setTimeout(() => ls.forEach(({ ext, fn }) => safeCall(ext, fn, payload)), 0);
 }
 
+/** Lance le code d'une extension (il reçoit seulement `notes`). */
+function runExtension(ext) {
+  if (ext.error || !ext.code) return;
+  try {
+    new Function("notes", `"use strict";\n${ext.code}\n//# sourceURL=extension-${ext.id}.js`)(makeApi(ext));
+  } catch (e) { extError(ext, e); }
+}
+
 async function loadExtensions() {
   let res;
   try { res = await invoke("ext_list"); } catch (e) { console.error(e); return; }
@@ -164,13 +172,7 @@ async function loadExtensions() {
   exts.available = res.available || [];
   exts.dir = res.dir || "";
   const off = new Set(state.settings.extensionsOff || []);
-  for (const ext of exts.list) {
-    if (ext.error || off.has(ext.id) || !ext.code) continue;
-    try {
-      // le code de l'extension reçoit seulement `notes`
-      new Function("notes", `"use strict";\n${ext.code}\n//# sourceURL=extension-${ext.id}.js`)(makeApi(ext));
-    } catch (e) { extError(ext, e); }
-  }
+  for (const ext of exts.list) if (!off.has(ext.id)) runExtension(ext);
   exts.loaded = true;
   if (exts.errors.size) toast(`${exts.errors.size} extension${exts.errors.size > 1 ? "s ont" : " a"} une erreur : voir Paramètres › Extensions.`, "error");
   renderExtensions();
