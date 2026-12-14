@@ -35,6 +35,10 @@ struct Startup {
 #[serde(rename_all = "camelCase")]
 struct Boot {
     notes: Vec<Note>,
+    /// Notes dans la corbeille.
+    trash: Vec<Note>,
+    /// data.json était abîmé : les notes viennent de la copie de secours.
+    recovered: bool,
     settings: Settings,
     welcome: bool,
     opened: Option<u64>,
@@ -58,6 +62,9 @@ struct Saved {
     /// Note relue après la création d'un document Office (à réafficher).
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<Note>,
+    /// Le fichier avait été modifié ailleurs : copie de cette version (avant d'être réécrit).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflict: Option<String>,
 }
 
 fn lock(db: &Db) -> std::sync::MutexGuard<'_, Store> {
@@ -73,6 +80,8 @@ fn boot(db: State<Db>, startup: State<Startup>) -> Boot {
     let store = lock(&db);
     Boot {
         notes: store.data.notes.clone(),
+        trash: store.data.trash.clone(),
+        recovered: store.recovered,
         settings: store.data.settings.clone(),
         welcome: std::mem::take(&mut *startup.welcome.lock().unwrap()),
         opened: startup.opened.lock().unwrap().take(),
@@ -484,7 +493,7 @@ fn update_note(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Res
     let mut store = lock(&db);
     let (path, unlinked) = store.update(id, title, blocks)?;
     persist(&store)?;
-    Ok(Saved { path, unlinked, note: None })
+    Ok(Saved { path, unlinked, note: None, conflict: store.conflict.take() })
 }
 
 #[tauri::command]
@@ -503,11 +512,92 @@ fn unlock_note(db: State<Db>, id: u64) -> Result<Note, String> {
     Ok(note)
 }
 
+/// Met la note dans la corbeille (restaurable pendant 30 jours).
 #[tauri::command]
 fn delete_note(db: State<Db>, id: u64) -> Result<(), String> {
     let mut store = lock(&db);
+    store.trash(id)?;
+    persist(&store)
+}
+
+#[tauri::command]
+fn restore_note(db: State<Db>, id: u64) -> Result<Note, String> {
+    let mut store = lock(&db);
+    let note = store.restore(id)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+/// Supprime définitivement une note de la corbeille.
+#[tauri::command]
+fn purge_note(db: State<Db>, id: u64) -> Result<(), String> {
+    let mut store = lock(&db);
     store.delete(id);
     persist(&store)
+}
+
+#[tauri::command]
+fn empty_trash(db: State<Db>) -> Result<(), String> {
+    let mut store = lock(&db);
+    store.empty_trash();
+    persist(&store)
+}
+
+#[tauri::command]
+fn set_note_pin(db: State<Db>, id: u64, on: bool) -> Result<Note, String> {
+    let mut store = lock(&db);
+    let note = store.set_pinned(id, on)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+#[tauri::command]
+fn duplicate_note(db: State<Db>, id: u64) -> Result<Note, String> {
+    let mut store = lock(&db);
+    let note = store.duplicate(id)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+/// Le fichier de la note a-t-il été modifié ailleurs ? Si oui, la note rechargée.
+#[tauri::command]
+fn check_note(db: State<Db>, id: u64) -> Result<Option<Note>, String> {
+    let mut store = lock(&db);
+    let note = store.reload_if_changed(id)?;
+    if note.is_some() {
+        persist(&store)?;
+    }
+    Ok(note)
+}
+
+/// Exporte la note dans un fichier choisi : Markdown, .txt (format de Notes),
+/// texte brut ou page HTML (préparée par l'interface). Renvoie le chemin, ou None si annulé.
+#[tauri::command]
+async fn export_note(app: AppHandle, title: String, mut blocks: Vec<Block>, format: String, html: Option<String>) -> Result<Option<String>, String> {
+    txt::sanitize_blocks(&mut blocks);
+    let (ext, filter, content) = match format.as_str() {
+        "md" => {
+            md::clean(&mut blocks);
+            ("md", "Markdown", md::to_md(&blocks))
+        }
+        "txt" => ("txt", "Texte avec la mise en forme de Notes", txt::to_txt(&blocks)),
+        "brut" => ("txt", "Texte brut", txt::to_plain(&blocks, "\r\n", true)),
+        "html" => ("html", "Page web", html.ok_or("Page HTML manquante.")?),
+        _ => return Err("Format d'export inconnu.".into()),
+    };
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Exporter la note")
+        .set_file_name(format!("{}.{ext}", store::stem_for(&title, ext)))
+        .add_filter(filter, &[ext]);
+    if let Some(d) = dirs::desktop_dir() {
+        dialog = dialog.set_directory(d);
+    }
+    let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, content).map_err(|e| format!("Impossible d'exporter : {e}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -518,7 +608,7 @@ fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) ->
     persist(&store)?;
     let office = office::Format::of(std::path::Path::new(&path)).is_some();
     let note = (office && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).cloned()).flatten();
-    Ok(Saved { path: Some(path), unlinked: false, note })
+    Ok(Saved { path: Some(path), unlinked: false, note, conflict: store.conflict.take() })
 }
 
 #[tauri::command]
@@ -652,6 +742,47 @@ fn open_and_notify(app: &AppHandle, path: &Path) {
     }
 }
 
+/// Note la taille et la position de la fenêtre (enregistrées à la fermeture).
+fn remember_window(window: &tauri::Window, save: bool) {
+    if window.label() != "main" || window.is_minimized().unwrap_or(true) {
+        return;
+    }
+    let Some(db) = window.try_state::<Db>() else { return };
+    let mut store = lock(&db);
+    let maximized = window.is_maximized().unwrap_or(false);
+    let mut st = store.data.window.unwrap_or_default();
+    st.maximized = maximized;
+    if !maximized {
+        if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+            if size.width >= 200 && size.height >= 150 {
+                st = store::WindowState { x: pos.x, y: pos.y, width: size.width, height: size.height, maximized };
+            }
+        }
+    }
+    store.data.window = Some(st);
+    if save {
+        let _ = store.save();
+    }
+}
+
+/// Remet la fenêtre comme au dernier lancement, si elle tient sur un des écrans branchés.
+fn restore_window(w: &WebviewWindow, st: Option<store::WindowState>) {
+    let Some(st) = st.filter(|s| s.width >= 200 && s.height >= 150) else { return };
+    let visible = w.available_monitors().unwrap_or_default().iter().any(|m| {
+        let (p, s) = (m.position(), m.size());
+        // au moins le haut de la fenêtre (barre de titre) doit être sur l'écran
+        st.x + 100 < p.x + s.width as i32 && st.x + st.width as i32 - 100 > p.x && st.y >= p.y - 10 && st.y + 40 < p.y + s.height as i32
+    });
+    if !visible {
+        return;
+    }
+    let _ = w.set_size(tauri::PhysicalSize::new(st.width, st.height));
+    let _ = w.set_position(tauri::PhysicalPosition::new(st.x, st.y));
+    if st.maximized {
+        let _ = w.maximize();
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         // une seule fenêtre : un 2e lancement ouvre le fichier dans la fenêtre existante
@@ -673,6 +804,7 @@ fn main() {
             store.data.launches += 1;
             let launches = store.data.launches;
             let dark = store.data.settings.dark;
+            let saved_window = store.data.window;
 
             let startup = Startup::default();
             *startup.welcome.lock().unwrap() = launches == 1 || launches % 10 == 0;
@@ -696,6 +828,7 @@ fn main() {
 
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
+                restore_window(&w, saved_window);
                 // filet de sécurité : la fenêtre s'affiche même si l'interface tarde
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(3));
@@ -705,6 +838,10 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // taille et position retrouvées au prochain lancement
+            if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::CloseRequested { .. }) {
+                remember_window(window, matches!(event, WindowEvent::CloseRequested { .. }));
+            }
             // glisser-déposer de fichiers .txt dans la fenêtre
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
                 for p in paths.iter().filter(|p| p.is_file()) {
@@ -754,6 +891,13 @@ fn main() {
             get_note,
             update_note,
             delete_note,
+            restore_note,
+            purge_note,
+            empty_trash,
+            set_note_pin,
+            duplicate_note,
+            check_note,
+            export_note,
             unlock_note,
             set_note_ext,
             save_to_desktop,

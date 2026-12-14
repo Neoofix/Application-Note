@@ -43,6 +43,12 @@ pub struct Note {
     /// Note écrite en Markdown (fichier .md, ou .txt en Markdown) au lieu du format de Notes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub md: bool,
+    /// Épinglée en haut de la liste.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// Dans la corbeille : date de la suppression (ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -76,6 +82,10 @@ pub struct Settings {
     pub tab: String,
     /// Extensions désactivées (identifiants).
     pub extensions_off: Vec<String>,
+    /// Tri de la liste des notes : "recent" (ajout), "modif" (modification) ou "titre".
+    pub sort: String,
+    /// Zoom du texte des notes, en % (100 = normal).
+    pub zoom: u32,
 }
 
 impl Default for Settings {
@@ -97,6 +107,8 @@ impl Default for Settings {
             project: None,
             tab: "notes".into(),
             extensions_off: Vec::new(),
+            sort: "recent".into(),
+            zoom: 100,
         }
     }
 }
@@ -105,13 +117,37 @@ impl Default for Settings {
 #[serde(default)]
 pub struct Data {
     pub notes: Vec<Note>,
+    /// Notes supprimées (gardées 30 jours), la plus récente en premier.
+    pub trash: Vec<Note>,
     pub settings: Settings,
     pub launches: u64,
+    /// Taille et position de la fenêtre au dernier lancement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowState>,
 }
+
+/// Taille et position de la fenêtre (pixels de l'écran).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowState {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+/// Durée de vie d'une note dans la corbeille.
+const TRASH_DAYS: i64 = 30;
 
 pub struct Store {
     dir: PathBuf,
     pub data: Data,
+    /// Vrai si `data.json` était abîmé et que la copie de secours a été utilisée.
+    pub recovered: bool,
+    /// Fichier modifié dans une autre application pendant qu'on l'écrivait ici :
+    /// sa version a été gardée dans ce fichier (lu une fois par l'interface).
+    pub conflict: Option<String>,
 }
 
 pub fn now_ms() -> i64 {
@@ -297,34 +333,94 @@ fn keep_original(dir: &Path, id: u64, file: &Path) -> Option<String> {
     Some(dest.to_string_lossy().into_owned())
 }
 
+/// Garde la version d'un fichier modifié ailleurs avant de le réécrire :
+/// `conflits/<nom> (modifié ailleurs le 2026-12-14).txt`. Les 20 plus récentes sont gardées.
+fn keep_conflict(dir: &Path, file: &Path) -> Option<String> {
+    let folder = dir.join("conflits");
+    fs::create_dir_all(&folder).ok()?;
+    let ext = file.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "txt".into());
+    let (y, m, d) = civil_from_days((now_ms() / 1000).div_euclid(86_400));
+    let dest = unique_path(&folder, &format!("{} (modifié ailleurs le {y:04}-{m:02}-{d:02})", stem_of(file)), &ext, None);
+    fs::copy(file, &dest).ok()?;
+    let mut old: Vec<_> = fs::read_dir(&folder).ok()?.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+    old.sort();
+    for (_, p) in old.iter().rev().skip(20) {
+        let _ = fs::remove_file(p);
+    }
+    Some(dest.to_string_lossy().into_owned())
+}
+
+/// Jours depuis le 1er janvier 1970 -> (année, mois, jour).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// Écrit d'abord dans un fichier temporaire, sur le disque pour de vrai, puis le renomme :
+/// une coupure de courant ne laisse jamais un fichier à moitié écrit.
 fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, content)?;
-    fs::rename(&tmp, path)
+    use std::io::Write;
+    let tmp = path.with_file_name(format!("{}.tmp", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
+    let mut f = fs::File::create(&tmp)?;
+    f.write_all(content)?;
+    f.sync_all()?;
+    drop(f);
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+fn read_data(file: &Path) -> Option<Data> {
+    serde_json::from_slice(&fs::read(file).ok()?).ok()
 }
 
 impl Store {
     pub fn load(dir: PathBuf) -> Store {
         let _ = fs::create_dir_all(&dir);
         let file = dir.join("data.json");
-        let data = match fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-                // fichier abîmé : on le garde de côté au lieu de l'écraser
-                let _ = fs::copy(&file, dir.join(format!("data-abime-{}.json", now_ms())));
-                Data::default()
-            }),
-            Err(_) => Data::default(),
+        let backup = dir.join("data.bak");
+        let mut recovered = false;
+        let mut data = match fs::read(&file) {
+            Ok(bytes) => match serde_json::from_slice::<Data>(&bytes) {
+                Ok(d) => {
+                    // copie de secours de la dernière version qui se lisait bien
+                    let _ = write_atomic(&backup, &bytes);
+                    d
+                }
+                Err(_) => {
+                    // fichier abîmé : on le garde de côté au lieu de l'écraser, et on reprend la copie de secours
+                    let _ = fs::copy(&file, dir.join(format!("data-abime-{}.json", now_ms())));
+                    recovered = true;
+                    read_data(&backup).unwrap_or_default()
+                }
+            },
+            // data.json disparu (écriture interrompue…) : la copie de secours, si elle existe
+            Err(_) => read_data(&backup).inspect(|_| recovered = true).unwrap_or_default(),
         };
-        Store { dir, data }
+        // la corbeille se vide toute seule après 30 jours
+        let limit = now_ms() - TRASH_DAYS * 86_400_000;
+        let (old, keep): (Vec<Note>, Vec<Note>) = std::mem::take(&mut data.trash).into_iter().partition(|n| n.deleted.is_some_and(|d| d < limit));
+        data.trash = keep;
+        for n in old {
+            let _ = fs::remove_dir_all(dir.join("originaux").join(n.id.to_string()));
+        }
+        Store { dir, data, recovered, conflict: None }
     }
 
     pub fn save(&self) -> io::Result<()> {
-        let json = serde_json::to_vec_pretty(&self.data).map_err(io::Error::other)?;
+        let json = serde_json::to_vec(&self.data).map_err(io::Error::other)?;
         write_atomic(&self.dir.join("data.json"), &json)
     }
 
     fn new_id(&self) -> u64 {
-        let max = self.data.notes.iter().map(|n| n.id).max().unwrap_or(0);
+        let max = self.data.notes.iter().chain(&self.data.trash).map(|n| n.id).max().unwrap_or(0);
         (now_ms() as u64).max(max + 1)
     }
 
@@ -352,6 +448,8 @@ impl Store {
             notice: None,
             original: None,
             md,
+            pinned: false,
+            deleted: None,
         };
         self.data.notes.insert(0, note.clone());
         note
@@ -410,9 +508,96 @@ impl Store {
         }
     }
 
+    /// Supprime définitivement (la copie de l'original Office aussi).
     pub fn delete(&mut self, id: u64) {
         self.data.notes.retain(|n| n.id != id);
+        self.data.trash.retain(|n| n.id != id);
         let _ = fs::remove_dir_all(self.dir.join("originaux").join(id.to_string()));
+    }
+
+    /// Met la note dans la corbeille (le fichier lié, lui, n'est pas touché).
+    pub fn trash(&mut self, id: u64) -> Result<(), String> {
+        let i = self.data.notes.iter().position(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
+        let mut note = self.data.notes.remove(i);
+        note.deleted = Some(now_ms());
+        note.pinned = false;
+        self.data.trash.insert(0, note);
+        Ok(())
+    }
+
+    /// Sort une note de la corbeille. Si son fichier a disparu ou est déjà ouvert
+    /// dans une autre note, elle revient sans fichier lié.
+    pub fn restore(&mut self, id: u64) -> Result<Note, String> {
+        let i = self.data.trash.iter().position(|n| n.id == id).ok_or("Cette note n'est plus dans la corbeille.")?;
+        let mut note = self.data.trash.remove(i);
+        note.deleted = None;
+        if let Some(p) = note.path.clone() {
+            let taken = self.data.notes.iter().any(|n| n.path.as_deref().is_some_and(|q| same_path(Path::new(q), Path::new(&p))));
+            if taken || !Path::new(&p).exists() {
+                if let Some(ext) = Path::new(&p).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| e != "txt") {
+                    note.ext = Some(ext);
+                }
+                note.path = None;
+                note.synced = None;
+            } else {
+                // le fichier a pu changer pendant que la note était dans la corbeille
+                note.synced = None;
+            }
+        }
+        self.data.notes.insert(0, note);
+        self.refresh_from_disk(id)
+    }
+
+    /// Vide la corbeille.
+    pub fn empty_trash(&mut self) {
+        for n in std::mem::take(&mut self.data.trash) {
+            let _ = fs::remove_dir_all(self.dir.join("originaux").join(n.id.to_string()));
+        }
+    }
+
+    /// Épingle (ou désépingle) une note en haut de la liste.
+    pub fn set_pinned(&mut self, id: u64, on: bool) -> Result<Note, String> {
+        let note = self.find_mut(id)?;
+        note.pinned = on;
+        Ok(note.clone())
+    }
+
+    /// Copie d'une note, pas encore enregistrée : « Enregistrer » créera un nouveau fichier.
+    /// Un document Office garde sa copie de l'original (images, styles… conservés).
+    pub fn duplicate(&mut self, id: u64) -> Result<Note, String> {
+        let src = self.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?.clone();
+        let new_id = self.new_id();
+        let ext = match src.path.as_deref().map(Path::new) {
+            Some(p) => p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| e != "txt"),
+            None => src.ext.clone(),
+        };
+        let original = src.original.as_deref().and_then(|o| keep_original(&self.dir, new_id, Path::new(o)));
+        let title = src.title.trim();
+        let note = Note {
+            id: new_id,
+            title: format!("{} (copie)", if title.is_empty() { "Sans titre" } else { title }),
+            blocks: src.blocks,
+            path: None,
+            ext,
+            synced: None,
+            updated: now_ms(),
+            readonly: src.readonly,
+            notice: src.notice,
+            original,
+            md: src.md,
+            pinned: false,
+            deleted: None,
+        };
+        let pos = self.data.notes.iter().position(|n| n.id == id).map_or(0, |p| p + 1);
+        self.data.notes.insert(pos, note.clone());
+        Ok(note)
+    }
+
+    /// Fichier modifié ailleurs depuis la dernière lecture : la note est rechargée et renvoyée.
+    pub fn reload_if_changed(&mut self, id: u64) -> Result<Option<Note>, String> {
+        let note = self.find_mut(id)?;
+        let changed = note.path.as_deref().is_some_and(|p| mtime_ms(Path::new(p)) != note.synced);
+        if changed { self.refresh_from_disk(id).map(Some) } else { Ok(None) }
     }
 
     /// « Modifier quand même » : un document ouvert en lecture seule devient modifiable.
@@ -455,6 +640,7 @@ impl Store {
     /// Renvoie (chemin du fichier, vrai si le fichier a disparu et que le lien a été retiré).
     pub fn update(&mut self, id: u64, title: String, mut blocks: Vec<Block>) -> Result<(Option<String>, bool), String> {
         txt::sanitize_blocks(&mut blocks);
+        let dir = self.dir.clone();
         let note = self.find_mut(id)?;
         if note.readonly {
             // rien n'est modifié dans un document ouvert en lecture seule
@@ -464,9 +650,14 @@ impl Store {
         note.blocks = blocks;
         note.updated = now_ms();
         let mut unlinked = false;
+        let mut conflict = None;
         if let Some(p) = note.path.clone() {
             let path = PathBuf::from(&p);
             if path.exists() {
+                // modifié dans une autre application depuis la dernière lecture : on en garde une copie
+                if note.synced.is_some() && mtime_ms(&path) != note.synced {
+                    conflict = keep_conflict(&dir, &path);
+                }
                 write_note_file(note, &path)?;
             } else {
                 note.path = None;
@@ -474,7 +665,11 @@ impl Store {
                 unlinked = true;
             }
         }
-        Ok((note.path.clone(), unlinked))
+        let path = note.path.clone();
+        if conflict.is_some() {
+            self.conflict = conflict;
+        }
+        Ok((path, unlinked))
     }
 
     /// Crée le .txt sur le Bureau (ou réécrit le fichier déjà lié).
@@ -581,6 +776,8 @@ impl Store {
             notice: l.notice,
             original: if fmt.is_some() && converted.is_none() { keep_original(&self.dir, id, &path) } else { None },
             md: l.md,
+            pinned: false,
+            deleted: None,
         };
         self.data.notes.insert(0, note.clone());
         Ok(note)
@@ -958,6 +1155,153 @@ mod tests {
         assert!(n.blocks[0].runs[0].b);
         let p = s.save_to_desktop(id, "Lettre".into(), n.blocks.clone()).unwrap();
         assert!(read_file(Path::new(&p), false).unwrap().blocks[0].runs[0].b);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn corbeille() {
+        let dir = tmp("corbeille");
+        let mut s = Store::load(dir.join("data"));
+        let file = dir.join("Liée.txt");
+        fs::write(&file, "texte\r\n").unwrap();
+        let a = s.open_file(&file).unwrap().id;
+        let b = s.create(None).id;
+        s.update(b, "Brouillon".into(), vec![para("idée", false)]).unwrap();
+        s.set_pinned(b, true).unwrap();
+
+        // supprimer : dans la corbeille, le fichier lié reste sur le disque
+        s.trash(a).unwrap();
+        s.trash(b).unwrap();
+        assert!(s.data.notes.is_empty());
+        assert_eq!(s.data.trash.len(), 2);
+        assert!(s.data.trash[0].deleted.is_some() && !s.data.trash[0].pinned);
+        assert!(file.exists());
+
+        // restaurer : la note revient avec son contenu et son fichier
+        let n = s.restore(a).unwrap();
+        assert_eq!(n.path.as_deref().map(PathBuf::from), Some(fs::canonicalize(&file).map(simplify_path).unwrap()));
+        assert!(n.deleted.is_none());
+        let n = s.restore(b).unwrap();
+        assert_eq!(txt::plain_text(&n.blocks), "idée");
+        assert!(s.restore(b).is_err());
+
+        // fichier rouvert entre-temps : la note restaurée n'y est plus liée (pas de doublon)
+        s.trash(a).unwrap();
+        let again = s.open_file(&file).unwrap();
+        assert_ne!(again.id, a);
+        let n = s.restore(a).unwrap();
+        assert!(n.path.is_none());
+
+        // vider la corbeille / supprimer définitivement
+        s.trash(a).unwrap();
+        s.trash(b).unwrap();
+        s.delete(b);
+        assert_eq!(s.data.trash.len(), 1);
+        s.empty_trash();
+        assert!(s.data.trash.is_empty());
+
+        // après 30 jours, les notes de la corbeille disparaissent toutes seules
+        let c = s.create(None).id;
+        s.trash(c).unwrap();
+        s.data.trash[0].deleted = Some(now_ms() - 31 * 86_400_000);
+        let d = s.create(None).id;
+        s.trash(d).unwrap();
+        s.save().unwrap();
+        let s2 = Store::load(dir.join("data"));
+        assert_eq!(s2.data.trash.iter().map(|n| n.id).collect::<Vec<_>>(), vec![d]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dupliquer() {
+        let dir = tmp("copie");
+        let mut s = Store::load(dir.join("data"));
+        s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
+        let f = dir.join("Plan.md");
+        fs::write(&f, "# Plan\n- a\n").unwrap();
+        let n = s.open_file(&f).unwrap();
+        let c = s.duplicate(n.id).unwrap();
+        assert_eq!(c.title, "Plan (copie)");
+        assert!(c.path.is_none() && c.md);
+        assert_eq!(c.ext.as_deref(), Some("md"));
+        assert_eq!(c.blocks, n.blocks);
+        // la copie est rangée juste après l'originale, et « Enregistrer » crée un nouveau fichier
+        assert_eq!(s.data.notes[1].id, c.id);
+        let p = s.save_to_desktop(c.id, c.title.clone(), c.blocks.clone()).unwrap();
+        assert!(p.ends_with("Plan (copie).md"));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "# Plan\n- a\n", "l'original n'est pas touché");
+
+        // document Word : la copie garde sa propre copie de l'original
+        let docx = dir.join("Lettre.docx");
+        fs::write(&docx, office::write(Format::Docx, None, &[para("Madame,", true)]).unwrap()).unwrap();
+        let n = s.open_file(&docx).unwrap();
+        let c = s.duplicate(n.id).unwrap();
+        assert_eq!(c.ext.as_deref(), Some("docx"));
+        let orig = PathBuf::from(c.original.clone().unwrap());
+        assert!(orig.exists() && orig.starts_with(dir.join("data").join("originaux").join(c.id.to_string())));
+        let p = s.save_to_desktop(c.id, "Lettre 2".into(), c.blocks.clone()).unwrap();
+        assert!(read_file(Path::new(&p), false).unwrap().blocks[0].runs[0].b);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn fichier_modifie_ailleurs() {
+        let dir = tmp("conflit");
+        let mut s = Store::load(dir.join("data"));
+        let f = dir.join("Journal.txt");
+        fs::write(&f, "début\r\n").unwrap();
+        let n = s.open_file(&f).unwrap();
+        assert!(s.reload_if_changed(n.id).unwrap().is_none());
+
+        // modifié dans le Bloc-notes : rechargé
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        fs::write(&f, "écrit ailleurs\r\n").unwrap();
+        s.data.notes[0].synced = Some(1);
+        let fresh = s.reload_if_changed(n.id).unwrap().unwrap();
+        assert_eq!(txt::plain_text(&fresh.blocks), "écrit ailleurs");
+
+        // modifié ailleurs pendant qu'on écrit ici : l'autre version est gardée de côté
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        fs::write(&f, "autre version\r\n").unwrap();
+        s.data.notes[0].synced = Some(1);
+        s.update(n.id, "Journal".into(), vec![para("ma version", false)]).unwrap();
+        let copy = s.conflict.take().unwrap();
+        assert!(copy.contains("modifié ailleurs le"), "{copy}");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "autre version\r\n");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "ma version\r\n");
+        // écriture normale : pas de copie
+        s.update(n.id, "Journal".into(), vec![para("suite", false)]).unwrap();
+        assert!(s.conflict.is_none());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn copie_de_secours() {
+        let dir = tmp("secours");
+        let data = dir.join("data");
+        let mut s = Store::load(data.clone());
+        let id = s.create(None).id;
+        s.update(id, "Précieuse".into(), vec![para("à garder", false)]).unwrap();
+        s.data.window = Some(WindowState { x: 10, y: 20, width: 900, height: 700, maximized: false });
+        s.save().unwrap();
+        // au lancement suivant, une copie de secours est faite
+        let s = Store::load(data.clone());
+        assert!(!s.recovered);
+        assert_eq!(s.data.window.unwrap().width, 900);
+        assert!(data.join("data.bak").exists());
+        // data.json abîmé (coupure de courant…) : les notes reviennent depuis la copie
+        fs::write(data.join("data.json"), "{\"notes\": [{\"id\": 1, ").unwrap();
+        let s = Store::load(data.clone());
+        assert!(s.recovered);
+        assert_eq!(s.data.notes[0].title, "Précieuse");
+        assert!(fs::read_dir(&data).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("data-abime-")));
+        // data.json disparu : pareil
+        fs::remove_file(data.join("data.json")).unwrap();
+        let s = Store::load(data.clone());
+        assert!(s.recovered && s.data.notes.len() == 1);
+        // tout premier lancement : rien à récupérer
+        let s = Store::load(dir.join("neuf"));
+        assert!(!s.recovered && s.data.notes.is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 }
