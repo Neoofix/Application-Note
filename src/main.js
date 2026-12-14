@@ -426,8 +426,10 @@ function fillCard(li, n) {
 const normPath = (p) => (p || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
 const isUnder = (p, dir) => { const a = normPath(p), d = normPath(dir); return !!d && (a === d || a.startsWith(d + "\\")); };
 const inProject = (n) => !!(n && n.path && state.settings.project && isUnder(n.path, state.settings.project));
+/** Fichier d'un projet de la liste (ouvert ou non) : rangé dans l'onglet Projets, pas dans Notes. */
+const inAnyProject = (n) => !!(n && n.path) && [state.settings.project, ...(state.settings.projects || [])].some((p) => p && isUnder(n.path, p));
 function visibleNotes() {
-  const list = state.notes.filter((n) => !inProject(n));
+  const list = state.notes.filter((n) => !inAnyProject(n));
   const q = fold(state.settings.tab === "notes" ? el.search.value.trim() : "");
   if (!q) return list;
   return list.filter((n) => fold(n.title + " " + plain(n.blocks)).includes(q));
@@ -442,7 +444,7 @@ function renderList(animate = false) {
   if (!list.length) {
     const p = document.createElement("li");
     p.className = "notes-empty";
-    p.textContent = state.notes.some((n) => !inProject(n)) ? "Aucune note ne correspond." : "Pas encore de notes.";
+    p.textContent = state.notes.some((n) => !inAnyProject(n)) ? "Aucune note ne correspond." : "Pas encore de notes.";
     el.notes.appendChild(p);
   }
   updateCount();
@@ -454,7 +456,7 @@ function updateCard(id) {
   if (n && li) fillCard(li, n);
 }
 function updateCount() {
-  const c = state.notes.filter((n) => !inProject(n)).length;
+  const c = state.notes.filter((n) => !inAnyProject(n)).length;
   el.count.textContent = c === 0 ? "Aucune note" : c === 1 ? "1 note" : `${c} notes`;
 }
 function markActiveCard() {
@@ -2405,7 +2407,7 @@ async function start() {
   if (typeof loadExtensions === "function") await loadExtensions();
   if (typeof initProjects === "function") initProjects();
   renderList(true);
-  const first = boot.opened ?? ((state.notes.find((n) => !inProject(n)) || state.notes[0] || {}).id);
+  const first = boot.opened ?? ((state.notes.find((n) => !inAnyProject(n)) || state.notes[0] || {}).id);
   if (first) await selectNote(first, false);
   else showEditor(false);
   invoke("app_ready");

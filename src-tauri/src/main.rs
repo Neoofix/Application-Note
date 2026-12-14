@@ -174,8 +174,11 @@ fn project_move(db: State<Db>, path: String, dir: String) -> Result<String, Stri
 }
 
 #[tauri::command]
-fn project_delete(db: State<Db>, path: String) -> Result<(), String> {
+fn project_delete(app: AppHandle, db: State<Db>, path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
+    if p.is_dir() {
+        project::check_project_dir(&p, &protected(&app))?;
+    }
     project::delete(&p)?;
     let mut store = lock(&db);
     store.forget_under(&p);
@@ -185,7 +188,7 @@ fn project_delete(db: State<Db>, path: String) -> Result<(), String> {
 #[tauri::command]
 async fn project_search(root: String, query: String) -> Result<Vec<project::Hit>, String> {
     let root = ok_dir(&root)?;
-    tauri::async_runtime::spawn_blocking(move || project::search(&root, &query)).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || project::search_latest(&root, &query)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -201,6 +204,101 @@ fn project_find_note(app: AppHandle, root: String, name: String) -> Result<Optio
         Some(p) => open_path(&app, &p).map(Some),
         None => Ok(None),
     }
+}
+
+/* --- gestion des projets : supprimer, renommer, copier… --- */
+
+/// Dossiers que Notes refuse de supprimer ou de renommer.
+fn protected(app: &AppHandle) -> project::Protected {
+    project::Protected::system(app.path().app_data_dir().ok().as_deref())
+}
+
+/// Taille d'un projet et garde-fou (fenêtre « Supprimer le projet »).
+#[tauri::command]
+async fn project_info(app: AppHandle, path: String) -> Result<project::ProjectInfo, String> {
+    let prot = protected(&app);
+    tauri::async_runtime::spawn_blocking(move || project::project_info(Path::new(&path), &prot)).await.map_err(|e| e.to_string())
+}
+
+/// Les dossiers des projets récents existent-ils encore ?
+#[tauri::command]
+fn project_status(paths: Vec<String>) -> Vec<bool> {
+    paths.iter().map(|p| Path::new(p).is_dir()).collect()
+}
+
+/// Retire un projet de Notes ; avec `delete`, son dossier part à la Corbeille.
+/// Les notes liées aux fichiers du projet sont oubliées (les fichiers restent sur le disque sinon).
+#[tauri::command]
+fn project_remove(app: AppHandle, db: State<Db>, path: String, delete: bool) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    if delete {
+        project::delete_project(&p, &protected(&app))?;
+    }
+    let mut store = lock(&db);
+    store.forget_under(&p);
+    persist(&store)
+}
+
+/// Renomme le dossier d'un projet ; les notes ouvertes suivent.
+#[tauri::command]
+fn project_rename_root(app: AppHandle, db: State<Db>, path: String, name: String) -> Result<String, String> {
+    let from = PathBuf::from(&path);
+    let to = project::rename_project(&from, &name, &protected(&app))?;
+    let mut store = lock(&db);
+    store.moved(&from, &to);
+    persist(&store)?;
+    Ok(to.to_string_lossy().into_owned())
+}
+
+/// Copie un fichier ou un dossier dans `dir` (coller, dupliquer).
+#[tauri::command]
+async fn project_copy(path: String, dir: String) -> Result<String, String> {
+    let dir = ok_dir(&dir)?;
+    tauri::async_runtime::spawn_blocking(move || project::copy_into(Path::new(&path), &dir).map(|p| p.to_string_lossy().into_owned()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Chemin et titre de chaque note (après un renommage ou un déplacement).
+#[tauri::command]
+fn project_note_paths(db: State<Db>) -> Vec<(u64, Option<String>, String)> {
+    lock(&db).data.notes.iter().map(|n| (n.id, n.path.clone(), n.title.clone())).collect()
+}
+
+/// `.notes/projet.json` du projet (créé avec les commandes devinées s'il manque).
+#[tauri::command]
+fn project_config(app: AppHandle, root: String) -> Result<Note, String> {
+    let path = project::ensure_config(&ok_dir(&root)?)?;
+    open_path(&app, &path)
+}
+
+/// Dossier de l'arbre survolé pendant un glisser depuis l'Explorateur : les fichiers
+/// déposés y sont copiés au lieu d'être ouverts.
+#[derive(Default)]
+struct DropTarget(Mutex<Option<String>>);
+
+#[tauri::command]
+fn project_drop_target(target: State<DropTarget>, dir: Option<String>) {
+    *target.0.lock().unwrap_or_else(|e| e.into_inner()) = dir;
+}
+
+#[derive(Serialize, Clone)]
+struct Imported {
+    dir: String,
+    paths: Vec<String>,
+    errors: Vec<String>,
+}
+
+/// Fichiers déposés sur l'arbre d'un projet : copiés dans le dossier visé.
+fn import_dropped(app: &AppHandle, dir: &str, paths: &[PathBuf]) {
+    let mut out = Imported { dir: dir.to_string(), paths: Vec::new(), errors: Vec::new() };
+    for p in paths {
+        match project::copy_into(p, Path::new(dir)) {
+            Ok(dest) => out.paths.push(dest.to_string_lossy().into_owned()),
+            Err(e) => out.errors.push(e),
+        }
+    }
+    let _ = app.emit("project-imported", out);
 }
 
 /// Ouvre un fichier de l'arbre dans Notes.
@@ -693,6 +791,7 @@ fn main() {
             }
             app.manage(startup);
             app.manage(run::Runner::default());
+            app.manage(DropTarget::default());
 
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
@@ -707,8 +806,19 @@ fn main() {
         .on_window_event(|window, event| {
             // glisser-déposer de fichiers .txt dans la fenêtre
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                // déposés sur l'arbre d'un projet : copiés dans le dossier visé
+                let target = window.app_handle().try_state::<DropTarget>().and_then(|t| t.0.lock().ok()?.take());
+                if let Some(dir) = target.filter(|d| Path::new(d).is_dir()) {
+                    let (app, paths) = (window.app_handle().clone(), paths.clone());
+                    std::thread::spawn(move || import_dropped(&app, &dir, &paths));
+                    return;
+                }
                 for p in paths.iter().filter(|p| p.is_file()) {
                     open_and_notify(window.app_handle(), p);
+                }
+                // un dossier déposé ailleurs que sur l'arbre : ouvert comme projet
+                if let Some(d) = paths.iter().find(|p| p.is_dir()) {
+                    let _ = window.app_handle().emit("project-open-folder", d.to_string_lossy());
                 }
             }
         })
@@ -728,6 +838,14 @@ fn main() {
             project_search,
             project_graph,
             project_find_note,
+            project_info,
+            project_status,
+            project_remove,
+            project_rename_root,
+            project_copy,
+            project_note_paths,
+            project_config,
+            project_drop_target,
             open_path_cmd,
             open_external,
             run_code,
