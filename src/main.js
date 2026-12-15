@@ -421,13 +421,14 @@ function fillCard(li, n) {
     badge.classList.toggle("unsaved", !n.path);
   }
   li.classList.toggle("active", n.id === state.activeId);
+  decorateCard(li, n);
 }
 /** Fichier rangé dans un projet : il apparaît dans l'arbre du projet, pas dans la liste des notes. */
 const normPath = (p) => (p || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
 const isUnder = (p, dir) => { const a = normPath(p), d = normPath(dir); return !!d && (a === d || a.startsWith(d + "\\")); };
 const inProject = (n) => !!(n && n.path && state.settings.project && isUnder(n.path, state.settings.project));
 function visibleNotes() {
-  const list = state.notes.filter((n) => !inProject(n));
+  const list = sortNotes(state.notes.filter((n) => !inProject(n)));
   const q = fold(state.settings.tab === "notes" ? el.search.value.trim() : "");
   if (!q) return list;
   return list.filter((n) => fold(n.title + " " + plain(n.blocks)).includes(q));
@@ -470,6 +471,8 @@ function showEditor(show) {
   el.toolbar.style.visibility = show ? "visible" : "hidden";
   el.btnSave.disabled = !show;
   el.btnDelete.disabled = !show;
+  $("btnMore").disabled = !show;
+  noteShown(show);
   if (!show) {
     el.chip.hidden = true;
     setSave(null);
@@ -567,6 +570,7 @@ function renderNote(n, animate = true) {
   hideLinkCard();
   updateTableBar();
   refreshToolbar();
+  noteOpened(n);
   if (animate) {
     el.sheet.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
   }
@@ -652,13 +656,21 @@ function flush() {
       const changed = n.path !== res.path;
       n.path = res.path;
       if (res.unlinked) toast("Le fichier .txt a été déplacé ou supprimé : la note n'y est plus liée.", "info");
+      if (res.conflict) conflictToast(res.conflict);
       if (changed) { updateCard(id); if (id === state.activeId) renderFileChip(); }
+      resortIfNeeded();
       if (n.path && typeof projectSaved === "function") projectSaved(n, changed);
       if (typeof emitExt === "function") emitExt("save", { id, title, path: n.path || null });
       if (!state.dirty) setSave("saved");
     })
     .catch((e) => { setSave("error"); toast(String(e), "error"); });
   return state.queue;
+}
+
+/** Le fichier avait été modifié par un autre programme : sa version est gardée de côté. */
+function conflictToast(path) {
+  toast(`Le fichier avait aussi été modifié dans un autre programme. Cette version-là est gardée dans « ${fileName(path)} ».`, "info",
+    { label: "Afficher", fn: () => invoke("show_in_folder", { path }) });
 }
 
 /* ================== Actions ================== */
@@ -690,18 +702,18 @@ async function deleteNote() {
   if (!n) return;
   if (state.settings.confirmations) {
     const res = await modal({
-      title: "Supprimer cette note ?",
+      title: "Mettre cette note à la corbeille ?",
       text: n.path
-        ? `« ${n.title.trim() || "Sans titre"} » sera retirée de l'application. Le fichier ${fileName(n.path)} reste sur ton ordinateur.`
-        : `« ${n.title.trim() || "Sans titre"} » sera supprimée définitivement.`,
+        ? `« ${n.title.trim() || "Sans titre"} » sera retirée de la liste et gardée 30 jours dans la corbeille. Le fichier ${fileName(n.path)} reste sur ton ordinateur.`
+        : `« ${n.title.trim() || "Sans titre"} » sera gardée 30 jours dans la corbeille : tu pourras la restaurer.`,
       check: "Ne plus demander de confirmation",
       actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Supprimer", kind: "danger-solid", value: true, primary: true }],
     });
     if (!res.value) return;
     if (res.checked) setConfirmations(false);
   }
-  clearTimeout(state.timer);
-  state.dirty = false;
+  // les dernières modifications partent avec la note (on peut la restaurer)
+  await flush();
   await state.queue;
   const idx = visibleNotes().findIndex((x) => x.id === n.id);
   const li = cardOf(n.id);
@@ -709,18 +721,20 @@ async function deleteNote() {
     await invoke("delete_note", { id: n.id });
   } catch (e) { toast(String(e), "error"); return; }
   state.notes = state.notes.filter((x) => x.id !== n.id);
+  state.trash.unshift({ ...n, deleted: Date.now() });
+  updateTrashCount();
   state.activeId = null;
   if (li) {
     li.style.maxHeight = li.offsetHeight + "px";
     requestAnimationFrame(() => { li.classList.add("leaving"); li.style.maxHeight = ""; });
-    setTimeout(() => { li.remove(); updateCount(); if (!state.notes.length) renderList(); }, 260);
+    setTimeout(() => { li.remove(); updateCount(); if (!visibleNotes().length) renderList(); }, 260);
   }
   const rest = visibleNotes();
-  const next = rest[Math.min(idx, rest.length - 1)] || state.notes[0];
+  const next = rest[Math.min(idx, rest.length - 1)];
   if (next) await selectNote(next.id);
   else showEditor(false);
   updateCount();
-  if (state.settings.confirmations) toast("Note supprimée", "ok");
+  if (state.settings.confirmations) toast("Note mise à la corbeille", "ok", { label: "Annuler", fn: () => restoreNote(n.id) });
 }
 
 async function openFile() {
@@ -766,6 +780,7 @@ async function saveToDesktop() {
   try {
     const res = await state.queue;
     n.path = res.path;
+    if (res.conflict) conflictToast(res.conflict);
     if (res.note) {
       // document Office tout neuf : relu pour garder le lien avec chaque élément
       upsert(res.note);
@@ -1070,6 +1085,8 @@ el.editor.addEventListener("paste", (e) => {
     const html = cd.getData("text/html");
     // tableau copié depuis Excel, Word ou une page web -> vrai tableau
     if (html && /<table/i.test(html) && !currentCell() && pasteTable(html)) return;
+    // gras, titres, listes, liens… gardés (Ctrl+Maj+V : sans mise en forme)
+    if (!looksLikeUrl(text) && richPaste(cd)) return;
     const sel = getSelection();
     const url = looksLikeUrl(text) ? normalizeUrl(text) : null;
     if (url && sel.rangeCount) {
@@ -1244,6 +1261,7 @@ function onEditorKey(e) {
     if (autoLink(true)) { e.preventDefault(); return; }
   } else if (e.key === "Enter") {
     if (!e.shiftKey && mdEnter(block)) { e.preventDefault(); return; }
+    if (!e.shiftKey && headingEnter(block)) { e.preventDefault(); return; }
     autoLink(false);
   }
 }
@@ -2012,11 +2030,14 @@ function changeSetting(key, value) {
 }
 
 const SHORTCUTS = [
-  ["Ctrl + N", "Nouvelle note (choix du type)"], ["Ctrl + O", "Ouvrir un fichier"], ["Ctrl + S", "Enregistrer en .txt"],
+  ["Ctrl + N", "Nouvelle note (choix du type)"], ["Ctrl + O", "Ouvrir un fichier"], ["Ctrl + S", "Enregistrer (crée le fichier)"],
   ["Ctrl + B / I / U", "Gras, italique, souligné"], ["Ctrl + K", "Insérer ou modifier un lien"],
   ["Ctrl + clic", "Ouvrir un lien"], ["- puis espace", "Liste à puces"], ["1. puis espace", "Liste numérotée"],
   ["Tab", "Cellule suivante (tableau)"], ["Entrée", "Ligne du dessous (tableau)"], ["Ctrl + ,", "Paramètres"],
-  ["Ctrl + F / H", "Rechercher / remplacer (code)"], ["Ctrl + /", "Commenter les lignes (code)"],
+  ["Ctrl + Z / Y", "Annuler / rétablir"], ["Ctrl + Maj + V", "Coller sans la mise en forme"],
+  ["Ctrl + F / H", "Rechercher / remplacer dans la note"], ["Ctrl + P", "Imprimer ou enregistrer en PDF"],
+  ["Ctrl + molette", "Zoom de la note (Ctrl + + / − / 0)"], ["Suppr", "Note de la liste à la corbeille"],
+  ["Menu ou Maj + F10", "Actions de la note (liste)"], ["F1", "Tous les raccourcis"], ["Ctrl + /", "Commenter les lignes (code)"],
   ["Alt + ↑ / ↓", "Déplacer les lignes (code)"], ["Ctrl + D", "Dupliquer la ligne (code)"],
   ["F5", "Exécuter le code"], ["Ctrl + G", "Aller à la ligne (code)"], ["Ctrl + Espace", "Suggestions (code)"],
   ["# puis espace", "Titre"], ["[[", "Relier une autre note"], ["Ctrl + Maj + F", "Rechercher dans le projet"], ["Ctrl + Maj + P", "Palette de commandes"], ["F6", "Lancer le projet"], ["Maj + F5 / F6", "Lancer dans une fenêtre de console"],
@@ -2391,7 +2412,7 @@ async function start() {
   try {
     boot = await invoke("boot");
   } catch (e) {
-    boot = { notes: [], settings: state.settings, welcome: false, opened: null, version: "", defaultApp: null };
+    boot = { notes: [], trash: [], settings: state.settings, welcome: false, opened: null, version: "", defaultApp: null };
     toast(String(e), "error");
   }
   state.notes = boot.notes;
@@ -2401,6 +2422,7 @@ async function start() {
   applySettings();
   applyTheme(false);
   renderConfirmBtn();
+  notesPlusStart(boot);
   code.setAutocomplete(state.settings.autocomplete !== false);
   if (typeof loadExtensions === "function") await loadExtensions();
   if (typeof initProjects === "function") initProjects();
