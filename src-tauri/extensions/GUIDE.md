@@ -154,6 +154,53 @@ notes.toolbar.add({ icon: "rocket", tooltip: "Lancer ma fusée", onClick: () => 
 
 `add` renvoie `{ update({ icon, tooltip }), dispose() }`.
 
+### Panneau à droite de la note : notes.panels
+
+Un panneau latéral, à droite de l'éditeur, que ton extension remplit comme elle veut (HTML, boutons,
+champs…). Un bouton (en haut à droite, ou dans la barre d'état) l'ouvre et le ferme ; on change sa largeur
+en tirant son bord gauche (double-clic : largeur normale). Un seul panneau est visible à la fois.
+
+```js
+const panneau = notes.panels.create({
+  id: "aide",
+  title: "Mon aide",
+  icon: "book",                 // icône du titre et du bouton
+  tooltip: "Ouvrir mon aide",   // facultatif (sinon le titre)
+  button: "toolbar",            // "toolbar" (défaut), "statusBar", ou false : pas de bouton
+  render(el) {                  // appelé à la 1re ouverture : remplis `el`
+    el.innerHTML = `<style>.mon-aide { padding: 14px; color: var(--muted); }</style>
+      <div class="mon-aide">Bonjour !</div>`;
+  },
+  onShow() {},                  // facultatif : à chaque ouverture
+  onHide() {},                  // facultatif : à chaque fermeture
+});
+panneau.show(); panneau.hide(); panneau.toggle();
+panneau.visible;                // true / false
+panneau.update({ title: "Autre titre" });
+panneau.el;                     // l'élément rempli par render
+panneau.dispose();              // retire le panneau et son bouton
+```
+
+Pour le style, utilise les variables de Notes (elles suivent le thème clair / sombre) : `--surface`,
+`--surface-2`, `--side`, `--line`, `--line-2`, `--text`, `--muted`, `--faint`, `--accent`, `--accent-soft`,
+`--accent-text`, `--accent-ink`, `--danger`, `--code-bg`, `--font`, `--mono`. Mets une `<style>` dans le
+panneau (elle disparaît avec lui) et préfixe tes classes (`.mon-aide-…`) pour ne rien casser ailleurs.
+
+### Fenêtre web : notes.browser
+
+```js
+await notes.browser.open("https://claude.ai/", { title: "Claude" });
+notes.browser.close();
+```
+
+Ouvre un site dans une **fenêtre séparée** de Notes (une seule, réutilisée), comme un petit navigateur :
+on peut s'y connecter à un compte, la connexion est retenue. Adresses `https://` seulement (pas de
+`localhost` ni d'adresse IP). Le site n'a **aucun accès** à Notes (ni commandes, ni fichiers) et Notes ne
+lit rien dedans ; les liens qui ouvrent une nouvelle fenêtre partent dans le navigateur de l'utilisateur.
+Certains sites refusent la connexion dans une fenêtre intégrée (Google, par exemple) : propose aussi
+`notes.openUrl(adresse)`, qui ouvre le navigateur habituel. La fenêtre se ferme quand l'extension est
+désactivée.
+
 ### Réglages : notes.settings
 
 Les réglages sont **déclarés** dans `manifest.json` (`contributes.settings`) : Notes les affiche dans la page
@@ -358,6 +405,8 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
 - **Statistiques d'écriture** : évènements `open` / `change`, texte de la note, `ui.alert` et `ui.prompt`.
 - **Outils Web** : extraits de code, sélection, `ui.pick`, `openUrl`.
 - **Plugins Minecraft** : modèle de projet, outil téléchargé, commandes qui compilent, fichiers.
+- **Claude** : panneau (`notes.panels`), fenêtre web (`notes.browser`), appel d'une API en direct
+  (`fetch` + flux), sélection et insertion dans la note, stockage d'une clé, `deactivate`.
 
 Elles sont mises à jour avec Notes : ne modifie pas leurs fichiers (ils seraient remis d'origine),
 copie plutôt le dossier sous un autre `id`.

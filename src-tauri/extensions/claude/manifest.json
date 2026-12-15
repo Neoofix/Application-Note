@@ -1,0 +1,56 @@
+{
+  "id": "neoofix.claude",
+  "name": "Claude",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "L'assistant Claude dans Notes : un panneau de discussion à droite de la note, qui peut lire la note ouverte ou la sélection, améliorer un texte, résumer une note, expliquer du code ou corriger une erreur. Fonctionne avec une clé API Anthropic (payante à l'usage). Ouvre aussi claude.ai dans une fenêtre à part, pour utiliser ton compte Claude.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.5.3" },
+  "contributes": {
+    "settings": [
+      {
+        "id": "modele",
+        "type": "choice",
+        "label": "Modèle",
+        "description": "Opus 5.5 convient à presque tout. Sonnet et Haiku : plus rapides et moins chers. Fable 5.2 : le plus puissant, et le plus cher.",
+        "options": [
+          { "value": "claude-opus-5-5", "label": "Opus 5.5 (recommandé)" },
+          { "value": "claude-sonnet-5-5", "label": "Sonnet 5.5 (rapide)" },
+          { "value": "claude-haiku-5-5", "label": "Haiku 5.5 (le plus rapide)" },
+          { "value": "claude-fable-5-2", "label": "Fable 5.2 (le plus puissant)" }
+        ],
+        "default": "claude-opus-5-5"
+      },
+      {
+        "id": "effort",
+        "type": "choice",
+        "label": "Réflexion",
+        "description": "Plus Claude réfléchit, meilleures sont les réponses difficiles, mais plus elles sont lentes et coûteuses.",
+        "options": [
+          { "value": "low", "label": "Rapide" },
+          { "value": "medium", "label": "Normale" },
+          { "value": "high", "label": "Approfondie" }
+        ],
+        "default": "medium"
+      },
+      {
+        "id": "longueur",
+        "type": "number",
+        "label": "Longueur maximale d'une réponse (jetons)",
+        "description": "Une réponse plus longue est coupée. Environ 0,75 mot par jeton.",
+        "default": 64000,
+        "min": 1024,
+        "max": 128000,
+        "step": 1024
+      },
+      {
+        "id": "joindre",
+        "type": "boolean",
+        "label": "Joindre la note ouverte par défaut",
+        "description": "Coche d'avance la case « Joindre la note » du panneau.",
+        "default": true
+      }
+    ]
+  }
+}

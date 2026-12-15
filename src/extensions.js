@@ -275,6 +275,66 @@ function extBar() {
   return b;
 }
 
+/* ---------- panneaux latéraux (à droite de l'éditeur) ---------- */
+/* Un seul panneau visible à la fois (comme la barre latérale secondaire de VS Code) ;
+   largeur réglable en tirant le bord gauche, retrouvée au prochain lancement. */
+const extPanels = { list: [], shown: null };
+const EXT_PANEL_W = "notes.panneau.largeur";
+const extPanelClamp = (w) => Math.round(Math.max(260, Math.min(w, 900, window.innerWidth - 790)));
+function extPanelHost() {
+  let h = document.getElementById("extPanel");
+  if (h) return h;
+  h = document.createElement("aside");
+  h.id = "extPanel";
+  h.className = "ext-panel";
+  h.hidden = true;
+  h.innerHTML = `<div class="ext-panel-grip" data-tip="Glisser pour changer la largeur"></div>
+    <header class="ext-panel-head"><span class="ext-panel-ic"></span><span class="ext-panel-title"></span>
+    <button type="button" class="mini-btn ext-panel-close" data-tip="Fermer le panneau">${svg("x")}</button></header>
+    <div class="ext-panel-bodies"></div>`;
+  h.style.setProperty("--ext-panel-w", extPanelClamp(+localStorage.getItem(EXT_PANEL_W) || 380) + "px");
+  h.querySelector(".ext-panel-close").addEventListener("click", () => extPanels.shown && extPanels.shown.hide());
+  const grip = h.querySelector(".ext-panel-grip");
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = h.getBoundingClientRect().width;
+    grip.setPointerCapture(e.pointerId);
+    h.classList.add("resizing");
+    const move = (ev) => h.style.setProperty("--ext-panel-w", extPanelClamp(w0 + x0 - ev.clientX) + "px");
+    const up = () => {
+      grip.removeEventListener("pointermove", move);
+      h.classList.remove("resizing");
+      localStorage.setItem(EXT_PANEL_W, String(Math.round(h.getBoundingClientRect().width)));
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up, { once: true });
+    grip.addEventListener("pointercancel", up, { once: true });
+  });
+  grip.addEventListener("dblclick", () => { h.style.setProperty("--ext-panel-w", "380px"); localStorage.removeItem(EXT_PANEL_W); });
+  (document.querySelector(".app") || document.body).appendChild(h);
+  return h;
+}
+/** Affiche le panneau `p` (ou rien si `p` est null). */
+function extPanelShow(p) {
+  const h = extPanelHost();
+  const prev = extPanels.shown;
+  extPanels.shown = p;
+  for (const x of extPanels.list) {
+    x.body.hidden = x !== p;
+    x.button?.classList.toggle("on", x === p);
+  }
+  h.hidden = !p;
+  document.querySelector(".app")?.classList.toggle("with-panel", !!p);
+  if (p) {
+    h.querySelector(".ext-panel-ic").innerHTML = extSvg(p.icon) || extSvg("puzzle");
+    h.querySelector(".ext-panel-title").textContent = p.title;
+    h.setAttribute("aria-label", p.title);
+  }
+  if (prev && prev !== p) prev.hidden();
+  if (p && prev !== p) p.shown();
+}
+
 /* ---------- l'objet `notes` donné à une extension ---------- */
 function makeApi(rt) {
   const ext = rt.ext;
@@ -533,6 +593,96 @@ function makeApi(rt) {
     },
   };
 
+  const panels = {
+    /** Panneau à droite de l'éditeur, rempli par l'extension : render(el) est appelé à la 1re ouverture. */
+    create(o = {}) {
+      const id = String(o.id || "");
+      if (!/^[\w.-]+$/.test(id)) throw new Error("panels.create : identifiant invalide (lettres, chiffres, - _ .).");
+      if (!o.title) throw new Error("panels.create : il faut un titre.");
+      if (o.render != null) fnOk(o.render, "panels.create (render)");
+      const none = { show() {}, hide() {}, toggle() {}, dispose() {}, update() {}, get visible() { return false; }, el: null };
+      if (!alive()) return none;
+      const full = `${ext.id}.${id}`;
+      extPanels.list.find((x) => x.id === full)?.handle.dispose();
+      extPanelHost();
+      const body = document.createElement("div");
+      body.className = "ext-panel-body";
+      body.dataset.ext = ext.id;
+      body.hidden = true;
+      document.querySelector("#extPanel .ext-panel-bodies").appendChild(body);
+      const render = o.render ? extGuard(rt, o.render, `panneau « ${o.title} »`) : null;
+      const onShow = typeof o.onShow === "function" ? extGuard(rt, o.onShow, `panneau « ${o.title} »`) : null;
+      const onHide = typeof o.onHide === "function" ? extGuard(rt, o.onHide, `panneau « ${o.title} »`) : null;
+      let rendered = false;
+      const p = {
+        id: full, title: String(o.title), icon: o.icon || "puzzle", body, button: null, handle: null,
+        shown() { if (!rendered) { rendered = true; if (render) render(body); } if (onShow) onShow(); },
+        hidden() { if (onHide) onHide(); },
+      };
+      // bouton qui ouvre / ferme le panneau : en haut à droite (par défaut) ou dans la barre d'état
+      const tip = o.tooltip || o.title;
+      if (o.button !== false) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.ext = ext.id;
+        b.dataset.tip = tip;
+        b.setAttribute("aria-label", tip);
+        b.addEventListener("click", () => p.handle.toggle());
+        if (o.button === "statusBar") {
+          b.className = "ext-item click";
+          b.innerHTML = `${extSvg(p.icon)}<span></span>`;
+          b.querySelector("span").textContent = o.text != null ? String(o.text) : p.title;
+          extBar().appendChild(b);
+        } else {
+          b.className = "icon-btn ext-tb ext-panel-btn";
+          b.innerHTML = extSvg(p.icon) || `<span class="ext-tb-txt">${esc(p.title.slice(0, 2))}</span>`;
+          const actions = document.querySelector(".topbar .actions");
+          if (actions) actions.insertBefore(b, actions.querySelector(".vsep") || null);
+        }
+        p.button = b;
+      }
+      extPanels.list.push(p);
+      rt.items.push({ kind: "panneau", label: () => p.title });
+      const d = extTrack(rt, () => {
+        if (extPanels.shown === p) extPanelShow(null);
+        const i = extPanels.list.indexOf(p);
+        if (i >= 0) extPanels.list.splice(i, 1);
+        body.remove();
+        p.button?.remove();
+      });
+      p.handle = {
+        el: body,
+        get visible() { return extPanels.shown === p; },
+        show() { if (alive() && extPanels.list.includes(p)) extPanelShow(p); },
+        hide() { if (extPanels.shown === p) extPanelShow(null); },
+        toggle() { if (extPanels.shown === p) p.handle.hide(); else p.handle.show(); },
+        update(u = {}) {
+          if (u.title) p.title = String(u.title);
+          if (u.icon) p.icon = u.icon;
+          if (extPanels.shown === p) extPanelShow(p);
+        },
+        dispose: d.dispose,
+      };
+      return Object.freeze(p.handle);
+    },
+  };
+
+  /** Fenêtre web séparée de Notes (aucun accès à Notes depuis la page affichée). */
+  let browserOpened = false;
+  const browser = {
+    async open(url, o = {}) {
+      url = String(url || "").trim();
+      if (!/^https:\/\/[^\s/]+/i.test(url)) throw new Error("browser.open : adresse https:// seulement.");
+      if (!alive()) return;
+      await invoke("open_web_window", { url, title: o.title ? String(o.title) : null });
+      if (!browserOpened) {
+        browserOpened = true;
+        extTrack(rt, () => { invoke("close_web_window").catch(() => {}); });
+      }
+    },
+    close: () => invoke("close_web_window").catch(() => {}),
+  };
+
   const settings = {
     get: (key) => extGetSetting(ext, key),
     set: (key, value) => extSetSetting(ext, key, value),
@@ -573,7 +723,7 @@ function makeApi(rt) {
       if (!/^(https?:|mailto:)/i.test(String(url))) throw new Error("openUrl : adresse http(s) ou mailto seulement.");
       return invoke("open_url", { url: String(url) }).catch((e) => toast(String(e), "error"));
     },
-    commands, snippets, templates, tools, editor, project, fs, ui, statusBar, toolbar, settings, storage,
+    commands, snippets, templates, tools, editor, project, fs, ui, statusBar, toolbar, panels, browser, settings, storage,
     on(event, fn) {
       if (!exts.listeners[event]) throw new Error(`Évènement inconnu : « ${event} » (open, save, project, change, settings).`);
       fnOk(fn, `on("${event}")`);

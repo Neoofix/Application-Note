@@ -30,6 +30,15 @@ type Files = &'static [(&'static str, &'static str)];
 /// Elles sont mises à jour automatiquement quand Notes en livre une version plus récente.
 pub const OFFICIAL: &[(&str, Files)] = &[
     (
+        "neoofix.claude",
+        &[
+            ("manifest.json", include_str!("../extensions/claude/manifest.json")),
+            ("extension.js", include_str!("../extensions/claude/extension.js")),
+            ("README.md", include_str!("../extensions/claude/README.md")),
+            ("icon.svg", include_str!("../extensions/claude/icon.svg")),
+        ],
+    ),
+    (
         "neoofix.minecraft",
         &[
             ("manifest.json", include_str!("../extensions/minecraft/manifest.json")),
@@ -1022,6 +1031,13 @@ mod tests {
         let mc = install_official(&root, "neoofix.minecraft").unwrap();
         assert!(mc.official && mc.error.is_none() && mc.code.contains("notes.templates.add"), "{:?}", mc.error);
         assert!(catalog(&root).iter().find(|e| e.id == "neoofix.minecraft").unwrap().installed);
+        // Claude : panneau, fenêtre web, réglages (modèle par défaut parmi les choix proposés)
+        let cl = install_official(&root, "neoofix.claude").unwrap();
+        assert!(cl.official && cl.error.is_none(), "{:?}", cl.error);
+        assert!(cl.code.contains("notes.panels.create") && cl.code.contains("notes.browser.open"));
+        let modele = cl.settings.iter().find(|s| s.id == "modele").unwrap();
+        assert!(modele.options.iter().any(|o| Some(o.value.as_str()) == modele.default.as_str()));
+        uninstall(&root, "neoofix.claude").unwrap();
 
         // une extension créée par l'utilisateur : valide, avec ses réglages
         let dir = create(&root, "Mes outils é").unwrap();

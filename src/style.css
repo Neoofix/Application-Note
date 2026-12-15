@@ -1170,6 +1170,27 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .ext-item.on { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .ext-tb-txt { font-size: 13px; font-weight: 700; }
 @media (max-width: 1060px) { .ext-item svg.ic { display: none; } .ext-item { padding: 0 9px; } }
+.icon-btn.ext-panel-btn.on { background: var(--accent-soft); color: var(--accent-text); }
+
+/* panneau des extensions (notes.panels), à droite de l'éditeur ; une 3e colonne de .app */
+.app.with-panel { grid-template-columns: 290px minmax(0, 1fr) auto; }
+@media (max-width: 900px) { .app.with-panel { grid-template-columns: 240px minmax(0, 1fr) auto; } }
+.ext-panel {
+  /* l'éditeur garde au moins ~500 px : le panneau rétrécit avec la fenêtre (260 px au moins) */
+  position: relative; display: flex; flex-direction: column; width: min(var(--ext-panel-w, 380px), max(260px, calc(100vw - 790px))); min-width: 0; min-height: 0; height: 100vh;
+  background: var(--side); border-left: 1px solid var(--line-2); color: var(--text);
+}
+.ext-panel[hidden] { display: none; }
+.ext-panel-grip { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: ew-resize; z-index: 3; }
+.ext-panel-grip:hover, .ext-panel.resizing .ext-panel-grip { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+.ext-panel.resizing { user-select: none; }
+.ext-panel-head { display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 10px 0 16px; flex: none; border-bottom: 1px solid var(--line); }
+.ext-panel-ic { display: grid; place-items: center; color: var(--accent-text); }
+.ext-panel-ic svg.ic { width: 17px; height: 17px; }
+.ext-panel-title { flex: 1; min-width: 0; font: 600 14px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-panel-bodies { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ext-panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; user-select: text; }
+.ext-panel-body[hidden] { display: none; }
 
 /* fenêtres des extensions */
 .ext-pre { white-space: pre-line; }

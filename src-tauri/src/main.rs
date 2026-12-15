@@ -9,6 +9,7 @@ mod run;
 mod store;
 mod txt;
 mod update;
+mod web;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -812,6 +813,19 @@ fn open_url(url: String) -> Result<(), String> {
     windows::open_url(&url).map_err(|e| format!("Impossible d'ouvrir le lien : {e}"))
 }
 
+/// Fenêtre web séparée (`notes.browser.open` des extensions, ex. claude.ai) : https seulement,
+/// sans aucun accès aux commandes de Notes (voir `web.rs`). Asynchrone : créer une fenêtre
+/// depuis une commande synchrone bloque sous Windows.
+#[tauri::command]
+async fn open_web_window(app: AppHandle, url: String, title: Option<String>) -> Result<(), String> {
+    web::open(&app, &url, title.as_deref())
+}
+
+#[tauri::command]
+async fn close_web_window(app: AppHandle) {
+    web::close(&app);
+}
+
 #[tauri::command]
 fn default_app_status() -> DefaultApp {
     DefaultApp { supported: cfg!(windows), is_default: windows::is_default() }
@@ -1023,6 +1037,13 @@ fn main() {
             if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::CloseRequested { .. }) {
                 remember_window(window, matches!(event, WindowEvent::CloseRequested { .. }));
             }
+            if window.label() != "main" {
+                return;
+            }
+            // la fenêtre principale fermée : la fenêtre web (claude.ai…) se ferme aussi
+            if matches!(event, WindowEvent::Destroyed) {
+                web::close(window.app_handle());
+            }
             // glisser-déposer de fichiers .txt dans la fenêtre
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
                 // déposés sur l'arbre d'un projet : copiés dans le dossier visé
@@ -1113,6 +1134,8 @@ fn main() {
             show_in_folder,
             pick_save_dir,
             open_url,
+            open_web_window,
+            close_web_window,
             default_app_status,
             make_default_app,
             check_update,
