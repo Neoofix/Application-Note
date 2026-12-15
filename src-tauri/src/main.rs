@@ -343,42 +343,72 @@ fn start_steps(app: &AppHandle, steps: Vec<(PathBuf, Vec<std::ffi::OsString>)>, 
     );
 }
 
+/// Ce qui a été lancé : sert à l'interface pour ouvrir les fichiers cités dans les erreurs.
+#[derive(Serialize)]
+struct RunInfo {
+    file: String,
+    cwd: String,
+    /// Fichier temporaire d'une note pas encore enregistrée.
+    temp: bool,
+}
+
 /// Lance le code de la note. Une note pas encore enregistrée est lancée depuis un fichier temporaire.
+/// `args` : arguments du programme, tapés comme dans une console (`a "b c"`).
 #[tauri::command]
-fn run_code(app: AppHandle, db: State<Db>, id: u64, text: String, fenetre: Option<bool>) -> Result<(), String> {
+fn run_code(app: AppHandle, db: State<Db>, id: u64, text: String, fenetre: Option<bool>, args: Option<String>) -> Result<RunInfo, String> {
     let (path, ext, title) = {
         let store = lock(&db);
         let n = store.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
         (n.path.clone(), n.ext.clone(), n.title.clone())
     };
     let work = std::env::temp_dir().join("notes-execution");
-    let file = match path.map(PathBuf::from).filter(|p| p.exists()) {
-        Some(p) => p,
+    let (file, temp) = match path.map(PathBuf::from).filter(|p| p.exists()) {
+        Some(p) => (p, false),
         None => {
             let ext = ext.unwrap_or_else(|| "txt".into());
             let dir = work.join(id.to_string());
-            let _ = std::fs::create_dir_all(&dir);
+            // un seul fichier dans le dossier (un ancien titre laisserait un 2e fichier, compilé avec)
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).map_err(|e| format!("Impossible de préparer l'exécution : {e}"))?;
             let stem = store::stem_for(&title, &ext);
             let f = dir.join(format!("{stem}.{ext}"));
-            std::fs::write(&f, text).map_err(|e| e.to_string())?;
-            f
+            std::fs::write(&f, text).map_err(|e| format!("Impossible de préparer l'exécution : {e}"))?;
+            (f, true)
         }
     };
     let ext = file.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let cwd = file.parent().map(Path::to_path_buf).unwrap_or_else(|| work.clone());
+    let info = RunInfo { file: file.to_string_lossy().into_owned(), cwd: cwd.to_string_lossy().into_owned(), temp };
     if matches!(ext.as_str(), "html" | "htm" | "svg") {
-        return open_external(file.to_string_lossy().into_owned());
+        return open_external(file.to_string_lossy().into_owned()).map(|_| info);
     }
     let build = work.join("compilation");
     let _ = std::fs::create_dir_all(&build);
     let sys_path = run::fresh_path();
-    let steps = run::plan(&file, &build, &sys_path)?;
-    let cwd = file.parent().map(Path::to_path_buf).unwrap_or(build);
+    let mut steps = run::plan(&file, &build, &sys_path)?;
+    run::add_program_args(&mut steps, run::split_args(args.as_deref().unwrap_or("")));
     if fenetre == Some(true) {
         let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        return run::start_in_window(&steps, &cwd, &sys_path, &name);
+        run::start_in_window(&steps, &cwd, &sys_path, &name)?;
+        return Ok(info);
     }
     start_steps(&app, steps, cwd, sys_path);
-    Ok(())
+    Ok(info)
+}
+
+/// Fichier cité dans une erreur de la console (chemin complet, ou None s'il n'existe pas).
+#[tauri::command]
+async fn run_resolve(cwd: String, file: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || run::resolve(Path::new(&cwd), &file).map(|p| p.to_string_lossy().into_owned()))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Fin de l'entrée du programme (Ctrl+Z dans la console).
+#[tauri::command]
+fn run_eof(runner: State<run::Runner>) -> bool {
+    runner.close_input()
 }
 
 /* ------------------------------ commandes de projet ------------------------------ */
@@ -1015,6 +1045,8 @@ fn main() {
             run_code,
             run_stop,
             run_input,
+            run_eof,
+            run_resolve,
             project_create_from,
             project_commands,
             project_run,

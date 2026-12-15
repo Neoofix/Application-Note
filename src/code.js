@@ -34,8 +34,10 @@ const NotesCode = (() => {
 
   const JS_KW = "break case catch class const continue debugger default delete do else export extends finally for from function if import in instanceof let new of return super switch this throw try typeof var void while with yield async await static get set as";
   const JS_LIT = "true false null undefined NaN Infinity";
+  /** Expression régulière /…/g : seulement là où une valeur est attendue (pas après un nombre ou un nom). */
+  const JS_RE = /(?<=(?:^|[(,=:[!&|?{};+\-*%<>~^]|\breturn|\btypeof|\bcase|\byield)[ \t]*)\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[dgimsuyv]*/my;
   const jsRules = (extraKw = "", types = null) => [
-    [LINE_C, "com"], [BLOCK_C, "com"], [BT, "str"], [DQ, "str"], [SQ, "str"], [NUM, "num"],
+    [LINE_C, "com"], [BLOCK_C, "com"], [JS_RE, "str"], [BT, "str"], [DQ, "str"], [SQ, "str"], [NUM, "num"],
     [kw(JS_KW + " " + extraKw), "kw"], [kw(JS_LIT), "lit"], ...(types ? [[kw(types), "type"]] : []),
     [kw("console window document Math JSON Object Array String Number Promise require module exports process"), "bi"],
     [FN, "fn"], [TYPE, "type"], [OP, "op"], [PUNC, "punc"],
@@ -46,43 +48,46 @@ const NotesCode = (() => {
     [/<\/?[\w:.-]+/y, "tag"], [/\/?>/y, "tag"], [/[\w:@.#-]+(?=\s*=)/y, "attr"],
     [/"[^"]*"?|'[^']*'?/y, "str"], [/=/y, "punc"], [/[\w:@.#-]+/y, "attr"],
   ];
-  const tagHtml = (t) => tokenize(t, TAG_RULES);
+  const TAG_LANG = { rules: TAG_RULES };
+  const tagTokens = (t) => tokens(t, TAG_LANG);
   const markupRules = (embed) => [
     [/<!--[\s\S]*?(?:-->|(?![\s\S]))/y, "com"],
     [/<!\[CDATA\[[\s\S]*?(?:\]\]>|(?![\s\S]))/y, "str"],
     [/<![^>]*>?|<\?[\s\S]*?(?:\?>|(?![\s\S]))/y, "meta"],
     ...(embed ? [
-      [/(<script\b[^>]*>)([\s\S]*?)(?=<\/script>|(?![\s\S]))/iy, (m) => tagHtml(m[1]) + highlight(m[2], "js")],
-      [/(<style\b[^>]*>)([\s\S]*?)(?=<\/style>|(?![\s\S]))/iy, (m) => tagHtml(m[1]) + highlight(m[2], "css")],
+      [/(<script\b[^>]*>)([\s\S]*?)(?=<\/script>|(?![\s\S]))/iy, (m) => [...tagTokens(m[1]), ...tokens(m[2], "js")]],
+      [/(<style\b[^>]*>)([\s\S]*?)(?=<\/style>|(?![\s\S]))/iy, (m) => [...tagTokens(m[1]), ...tokens(m[2], "css")]],
     ] : []),
-    [/<\/?[\w:.-]+(?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"?|'[^']*'?|[^\s>]+))?)*\s*\/?>?/y, (m) => tagHtml(m[0])],
+    [/<\/?[\w:.-]+(?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"?|'[^']*'?|[^\s>]+))?)*\s*\/?>?/y, (m) => tagTokens(m[0])],
     [/&[#\w]+;/y, "num"],
   ];
 
   /* ---------- Markdown ---------- */
   const mdFence = (m) => {
     const lang = LANG_BY_EXT[(m[1] || "").toLowerCase()];
-    if (!lang || !m[2]) return `<span class="t-str">${esc(m[0])}</span>`;
-    return `<span class="t-meta">${esc(m[0].slice(0, m[0].length - m[2].length - m[3].length))}</span>`
-      + highlight(m[2], lang) + `<span class="t-meta">${esc(m[3])}</span>`;
+    if (!lang || !m[2]) return [["str", m[0]]];
+    return [["meta", m[0].slice(0, m[0].length - m[2].length - m[3].length)], ...tokens(m[2], lang), ["meta", m[3]]];
   };
 
   /* ---------- CSV : une couleur par colonne ---------- */
-  function csvHtml(text) {
-    const sep = (text.slice(0, 2000).match(/\t/g) || []).length > 2 ? "\t" : (text.slice(0, 2000).match(/;/g) || []).length > (text.slice(0, 2000).match(/,/g) || []).length ? ";" : ",";
-    let out = "", col = 0, i = 0, field = "", quoted = false;
-    const flush = () => { if (field) out += `<span class="t-c${col % 6}">${esc(field)}</span>`; field = ""; };
-    for (; i < text.length; i++) {
+  function csvScan(text, from, emit, stop) {
+    const head = text.slice(0, 2000), count = (re) => (head.match(re) || []).length;
+    const sep = count(/\t/g) > 2 ? "\t" : count(/;/g) > count(/,/g) ? ";" : ",";
+    let col = 0, quoted = false, field = from;
+    const n = text.length;
+    for (let i = from; i < n; i++) {
       const c = text[i];
       if (c === '"') quoted = !quoted;
-      if (!quoted && (c === sep || c === "\n")) {
-        flush();
-        out += c === "\n" ? "\n" : `<span class="t-punc">${esc(c)}</span>`;
-        col = c === "\n" ? 0 : col + 1;
-      } else field += c;
+      if (quoted || (c !== sep && c !== "\n")) continue;
+      if (i > field) emit(`c${col % 6}`, field, i);
+      if (c === "\n") {
+        emit("", i, i + 1);
+        col = 0;
+        if (i + 1 < n && stop && stop(i + 1)) return;
+      } else { emit("punc", i, i + 1); col++; }
+      field = i + 1;
     }
-    flush();
-    return out;
+    if (n > field) emit(`c${col % 6}`, field, n);
   }
 
   /* ---------- Langages ---------- */
@@ -105,16 +110,16 @@ const NotesCode = (() => {
       [kw("print len range int str float list dict set tuple open input type isinstance enumerate zip map filter sorted sum min max abs round super object bool bytes format repr iter next any all reversed Exception ValueError TypeError KeyError"), "bi"],
       [FN, "fn"], [TYPE, "type"], [OP, "op"], [PUNC, "punc"]], comment: "#", colon: true, indent: 4 },
     rust: { name: "Rust", rules: [
-      [LINE_C, "com"], [BLOCK_C, "com"], [/r#*"[\s\S]*?"#*/y, "str"], [/b?"(?:\\[\s\S]|[^"\\])*"?/y, "str"],
-      [/b?'(?:\\.|[^\\'\n])'/y, "str"], [/'[a-z_]\w*/y, "meta"], [/#!?\[[^\]\n]*\]?/y, "meta"], [/[a-z_]\w*!/y, "fn"], [NUM, "num"],
+      [LINE_C, "com"], [BLOCK_C, "com"], [/b?r(#*)"[\s\S]*?(?:"\1|(?![\s\S]))/y, "str"], [/b?"(?:\\[\s\S]|[^"\\])*"?/y, "str"],
+      [/b?'(?:\\(?:u\{[\da-fA-F_]{1,8}\}|x[\da-fA-F]{2}|.)|[^\\'\n])'/y, "str"], [/'[a-z_]\w*/y, "meta"], [/#!?\[[^\]\n]*\]?/y, "meta"], [/[a-z_]\w*!/y, "fn"], [NUM, "num"],
       [kw("as async await break const continue crate dyn else enum extern fn for if impl in let loop match mod move mut pub ref return self static struct super trait type unsafe use where while"), "kw"],
       [kw("true false None Some Ok Err Self"), "lit"],
       [kw("i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str String Vec Option Result Box HashMap"), "type"],
       [FN, "fn"], [TYPE, "type"], [OP, "op"], [PUNC, "punc"]], comment: "//", quotes: "\"" },
     c: { name: "C", rules: clike(C_KW, "true false NULL", C_TYPES, PRE), comment: "//" },
     cpp: { name: "C++", rules: clike(CPP_KW, "true false NULL nullptr", C_TYPES + " std string vector map set auto unique_ptr shared_ptr", PRE), comment: "//" },
-    cs: { name: "C#", rules: clike("abstract as base break case catch checked class const continue default delegate do else enum event explicit extern finally fixed for foreach goto if implicit in interface internal is lock namespace new operator out override params private protected public readonly ref return sealed sizeof stackalloc static struct switch this throw try typeof unchecked unsafe using virtual volatile while var async await get set value yield record init", "true false null", "bool byte char decimal double float int long object sbyte short string uint ulong ushort void dynamic", [[/[$@]{1,2}"(?:""|\\.|[^"\\])*"?/y, "str"], [/#\s*[a-z]+/y, "meta"]]), comment: "//" },
-    java: { name: "Java", rules: clike("abstract assert break case catch class const continue default do else enum extends final finally for goto if implements import instanceof interface native new package private protected public return static strictfp super switch synchronized this throw throws transient try volatile while var record sealed permits yield", "true false null", "boolean byte char double float int long short void String", [[/@\w+/y, "meta"]]), comment: "//" },
+    cs: { name: "C#", rules: clike("abstract as base break case catch checked class const continue default delegate do else enum event explicit extern finally fixed for foreach goto if implicit in interface internal is lock namespace new operator out override params private protected public readonly ref return sealed sizeof stackalloc static struct switch this throw try typeof unchecked unsafe using virtual volatile while var async await get set value yield record init", "true false null", "bool byte char decimal double float int long object sbyte short string uint ulong ushort void dynamic", [[/\$*"""[\s\S]*?(?:"""|(?![\s\S]))/y, "str"], [/(?:@\$?|\$@)"(?:""|[^"])*"?/y, "str"], [/\$"(?:\\.|[^"\\\n])*"?/y, "str"], [/#\s*[a-z]+/y, "meta"]]), comment: "//" },
+    java: { name: "Java", rules: clike("abstract assert break case catch class const continue default do else enum extends final finally for goto if implements import instanceof interface native new package private protected public return static strictfp super switch synchronized this throw throws transient try volatile while var record sealed permits yield", "true false null", "boolean byte char double float int long short void String", [[/"""[\s\S]*?(?:"""|(?![\s\S]))/y, "str"], [/@\w+/y, "meta"]]), comment: "//" },
     kotlin: { name: "Kotlin", rules: clike("as break class continue do else for fun if in interface is object package return super this throw try typealias typeof val var when while by catch constructor finally get import init set where data sealed open override private protected public internal companion lateinit suspend", "true false null", "Int Long Double Float Boolean String Char Unit Any", [[/@\w+/y, "meta"], [/"""[\s\S]*?(?:"""|(?![\s\S]))/y, "str"]]), comment: "//", quotes: "\"" },
     swift: { name: "Swift", rules: clike("associatedtype class deinit enum extension fileprivate func import init inout internal let open operator private protocol public rethrows static struct subscript typealias var break case continue default defer do else fallthrough for guard if in repeat return switch where while as catch is super self throw throws try async await", "true false nil", "Int Double Float Bool String Character Array Dictionary", [[/@\w+/y, "meta"]]), comment: "//", quotes: "\"" },
     dart: { name: "Dart", rules: clike("abstract as assert async await break case catch class const continue default do else enum export extends extension external factory final finally for get if implements import in is late library mixin new on operator part required rethrow return set static super switch this throw try typedef var while with yield", "true false null", "int double num bool String List Map Set void dynamic Future", [[/@\w+/y, "meta"]]), comment: "//" },
@@ -178,7 +183,33 @@ const NotesCode = (() => {
       [/\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?/y, "num"],
       [/\b\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?\b/y, "num"], [/\[[^\]\n]*\]/y, "meta"], [DQ, "str"],
       [/\b(?:https?:\/\/|www\.)\S+/y, "fn"], [/\b\d+(?:\.\d+)*\b/y, "num"]], prose: true },
-    csv: { name: "CSV", html: csvHtml, prose: true },
+    csv: { name: "CSV", scan: csvScan, prose: true },
+    make: { name: "Makefile", rules: [
+      [HASH_C, "com"], [/(?<=^)[\w.%/$() -]+(?=:(?!=))/my, "fn"], [/(?<=^[ \t]*)[\w.]+(?=[ \t]*[:+?]?=)/my, "var"],
+      [/\$[@<^?*%]|\$\([^)\n]*\)?|\$\{[^}\n]*\}?/y, "var"], [DQ, "str"], [SQ, "str"],
+      [kw("ifeq ifneq ifdef ifndef else endif include define endef export override"), "kw"], [/[:+?]?=/y, "op"]], comment: "#", tabs: true },
+    diff: { name: "Diff", rules: [
+      [/(?<=^)(?:\+\+\+|---|diff |index ).*/my, "head"], [/(?<=^)@@.*/my, "meta"], [/(?<=^)\+.*/my, "str"], [/(?<=^)-.*/my, "var"]], prose: true },
+    r: { name: "R", rules: [
+      [HASH_C, "com"], [DQ_ML, "str"], [/'(?:\\[\s\S]|[^'\\])*'?/y, "str"], [NUM, "num"],
+      [kw("if else repeat while function for in next break return library require switch"), "kw"],
+      [kw("TRUE FALSE NULL NA NaN Inf T F"), "lit"], [/<<?-|->>?/y, "op"], [FN, "fn"], [OP, "op"], [PUNC, "punc"]], comment: "#" },
+    perl: { name: "Perl", rules: [
+      [/(?<=^)=[a-z][\s\S]*?(?:^=cut\b.*|(?![\s\S]))/my, "com"], [HASH_C, "com"], [DQ_ML, "str"], [/'(?:\\[\s\S]|[^'\\])*'?/y, "str"],
+      [/[$@%][\w:]+|\$\{[^}\n]*\}/y, "var"], [NUM, "num"],
+      [kw("my our local sub if elsif else unless while until for foreach do last next redo return use require package and or not eq ne lt gt le ge cmp"), "kw"],
+      [kw("print printf say chomp split join push pop shift unshift keys values open close die warn"), "bi"], [FN, "fn"], [OP, "op"], [PUNC, "punc"]], comment: "#" },
+    vb: { name: "Visual Basic", rules: [
+      [/(?:'|\bREM\b).*/iy, "com"], [/"(?:""|[^"\n])*"?/y, "str"], [NUM, "num"],
+      [kw("and as boolean byref byte byval call case catch class const dim do double each else elseif end enum exit false for function get goto handles if imports in inherits integer is let long loop me mod module new next not nothing of on option or private property protected public redim return select set shared short single static step string structure sub then throw to true try until using wend while with xor", "i"), "kw"],
+      [FN, "fn"], [OP, "op"], [PUNC, "punc"]], comment: "'", quotes: "\"" },
+    scala: { name: "Scala", rules: clike("abstract case catch class def do else extends final finally for forSome if implicit import lazy match new object override package private protected return sealed super this throw trait try type val var while with yield given using enum then", "true false null", "Int Long Double Float Boolean String Char Unit Any Nothing", [[/"""[\s\S]*?(?:"""|(?![\s\S]))/y, "str"], [/@\w+/y, "meta"]]), comment: "//", quotes: "\"" },
+    groovy: { name: "Groovy", rules: clike("abstract as assert break case catch class def default do else enum extends final finally for if implements import in instanceof interface new package private protected public return static super switch this throw throws trait try var while", "true false null", "int long double float boolean String void", [[/"""[\s\S]*?(?:"""|(?![\s\S]))/y, "str"], [/'''[\s\S]*?(?:'''|(?![\s\S]))/y, "str"], [/@\w+/y, "meta"]]), comment: "//" },
+    zig: { name: "Zig", rules: clike("addrspace align allowzero and anyframe anytype asm async await break callconv catch comptime const continue defer else enum errdefer error export extern fn for if inline noalias noinline nosuspend opaque or orelse packed pub resume return linksection struct suspend switch test threadlocal try union unreachable usingnamespace var volatile while", "true false null undefined", "i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32 f64 bool void type anyerror", [[/@\w+/y, "fn"], [/\\\\.*/y, "str"]]), comment: "//", quotes: "\"" },
+    haskell: { name: "Haskell", rules: [
+      [/\{-[\s\S]*?(?:-\}|(?![\s\S]))/y, "com"], [/--.*/y, "com"], [DQ, "str"], [/'(?:\\.|[^\\'\n])'/y, "str"], [NUM, "num"],
+      [kw("case class data default deriving do else if import in infix infixl infixr instance let module newtype of then type where"), "kw"],
+      [kw("True False Nothing Just"), "lit"], [TYPE, "type"], [OP, "op"], [PUNC, "punc"]], comment: "--", quotes: "\"" },
     text: { name: "Texte brut", rules: [], prose: true },
   };
   for (const [id, l] of Object.entries(L)) {
@@ -201,8 +232,14 @@ const NotesCode = (() => {
     toml: "ini", ini: "ini", cfg: "ini", conf: "ini", properties: "ini", env: "ini", gitconfig: "ini", editorconfig: "ini", inf: "ini", reg: "ini", gitignore: "ini",
     sql: "sql", sh: "sh", bash: "sh", zsh: "sh", ps1: "ps1", psm1: "ps1", psd1: "ps1", bat: "bat", cmd: "bat",
     lua: "lua", rb: "ruby", ruby: "ruby", md: "md", markdown: "md", log: "log", csv: "csv", tsv: "csv",
+    mk: "make", mak: "make", make: "make", makefile: "make", diff: "diff", patch: "diff", r: "r", pl: "perl", pm: "perl", perl: "perl",
+    vb: "vb", vbs: "vb", bas: "vb", scala: "scala", sc: "scala", groovy: "groovy", gradle: "groovy", zig: "zig", hs: "haskell", haskell: "haskell",
+    gemspec: "ruby", rake: "ruby", cmake: "sh", dockerfile: "sh",
   };
-  const BY_NAME = { makefile: "sh", dockerfile: "sh", ".gitignore": "ini", ".env": "ini", ".editorconfig": "ini" };
+  const BY_NAME = {
+    makefile: "make", gnumakefile: "make", dockerfile: "sh", "cmakelists.txt": "sh", gemfile: "ruby", rakefile: "ruby", jenkinsfile: "groovy",
+    ".gitignore": "ini", ".gitattributes": "ini", ".env": "ini", ".editorconfig": "ini", ".npmrc": "ini", ".bashrc": "sh", ".profile": "sh",
+  };
 
   /** Langage d'un fichier d'après son nom ou son extension. */
   function langFor(name) {
@@ -249,38 +286,104 @@ const NotesCode = (() => {
   };
   SNIPPETS.ts = SNIPPETS.js;
 
-  /* ---------- Coloration ---------- */
+  /* ---------- Coloration ----------
+     `scan` découpe le texte en morceaux colorés à partir d'une position ; il s'arrête
+     de lui-même (`stop`) quand la suite est identique à la coloration précédente :
+     après une frappe, seules quelques lignes sont recolorées. */
   const CHUNK = /[A-Za-z_$\u00C0-\uFFFF][\w$\u00C0-\uFFFF]*|[ \t]+|\n|[\s\S]/y;
-  function tokenize(text, rules) {
-    let out = "", plain = "", i = 0;
+  /** Texte brut (ou trop gros pour être coloré) : une ligne = un morceau. */
+  function plainScan(text, from, emit, stop) {
     const n = text.length;
+    for (let i = from; i < n;) {
+      if (i > from && stop && stop(i)) return;
+      let j = text.indexOf("\n", i);
+      j = j < 0 ? n : j + 1;
+      emit("", i, j);
+      i = j;
+    }
+  }
+  /** Parcourt `text` depuis `from` : emit(classe, début, fin) ("" = sans couleur).
+      `stop(i)` est appelé à chaque début de ligne qui n'est pas au milieu d'un morceau. */
+  function scan(text, from, l, emit, stop) {
+    if (l.scan) return l.scan(text, from, emit, stop);
+    const rules = l.rules || [];
+    if (!rules.length) return plainScan(text, from, emit, stop);
+    const n = text.length;
+    let i = from, plain = -1;
     outer: while (i < n) {
+      if (i > from && text.charCodeAt(i - 1) === 10) {
+        if (plain >= 0) { emit("", plain, i); plain = -1; }
+        if (stop && stop(i)) return;
+      }
       for (const [re, cls] of rules) {
         re.lastIndex = i;
         const m = re.exec(text);
         if (m && m[0].length) {
-          if (plain) { out += esc(plain); plain = ""; }
-          out += typeof cls === "function" ? cls(m) : `<span class="t-${cls}">${esc(m[0])}</span>`;
+          if (plain >= 0) { emit("", plain, i); plain = -1; }
+          if (typeof cls === "function") {
+            let p = i;
+            for (const [c, t] of cls(m)) { if (t) emit(c, p, p + t.length); p += t.length; }
+          } else emit(cls, i, i + m[0].length);
           i += m[0].length;
           continue outer;
         }
       }
       CHUNK.lastIndex = i;
-      const c = CHUNK.exec(text)[0];
-      plain += c;
-      i += c.length;
+      if (plain < 0) plain = i;
+      i += CHUNK.exec(text)[0].length;
     }
-    return out + esc(plain);
+    if (plain >= 0) emit("", plain, n);
+  }
+  /** Morceaux [classe, texte] (pour les langages inclus : script dans du HTML, bloc de code Markdown…). */
+  function tokens(text, lang) {
+    const l = typeof lang === "string" ? L[lang] : lang;
+    if (!l) return [["", text]];
+    const out = [];
+    scan(text, 0, l, (c, s, e) => out.push([c, text.slice(s, e)]));
+    return out;
+  }
+  /** Construit le HTML ligne par ligne. `lines`/`clean` peuvent déjà contenir le début. */
+  function lineBuilder(text, lines, clean) {
+    let cur = "";
+    return {
+      emit(cls, s, e) {
+        let a = s;
+        for (;;) {
+          const nl = text.indexOf("\n", a);
+          const b = nl < 0 || nl >= e ? e : nl;
+          if (b > a) cur += cls ? `<span class="t-${cls}">${esc(text.slice(a, b))}</span>` : esc(text.slice(a, b));
+          if (b === e) break;
+          lines.push(cur);
+          cur = "";
+          a = b + 1;
+          if (a >= e) break;
+        }
+      },
+      /** Début de ligne propre (aucun morceau à cheval) : la ligne `lines.length` commence ici. */
+      mark() { clean[lines.length] = true; },
+      end() { lines.push(cur); },
+    };
   }
   function highlight(text, lang) {
     const l = typeof lang === "string" ? L[lang] : lang;
     if (!l) return esc(text);
-    if (l.html) return l.html(text);
-    return l.rules.length ? tokenize(text, l.rules) : esc(text);
+    const lines = [], b = lineBuilder(text, lines, []);
+    scan(text, 0, l, b.emit, null);
+    b.end();
+    return lines.join("\n");
   }
 
   /* ================== L'éditeur ================== */
-  const HL_LIMIT = 250000; // au-delà, pas de couleurs (le texte reste éditable)
+  const HL_LIMIT = 1000000; // au-delà, pas de couleurs (le texte reste éditable)
+  const PLAIN = { id: "plain", rules: [] };
+  /** Ligne contenant la position `pos` (recherche dans les débuts de ligne). */
+  const lineIn = (st, pos) => {
+    let lo = 0, hi = st.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (st[mid] <= pos) lo = mid; else hi = mid - 1; }
+    return lo;
+  };
+  const prefs = (() => { try { return JSON.parse(localStorage.getItem("notes.code") || "{}") || {}; } catch { return {}; } })();
+  const savePrefs = () => { try { localStorage.setItem("notes.code", JSON.stringify(prefs)); } catch { /* stockage plein */ } };
   const PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"', "'": "'", "`": "`" };
   const CLOSERS = new Set([")", "]", "}", '"', "'", "`"]);
   const VOID_TAGS = /^(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i;
@@ -322,54 +425,195 @@ const NotesCode = (() => {
 
     let lang = L.text, unit = "    ", tabs = false;
     let starts = [0];            // début de chaque ligne
-    let lh = 20, cw = 8, padT = 12, padL = 16, tabSize = 4;
+    let lh = 20, cw = 8, padT = 12, padL = 16, padR = 18, tabSize = 4;
+    // coloration ligne par ligne (HTML de chaque ligne, et lignes qui ne commencent pas au milieu d'un commentaire…)
+    let hlText = null, hlLang = null, hlLines = [""], hlClean = [true];
+    let win = { a: 0, b: 0 };    // lignes affichées (seules les lignes visibles sont dans la page)
+    let errLines = new Map();     // erreurs signalées par la console : ligne -> message
+    let wrap = false;             // retour à la ligne automatique
     let activeLine = -1;
     let matches = [], mIdx = -1, caseSens = false;
     let acOn = true, acItems = [], acIdx = 0, acStart = 0;
 
     function measure() {
+      // hauteur de ligne en pixels entiers : sinon les lignes du texte et du calque se décalent sur les longs fichiers
+      const fs = parseFloat(getComputedStyle(hl).fontSize) || 14;
+      host.style.setProperty("--code-lh", Math.round(fs * 1.6) + "px");
       const cs = getComputedStyle(hl);
       lh = parseFloat(cs.lineHeight) || 20;
       padT = parseFloat(cs.paddingTop) || 0;
       padL = parseFloat(cs.paddingLeft) || 0;
+      padR = parseFloat(cs.paddingRight) || 0;
       tabSize = parseInt(cs.tabSize, 10) || 4;
       cw = measureEl.getBoundingClientRect().width / 10 || 8;
     }
 
     /* --- positions --- */
-    const lineOf = (pos) => {
-      let lo = 0, hi = starts.length - 1;
-      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= pos) lo = mid; else hi = mid - 1; }
-      return lo;
-    };
+    const lineOf = (pos) => lineIn(starts, pos);
     const vcol = (from, to) => {
       const v = ta.value;
       let c = 0;
       for (let i = from; i < to; i++) c = v[i] === "\t" ? c + tabSize - (c % tabSize) : c + 1;
       return c;
     };
-    const xy = (pos) => { const l = lineOf(pos); return { line: l, col: vcol(starts[l], pos), x: padL + vcol(starts[l], pos) * cw, y: padT + l * lh }; };
+    const xy = (pos) => {
+      const l = lineOf(pos), col = vcol(starts[l], pos);
+      if (wrap) return xyWrap(pos, l, col);
+      return { line: l, col, x: padL + col * cw, y: padT + l * lh };
+    };
+    /** Retour à la ligne automatique : chaque ligne est un bloc, les positions sont mesurées dans la page. */
+    function rangeAt(div, a, b = a) {
+      const r = document.createRange();
+      const walk = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
+      let n = 0, node, startSet = false;
+      while ((node = walk.nextNode())) {
+        const len = node.data.length;
+        if (!startSet && a <= n + len) { r.setStart(node, a - n); startSet = true; }
+        if (startSet && b <= n + len) { r.setEnd(node, b - n); return r; }
+        n += len;
+      }
+      if (!startSet) { r.setStart(div, 0); r.setEnd(div, 0); } else r.setEnd(div, div.childNodes.length);
+      return r;
+    }
+    function xyWrap(pos, l, col) {
+      const div = hl.children[l];
+      if (!div) return { line: l, col, x: padL, y: padT + l * lh };
+      const top = hl.offsetTop + div.offsetTop;
+      if (pos === starts[l]) return { line: l, col, x: padL, y: top };
+      const rr = rangeAt(div, pos - starts[l]).getClientRects();
+      const rect = rr[rr.length - 1], base = div.getBoundingClientRect();
+      if (!rect) return { line: l, col, x: padL, y: top };
+      const row = Math.max(0, Math.floor((rect.top + rect.height / 2 - base.top) / lh));
+      return { line: l, col, x: padL + (rect.left - base.left), y: top + row * lh };
+    }
     const lineStart = (pos) => ta.value.lastIndexOf("\n", pos - 1) + 1;
     const lineEnd = (pos) => { const i = ta.value.indexOf("\n", pos); return i < 0 ? ta.value.length : i; };
     const caretPos = () => (ta.selectionDirection === "backward" ? ta.selectionStart : ta.selectionEnd);
 
+    /* --- coloration --- */
+    function recolor(v, oldStarts) {
+      const l = v.length <= HL_LIMIT ? lang : PLAIN;
+      if (hlText === v && hlLang === l) return;
+      if (hlText == null || hlLang !== l) {
+        const lines = [], clean = [true], b = lineBuilder(v, lines, clean);
+        scan(v, 0, l, b.emit, () => { b.mark(); return false; });
+        b.end();
+        hlText = v; hlLang = l; hlLines = lines; hlClean = clean;
+        return;
+      }
+      // partie modifiée : entre le début commun et la fin commune
+      const old = hlText, n0 = old.length, n1 = v.length, max = Math.min(n0, n1);
+      let a = 0;
+      while (a < max && old.charCodeAt(a) === v.charCodeAt(a)) a++;
+      let z = 0;
+      while (z < max - a && old.charCodeAt(n0 - 1 - z) === v.charCodeAt(n1 - 1 - z)) z++;
+      const delta = n1 - n0, changeEnd = n1 - z;
+      // on repart du début d'une ligne « propre » (pas au milieu d'un commentaire sur plusieurs lignes)
+      let r = lineIn(oldStarts, a);
+      while (r > 0 && !hlClean[r]) r--;
+      const oldLines = hlLines, oldClean = hlClean;
+      const lines = oldLines.slice(0, r), clean = oldClean.slice(0, r + 1);
+      const b = lineBuilder(v, lines, clean);
+      let joined = false;
+      scan(v, oldStarts[r], l, b.emit, (i) => {
+        b.mark();
+        if (i < changeEnd) return false;
+        // après la modification : si l'ancienne coloration repartait aussi d'ici, la suite est identique
+        const oi = i - delta, ol = lineIn(oldStarts, oi);
+        if (oldStarts[ol] !== oi || !oldClean[ol]) return false;
+        const k = lines.length;
+        for (let j = ol; j < oldLines.length; j++) { lines.push(oldLines[j]); if (oldClean[j]) clean[k + j - ol] = true; }
+        joined = true;
+        return true;
+      });
+      if (!joined) b.end();
+      hlText = v; hlLines = lines; hlClean = clean;
+    }
+
     /* --- affichage --- */
     function render() {
       const v = ta.value;
-      hl.innerHTML = (v.length <= HL_LIMIT ? highlight(v, lang) : esc(v)) + "\n";
-      const old = starts.length;
+      const oldStarts = starts;
       starts = [0];
       for (let i = v.indexOf("\n"); i >= 0; i = v.indexOf("\n", i + 1)) starts.push(i + 1);
-      if (starts.length !== old || !gutter.firstChild) renderGutter();
+      recolor(v, oldStarts);
+      if (oldStarts.length !== starts.length) gutter.style.minWidth = String(starts.length).length + 2.2 + "ch";
+      layoutSize();
+      paint(true);
       if (!find.hidden) runFind(false);
       updateCaret();
     }
-    function renderGutter() {
-      let h = "";
-      for (let i = 1; i <= starts.length; i++) h += `<span>${i}</span>`;
-      gutter.innerHTML = h;
-      gutter.style.minWidth = String(starts.length).length + 2.2 + "ch";
-      activeLine = -1;
+    /** Taille du contenu : la page ne contient que les lignes visibles, la zone garde la taille de tout le texte. */
+    function layoutSize() {
+      if (wrap) { area.style.height = area.style.width = ""; return; }
+      const v = ta.value, n = starts.length, tabbed = v.includes("\t");
+      let cols = 0;
+      for (let i = 0; i < n; i++) {
+        const a = starts[i], b = i + 1 < n ? starts[i + 1] - 1 : v.length;
+        if (b - a > cols) cols = b - a;
+        if (tabbed && (b - a) * tabSize > cols) cols = Math.max(cols, vcol(a, b));
+      }
+      area.style.height = Math.ceil(padT + n * lh + innerHeight * 0.45) + "px";
+      area.style.width = Math.ceil(padL + (cols + 2) * cw + padR) + "px";
+    }
+    /** Affiche les lignes visibles (et un peu autour) ; `force` : le texte a changé. */
+    function paint(force) {
+      if (wrap) return force && paintWrap();
+      const total = hlLines.length;
+      const top = scroll.scrollTop, h = scroll.clientHeight || 900;
+      const first = Math.max(0, Math.floor((top - padT) / lh)), last = Math.min(total, Math.ceil((top + h - padT) / lh) + 1);
+      if (!force && first >= win.a && last <= win.b) return;
+      const a = Math.max(0, first - 60), b = Math.min(total, last + 60);
+      win = { a, b };
+      hl.innerHTML = hlLines.slice(a, b).join("\n") + "\n";
+      hl.style.transform = a ? `translateY(${a * lh}px)` : "";
+      let g = "";
+      for (let i = a; i < b; i++) {
+        const e = errLines.get(i + 1);
+        g += `<span${i === activeLine ? ' class="on' + (e ? ' err"' : '"') : e ? ' class="err"' : ""}${e ? ` data-tip="${esc(e).replace(/"/g, "&quot;")}"` : ""}>${i + 1}</span>`;
+      }
+      gutter.innerHTML = g;
+      gutter.style.paddingTop = padT + a * lh + "px";
+    }
+    /** Retour à la ligne : toutes les lignes sont dans la page (une par bloc), on ne remplace que celles qui ont changé. */
+    let shown = [];
+    function paintWrap() {
+      if (hl.dataset.mode !== "wrap") { hl.dataset.mode = "wrap"; hl.textContent = ""; shown = []; hl.style.transform = ""; }
+      const next = hlLines, n0 = shown.length, n1 = next.length, max = Math.min(n0, n1);
+      let a = 0;
+      while (a < max && shown[a] === next[a]) a++;
+      let z = 0;
+      while (z < max - a && shown[n0 - 1 - z] === next[n1 - 1 - z]) z++;
+      const before = hl.children[n0 - z] || null;
+      for (let i = a; i < n0 - z; i++) hl.children[a].remove();
+      if (n1 - z > a) {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = next.slice(a, n1 - z).map((h) => `<div class="ln">${h}</div>`).join("");
+        hl.insertBefore(tpl.content, before);
+      }
+      shown = next.slice();
+      win = { a: 0, b: n1 };
+      // numéros de ligne à la hauteur de chaque ligne (une ligne longue occupe plusieurs rangées)
+      let g = "";
+      for (let i = 0; i < n1; i++) {
+        const h = hl.children[i].offsetHeight || lh, e = errLines.get(i + 1);
+        g += `<span style="height:${h}px"${i === activeLine ? ' class="on' + (e ? ' err"' : '"') : e ? ' class="err"' : ""}${e ? ` data-tip="${esc(e).replace(/"/g, "&quot;")}"` : ""}>${i + 1}</span>`;
+      }
+      gutter.innerHTML = g;
+      gutter.style.paddingTop = padT + "px";
+    }
+    function setWrap(on) {
+      on = !!on;
+      if (on === wrap) return;
+      wrap = on;
+      host.classList.toggle("wrap", wrap);
+      ta.setAttribute("wrap", wrap ? "soft" : "off");
+      hl.textContent = "";
+      delete hl.dataset.mode;
+      shown = [];
+      measure();
+      render();
+      reveal();
     }
     let caretQueued = false;
     function updateCaretSoon() {
@@ -379,11 +623,13 @@ const NotesCode = (() => {
     }
     function updateCaret() {
       const p = xy(caretPos());
-      cur.style.top = p.y + "px";
-      cur.style.height = lh + "px";
+      const div = wrap && hl.children[p.line];
+      cur.style.top = (div ? hl.offsetTop + div.offsetTop : p.y) + "px";
+      cur.style.height = (div ? div.offsetHeight || lh : lh) + "px";
       if (activeLine !== p.line) {
-        if (gutter.children[activeLine]) gutter.children[activeLine].classList.remove("on");
-        if (gutter.children[p.line]) gutter.children[p.line].classList.add("on");
+        const old = gutter.children[activeLine - win.a], now = gutter.children[p.line - win.a];
+        if (old) old.classList.remove("on");
+        if (now) now.classList.add("on");
         activeLine = p.line;
       }
       drawMarks();
@@ -393,6 +639,20 @@ const NotesCode = (() => {
       });
     }
     function box(pos, len, cls) {
+      if (wrap) {
+        const l = lineOf(pos), div = hl.children[l];
+        if (!div) return;
+        const base = div.getBoundingClientRect(), top = hl.offsetTop + div.offsetTop;
+        const end = Math.min(pos + len, l + 1 < starts.length ? starts[l + 1] - 1 : ta.value.length);
+        for (const r of rangeAt(div, pos - starts[l], Math.max(pos, end) - starts[l]).getClientRects()) {
+          const row = Math.max(0, Math.floor((r.top + r.height / 2 - base.top) / lh));
+          const d = document.createElement("div");
+          d.className = cls;
+          d.style.cssText = `top:${top + row * lh}px;left:${padL + r.left - base.left}px;height:${lh}px;width:${Math.max(2, r.width)}px`;
+          marks.appendChild(d);
+        }
+        return;
+      }
       const a = xy(pos);
       const d = document.createElement("div");
       d.className = cls;
@@ -418,9 +678,10 @@ const NotesCode = (() => {
         const top = scroll.scrollTop - 200, bottom = scroll.scrollTop + scroll.clientHeight + 200;
         const len = fq.value.length;
         let drawn = 0;
+        const vis = wrap ? null : [Math.floor((top - padT) / lh), Math.ceil((bottom - padT) / lh)];
         for (let i = 0; i < matches.length && drawn < 600; i++) {
-          const y = padT + lineOf(matches[i]) * lh;
-          if (y < top || y > bottom) continue;
+          if (vis) { const l = lineOf(matches[i]); if (l < vis[0] || l > vis[1]) continue; }
+          else { const y = xy(matches[i]).y; if (y < top || y > bottom) continue; }
           box(matches[i], len, i === mIdx ? "mk-find cur" : "mk-find");
           drawn++;
         }
@@ -527,12 +788,21 @@ const NotesCode = (() => {
       reveal();
       updateCaret();
     }
-    function duplicate() {
+    /** Copie les lignes sélectionnées en dessous (ou au-dessus : la sélection reste sur l'original). */
+    function duplicate(up = false) {
       const L0 = selLines(), block = L0.lines.join("\n");
       replace(L0.le, L0.le, "\n" + block);
-      ta.setSelectionRange(L0.s + block.length + 1, L0.e + block.length + 1);
+      if (up) ta.setSelectionRange(L0.s, L0.e);
+      else ta.setSelectionRange(L0.s + block.length + 1, L0.e + block.length + 1);
       reveal();
       updateCaret();
+    }
+    /** Ctrl+Entrée : nouvelle ligne en dessous (Ctrl+Maj+Entrée : au-dessus), avec l'indentation de la ligne. */
+    function lineAround(dir) {
+      const v = ta.value, s = ta.selectionStart, ls = lineStart(s), le = lineEnd(s);
+      const indent = v.slice(ls).match(/^[ \t]*/)[0];
+      if (dir > 0) replace(le, le, "\n" + indent, le + 1 + indent.length);
+      else replace(ls, ls, indent + "\n", ls + indent.length);
     }
     function deleteLines() {
       const v = ta.value, L0 = selLines();
@@ -585,12 +855,19 @@ const NotesCode = (() => {
         else if (k === "/" || k === ":" || e.code === "Slash") { e.preventDefault(); toggleComment(); }
         else if (lk === "d") { e.preventDefault(); duplicate(); }
         else if (lk === "k" && e.shiftKey) { e.preventDefault(); deleteLines(); }
+        else if (k === "Enter") { e.preventDefault(); lineAround(e.shiftKey ? -1 : 1); }
+        else if (lk === "l" && !e.shiftKey) { e.preventDefault(); const L0 = selLines(); ta.setSelectionRange(L0.ls, Math.min(v.length, L0.le + 1)); updateCaret(); }
+        else if (k === "+" || k === "=" || e.code === "NumpadAdd") { e.preventDefault(); api.zoom(1); }
+        else if (k === "-" || e.code === "NumpadSubtract") { e.preventDefault(); api.zoom(-1); }
+        else if (k === "0" || e.code === "Numpad0") { e.preventDefault(); api.zoom(0); }
         else if (k === "]") { e.preventDefault(); indentLines(1); }
         else if (k === "[") { e.preventDefault(); indentLines(-1); }
         else if (lk === "s") { onSave && onSave(); }
         return;
       }
-      if (e.altKey && (k === "ArrowUp" || k === "ArrowDown")) { e.preventDefault(); moveLines(k === "ArrowUp" ? -1 : 1); return; }
+      if (e.altKey && !e.shiftKey && (k === "ArrowUp" || k === "ArrowDown")) { e.preventDefault(); moveLines(k === "ArrowUp" ? -1 : 1); return; }
+      if (e.altKey && e.shiftKey && (k === "ArrowUp" || k === "ArrowDown")) { e.preventDefault(); duplicate(k === "ArrowUp"); return; }
+      if (e.altKey && !ctrl && (k === "z" || k === "Z")) { e.preventDefault(); api.setWrap(!wrap, true); return; }
       if (e.altKey) return;
       if (k === "Escape" && !find.hidden) { e.preventDefault(); closeFind(); return; }
       if (k === "Tab") {
@@ -656,12 +933,13 @@ const NotesCode = (() => {
     ta.addEventListener("scroll", () => { ta.scrollTop = 0; ta.scrollLeft = 0; });
     document.addEventListener("selectionchange", () => { if (document.activeElement === ta) updateCaretSoon(); });
     ta.addEventListener("keyup", (e) => { if (e.key.startsWith("Arrow") || e.key === "PageUp" || e.key === "PageDown" || e.key === "End") { reveal(); updateCaretSoon(); } });
-    scroll.addEventListener("scroll", () => { if (!find.hidden) drawMarks(); }, { passive: true });
+    scroll.addEventListener("scroll", () => { paint(false); if (!find.hidden) drawMarks(); }, { passive: true });
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => paint(false)).observe(scroll);
     gutter.addEventListener("mousedown", (e) => {
       const span = e.target.closest("span");
       if (!span) return;
       e.preventDefault();
-      const i = [...gutter.children].indexOf(span);
+      const i = +span.textContent - 1;
       const a = starts[i], b = i + 1 < starts.length ? starts[i + 1] : ta.value.length;
       ta.focus({ preventScroll: true });
       ta.setSelectionRange(a, b);
@@ -845,6 +1123,31 @@ const NotesCode = (() => {
       else { tabs = !!lang.tabs; unit = tabs ? "\t" : " ".repeat(lang.indent); }
     }
 
+    /* --- zoom (Ctrl + molette, Ctrl + / Ctrl -) --- */
+    function applyZoom() {
+      host.style.setProperty("--code-zoom", prefs.zoom || 1);
+      const keep = scroll.scrollTop / Math.max(1, lh);
+      measure();
+      render();
+      scroll.scrollTop = keep * lh;
+    }
+    let badgeTimer = 0;
+    function badge(text) {
+      let b = host.querySelector(".code-badge");
+      if (!b) { b = document.createElement("div"); b.className = "code-badge"; host.appendChild(b); }
+      b.textContent = text;
+      b.classList.add("show");
+      clearTimeout(badgeTimer);
+      badgeTimer = setTimeout(() => b.classList.remove("show"), 1100);
+    }
+    scroll.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      api.zoom(e.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+    if (prefs.zoom && prefs.zoom !== 1) host.style.setProperty("--code-zoom", prefs.zoom);
+    if (prefs.wrap) { wrap = true; host.classList.add("wrap"); ta.setAttribute("wrap", "soft"); }
+
     const api = {
       el: ta,
       setText(text, langObj) {
@@ -855,7 +1158,10 @@ const NotesCode = (() => {
         detectIndent(text);
         measure();
         starts = [0];
+        hlText = null;
+        errLines = new Map();
         gutter.textContent = "";
+        gutter.style.minWidth = "";
         render();
         scroll.scrollTop = 0;
         scroll.scrollLeft = 0;
@@ -864,19 +1170,45 @@ const NotesCode = (() => {
       },
       setLang(langObj) { lang = langObj || L.text; host.dataset.lang = lang.id; render(); },
       setAutocomplete(on) { acOn = !!on; if (!on) hideAc(); },
-      gotoLine(n) {
+      /** Va à la ligne `n` (et à la colonne `col`, comptée à partir de 1). */
+      gotoLine(n, col = 1) {
         const i = Math.max(0, Math.min(starts.length - 1, n - 1));
+        const end = i + 1 < starts.length ? starts[i + 1] - 1 : ta.value.length;
+        const p = Math.min(end, starts[i] + Math.max(0, (col | 0) - 1));
         ta.focus({ preventScroll: true });
-        ta.setSelectionRange(starts[i], starts[i]);
-        reveal();
-        scroll.scrollTop = Math.max(0, padT + i * lh - scroll.clientHeight / 3);
+        ta.setSelectionRange(p, p);
+        paint(false);
+        scroll.scrollTop = Math.max(0, xy(p).y - scroll.clientHeight / 3);
+        reveal(p);
         updateCaret();
+      },
+      /** Lignes en erreur (sortie de la console) : [{ line, msg }] ; liste vide pour effacer. */
+      setErrors(list) {
+        errLines = new Map();
+        for (const e of list || []) if (e.line > 0 && !errLines.has(e.line)) errLines.set(e.line, e.msg || "Erreur");
+        paint(true);
+      },
+      setWrap(on, tell = false) {
+        prefs.wrap = !!on;
+        savePrefs();
+        setWrap(on);
+        if (tell) badge(on ? "Retour à la ligne : activé" : "Retour à la ligne : désactivé");
+      },
+      get wrap() { return wrap; },
+      get zoomLevel() { return prefs.zoom || 1; },
+      /** Zoom du code : +1, -1, ou 0 pour revenir à 100 %. */
+      zoom(d) {
+        const z = d === 0 ? 1 : Math.round(Math.min(3, Math.max(0.5, (prefs.zoom || 1) + d * 0.1)) * 10) / 10;
+        prefs.zoom = z;
+        savePrefs();
+        applyZoom();
+        badge(`Zoom ${Math.round(z * 100)} %`);
       },
       getText: () => ta.value,
       /** Remplace la sélection par `t` (extensions). */
       insert(t) { ta.focus({ preventScroll: true }); const s0 = ta.selectionStart, e0 = ta.selectionEnd; replace(s0, e0, t, s0 + t.length); },
       focus() { ta.focus({ preventScroll: true }); updateCaret(); },
-      refresh() { measure(); render(); },
+      refresh() { measure(); hl.textContent = ""; delete hl.dataset.mode; shown = []; hlText = null; render(); },
       openFind,
       onReplaced: null,
     };

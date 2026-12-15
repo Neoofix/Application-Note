@@ -131,3 +131,22 @@ mod imp {
 }
 
 pub use imp::{choose_default, is_default, open_url, register};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La désinstallation (`windows/hooks.nsh`) doit nettoyer exactement les extensions enregistrées.
+    #[test]
+    fn hooks_nsh_a_jour() {
+        let brut = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/windows/hooks.nsh")).unwrap();
+        assert!(brut.starts_with(&[0xEF, 0xBB, 0xBF]), "hooks.nsh doit rester en UTF-8 avec BOM");
+        let texte = String::from_utf8(brut).unwrap();
+        let nettoyees: Vec<&str> = texte
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix(r#"DeleteRegValue HKCU "Software\Classes\."#))
+            .filter_map(|l| l.split('\\').next())
+            .collect();
+        assert_eq!(nettoyees, EXTENSIONS, "liste EXTENSIONS différente de windows/hooks.nsh");
+    }
+}

@@ -74,7 +74,7 @@ const TEMPLATES = [
     id: "c", name: "C", lang: "c", description: "Plusieurs fichiers .c, compilés avec un Makefile",
     open: "src/main.c",
     files: (v) => ({
-      "src/main.c": `#include <stdio.h>\n#include "outils.h"\n\nint main(void) {\n    printf("%d + %d = %d\\n", 2, 3, additionner(2, 3));\n    printf("Bonjour depuis ${v.nom.replace(/["\\]/g, "")} !\\n");\n    return 0;\n}\n`,
+      "src/main.c": `#include <stdio.h>\n#include "outils.h"\n\nint main(void) {\n    printf("%d + %d = %d\\n", 2, 3, additionner(2, 3));\n    printf("Bonjour depuis ${v.nom.replace(/["\\]/g, "").replace(/%/g, "%%")} !\\n");\n    return 0;\n}\n`,
       "src/outils.c": `#include "outils.h"\n\nint additionner(int a, int b) {\n    return a + b;\n}\n`,
       "include/outils.h": `#ifndef OUTILS_H\n#define OUTILS_H\n\nint additionner(int a, int b);\n\n#endif\n`,
       "Makefile": `# Compile tous les fichiers de src/ en un programme : app.exe\nCC = gcc\nCFLAGS = -std=c17 -Wall -Wextra -Iinclude\nSRC = $(wildcard src/*.c)\n\napp.exe: $(SRC) $(wildcard include/*.h)\n\t$(CC) $(CFLAGS) $(SRC) -o app.exe\n`,
@@ -116,7 +116,7 @@ const TEMPLATES = [
       "src/Main.java": `import java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner clavier = new Scanner(System.in);\n        System.out.print("Comment tu t'appelles ? ");\n        String nom = clavier.nextLine();\n        System.out.println(Salut.message(nom));\n    }\n}\n`,
       "src/Salut.java": `public class Salut {\n    public static String message(String nom) {\n        return "Bonjour " + nom + " !";\n    }\n}\n`,
       ".gitignore": "build/\n*.class\n",
-      ".notes/projet.json": projectFile({ nom: "Compiler et lancer", cmd: "javac -encoding UTF-8 -d build -sourcepath src src/Main.java && java -cp build Main", outils: ["java"] }),
+      ".notes/projet.json": projectFile({ nom: "Compiler et lancer", cmd: "javac -encoding UTF-8 -d build -sourcepath src src/Main.java && java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp build Main", outils: ["java"] }),
       "README.md": readme(v, "Programme Java.\n\n- `src/` : les classes (Main.java contient `main`).\n- **Lancer** : bouton ▶ « Lancer le projet » (javac puis java)."),
     }),
   },
@@ -124,7 +124,7 @@ const TEMPLATES = [
     id: "rust", name: "Rust", lang: "rs", description: "Projet Cargo",
     open: "src/main.rs",
     files: (v) => ({
-      "Cargo.toml": `[package]\nname = "${v.slug.replace(/-/g, "_") || "projet"}"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n`,
+      "Cargo.toml": `[package]\nname = "${v.crate}"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n`,
       "src/main.rs": `mod salut;\n\nfn main() {\n    println!("{}", salut::message("${v.nom.replace(/["\\{}]/g, "")}"));\n}\n`,
       "src/salut.rs": `pub fn message(nom: &str) -> String {\n    format!("Bonjour depuis {nom} !")\n}\n`,
       ".gitignore": "target/\n",
@@ -139,6 +139,7 @@ const TEMPLATES = [
       "go.mod": `module ${v.slug || "projet"}\n\ngo 1.22\n`,
       "main.go": `package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println(saluer("${v.nom.replace(/["\\]/g, "")}"))\n}\n`,
       "salut.go": `package main\n\nfunc saluer(nom string) string {\n\treturn "Bonjour depuis " + nom + " !"\n}\n`,
+      ".gitignore": "*.exe\n",
       ".notes/projet.json": projectFile({ nom: "Lancer (go run)", cmd: "go run .", outils: ["go"] }, { nom: "Compiler (go build)", cmd: "go build", outils: ["go"] }),
       "README.md": readme(v, "Programme Go.\n\n- **Lancer** : bouton ▶ « Lancer le projet » (go run .)."),
     }),
@@ -163,11 +164,20 @@ const TEMPLATES = [
   },
 ];
 
+const CRATE_RESERVED = new Set(("test std core alloc proc_macro build deps examples incremental "
+  + "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut "
+  + "pub ref return self super static struct trait true type unsafe use where while abstract become box do final macro "
+  + "override priv try typeof unsized virtual yield").split(" "));
+
 /** Valeurs données aux modèles, tirées du nom du projet. */
 function templateVars(nom) {
   const plain = nom.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const words = plain.split(/[^A-Za-z0-9]+/).filter(Boolean);
   let ident = words.map((w) => w[0].toUpperCase() + w.slice(1)).join("") || "Projet";
   if (/^\d/.test(ident)) ident = "P" + ident;
-  return { nom: nom.trim(), ident, slug: words.join("-").toLowerCase() || "projet", paquet: words.join("").toLowerCase().replace(/^\d+/, "") || "projet" };
+  const slug = words.join("-").toLowerCase() || "projet";
+  // Cargo refuse un nom qui commence par un chiffre ou qui est réservé (test, std, mots-clés…)
+  let crate = slug.replace(/-/g, "_");
+  if (/^\d/.test(crate) || CRATE_RESERVED.has(crate)) crate = "projet_" + crate;
+  return { nom: nom.trim(), ident, slug, crate, paquet: words.join("").toLowerCase().replace(/^\d+/, "") || "projet" };
 }

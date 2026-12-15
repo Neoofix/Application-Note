@@ -198,41 +198,263 @@ pub fn tools_state() -> Vec<ToolState> {
 
 /* ------------------------------ exécution ------------------------------ */
 
-/// Étapes pour lancer un fichier : (programme, arguments). Compiler puis exécuter pour C, C++, Rust.
+/// Nom affiché d'un programme qui n'est pas dans `TOOLS` (message « … n'est pas installé »).
+fn exe_name(exe: &str) -> &str {
+    match exe {
+        "php" => "PHP",
+        "ruby" => "Ruby",
+        "lua" => "Lua",
+        "dart" => "Dart",
+        "bash" => "Bash (Git pour Windows)",
+        "perl" => "Perl",
+        "Rscript" => "R",
+        "zig" => "Zig",
+        "julia" => "Julia",
+        "groovy" => "Groovy",
+        "swift" => "Swift",
+        "javac" => "Le compilateur Java (javac, fourni avec le JDK)",
+        "cargo" => "Cargo (Rust)",
+        _ => exe,
+    }
+}
+
+/// Petit nombre tiré d'un chemin : un dossier de compilation par dossier de sources.
+fn short_hash(p: &Path) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    p.to_string_lossy().to_lowercase().hash(&mut h);
+    format!("{:08x}", h.finish() as u32)
+}
+
+/// Premier dossier parent (le dossier du fichier compris, 5 niveaux au plus) qui contient un fichier `pred`.
+fn find_up(file: &Path, pred: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let mut dir = file.parent();
+    for _ in 0..5 {
+        let d = dir?;
+        // note pas encore enregistrée (dossier temporaire de Notes) : pas de projet autour
+        if d.file_name().is_some_and(|n| n == "notes-execution") {
+            return None;
+        }
+        if let Ok(rd) = std::fs::read_dir(d) {
+            if let Some(p) = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && pred(p)).min() {
+                return Some(p);
+            }
+        }
+        dir = d.parent();
+    }
+    None
+}
+
+/// Autres fichiers du même dossier avec une de ces extensions (triés, 40 au plus).
+fn siblings(file: &Path, exts: &[&str]) -> Vec<PathBuf> {
+    let Some(dir) = file.parent() else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut v: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p != file && p.extension().is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x))))
+        .collect();
+    v.sort();
+    v.truncate(40);
+    v
+}
+
+/// Le fichier C / C++ définit-il `main` ?
+fn has_main(text: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.trim_start();
+        ["int main", "void main", "auto main", "signed main"].iter().any(|p| l.starts_with(p) && l[p.len()..].trim_start().starts_with('('))
+    })
+}
+
+/// `package a.b;` d'un fichier Java.
+fn java_package(text: &str) -> Option<String> {
+    text.lines().map(str::trim).filter(|l| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*")).find_map(|l| {
+        let rest = l.strip_prefix("package")?.trim_start();
+        let name = rest.split(';').next()?.trim();
+        (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')).then(|| name.to_string())
+    })
+}
+
+/// Étapes pour lancer un fichier : (programme, arguments). Compiler puis exécuter pour C, C++, Rust, Java.
+/// Un fichier qui fait partie d'un projet (Cargo.toml, go.mod, .csproj, autres fichiers du dossier)
+/// est lancé avec le reste du projet.
 pub fn plan(file: &Path, out_dir: &Path, path: &OsString) -> Result<Vec<Step>, String> {
     let ext = file.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let f = file.as_os_str().to_os_string();
     let need = |exe: &str| -> Result<PathBuf, String> {
-        which(exe, path).ok_or_else(|| {
-            let t = tool_for(&ext).map(|t| t.name).unwrap_or(exe);
-            format!("MANQUE:{}:{t} n'est pas installé.", tool_for(&ext).map(|t| t.id).unwrap_or(""))
+        which(exe, path).ok_or_else(|| match tool_for(&ext) {
+            Some(t) => format!("MANQUE:{}:{} n'est pas installé.", t.id, if t.exes.contains(&exe) { t.name } else { exe_name(exe) }),
+            None => format!("MANQUE::{} n'est pas installé (programme « {exe} » introuvable). Installe-le, puis relance Notes.", exe_name(exe)),
         })
     };
     let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "programme".into());
-    let exe_out = out_dir.join(if cfg!(windows) { format!("{stem}.exe") } else { stem });
+    let dir = file.parent().unwrap_or(Path::new("."));
+    // un dossier de compilation par dossier de sources (deux programmes du même nom ne s'écrasent pas)
+    let build = out_dir.join(short_hash(dir));
+    let exe_out = build.join(if cfg!(windows) { format!("{stem}.exe") } else { stem.clone() });
     let os = |s: &str| OsString::from(s);
+    let read = |p: &Path| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let compiled = |steps: Vec<Step>| {
+        let _ = std::fs::create_dir_all(&build);
+        steps
+    };
     Ok(match ext.as_str() {
-        "py" | "pyw" => match which("python", path) {
+        "py" | "pyw" => match which("python", path).or_else(|| which("python3", path)) {
             Some(p) => vec![(p, vec![os("-u"), f])],
             None => vec![(need("py")?, vec![os("-3"), os("-u"), f])],
         },
         "js" | "mjs" | "cjs" => vec![(need("node")?, vec![f])],
         "ts" | "mts" => vec![(need("node")?, vec![os("--experimental-strip-types"), os("--no-warnings"), f])],
-        "c" => vec![(need("gcc")?, vec![f, os("-o"), exe_out.clone().into()]), (exe_out, vec![])],
-        "cpp" | "cc" | "cxx" => vec![(need("g++")?, vec![f, os("-std=c++20"), os("-o"), exe_out.clone().into()]), (exe_out, vec![])],
-        "rs" => vec![(need("rustc")?, vec![f, os("-o"), exe_out.clone().into()]), (exe_out, vec![])],
-        "cs" => vec![(need("dotnet")?, vec![os("run"), f])],
-        "java" => vec![(need("java")?, vec![f])],
-        "go" => vec![(need("go")?, vec![os("run"), f])],
+        "c" | "cpp" | "cc" | "cxx" => {
+            let cpp = ext != "c";
+            let mut args = vec![os("-fdiagnostics-color=always")];
+            if cpp {
+                args.push(os("-std=c++20"));
+            }
+            for inc in [dir.join("include"), dir.join("..").join("include")] {
+                if inc.is_dir() {
+                    args.push(os("-I"));
+                    args.push(inc.into());
+                }
+            }
+            args.push(f);
+            // le fichier qui contient main est compilé avec les autres fichiers du dossier (projet en plusieurs fichiers)
+            if has_main(&read(file)) {
+                let exts: &[&str] = if cpp { &["cpp", "cc", "cxx", "c"] } else { &["c"] };
+                args.extend(siblings(file, exts).into_iter().filter(|p| !has_main(&read(p))).map(OsString::from));
+            }
+            args.extend([os("-o"), exe_out.clone().into()]);
+            compiled(vec![(need(if cpp { "g++" } else { "gcc" })?, args), (exe_out, vec![])])
+        }
+        "rs" => match find_up(file, |p| p.file_name().is_some_and(|n| n == "Cargo.toml")) {
+            // projet Cargo : cargo run (avec ses dépendances)
+            Some(toml) => {
+                let mut args = vec![os("run"), os("--manifest-path"), toml.into_os_string()];
+                if dir.file_name().is_some_and(|n| n == "bin") {
+                    args.extend([os("--bin"), OsString::from(&stem)]);
+                }
+                vec![(need("cargo")?, args)]
+            }
+            None => compiled(vec![(need("rustc")?, vec![f, os("--color=always"), os("-o"), exe_out.clone().into()]), (exe_out, vec![])]),
+        },
+        "cs" => match find_up(file, |p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("csproj"))) {
+            Some(proj) => vec![(need("dotnet")?, vec![os("run"), os("--project"), proj.into_os_string()])],
+            // fichier .cs seul (.NET 10 ou plus)
+            None => vec![(need("dotnet")?, vec![os("run"), f])],
+        },
+        "java" => {
+            let pkg = java_package(&read(file));
+            let others = !siblings(file, &["java"]).is_empty();
+            match (pkg.is_some() || others).then(|| which("javac", path)).flatten() {
+                // plusieurs classes ou un package : javac puis java (dossier des sources = racine du package)
+                Some(javac) => {
+                    let depth = pkg.as_ref().map_or(0, |p| p.split('.').count());
+                    let mut root = dir.to_path_buf();
+                    for _ in 0..depth {
+                        root = root.parent().map(Path::to_path_buf).unwrap_or(root);
+                    }
+                    let out = out_dir.join(format!("java-{}", short_hash(&root)));
+                    let _ = std::fs::create_dir_all(&out);
+                    let class = pkg.map_or(stem.clone(), |p| format!("{p}.{stem}"));
+                    vec![
+                        (javac, vec![os("-encoding"), os("UTF-8"), os("-d"), out.clone().into(), os("-sourcepath"), root.into(), f]),
+                        (need("java")?, vec![os("-Dstdout.encoding=UTF-8"), os("-Dstderr.encoding=UTF-8"), os("-cp"), out.into(), OsString::from(class)]),
+                    ]
+                }
+                // un seul fichier : java le compile lui-même
+                None => vec![(need("java")?, vec![os("-Dstdout.encoding=UTF-8"), os("-Dstderr.encoding=UTF-8"), f])],
+            }
+        }
+        "go" => {
+            let go = need("go")?;
+            if find_up(file, |p| p.file_name().is_some_and(|n| n == "go.mod")).is_some() {
+                vec![(go, vec![os("run"), os(".")])]
+            } else {
+                let mut args = vec![os("run"), f];
+                args.extend(siblings(file, &["go"]).into_iter().filter(|p| !p.to_string_lossy().ends_with("_test.go")).map(OsString::from));
+                vec![(go, args)]
+            }
+        }
         "php" => vec![(need("php")?, vec![f])],
         "rb" => vec![(need("ruby")?, vec![f])],
-        "lua" => vec![(need("lua")?, vec![f])],
+        "lua" => vec![(["lua", "lua54", "lua5.4"].iter().find_map(|e| which(e, path)).map_or_else(|| need("lua"), Ok)?, vec![f])],
         "dart" => vec![(need("dart")?, vec![os("run"), f])],
-        "sh" => vec![(need("bash")?, vec![f])],
+        "pl" => vec![(need("perl")?, vec![f])],
+        "r" => vec![(need("Rscript")?, vec![f])],
+        "jl" => vec![(need("julia")?, vec![f])],
+        "zig" => vec![(need("zig")?, vec![os("run"), f])],
+        "groovy" => vec![(need("groovy")?, vec![f])],
+        "swift" => vec![(need("swift")?, vec![f])],
+        "sh" => vec![(git_bash().map_or_else(|| need("bash"), Ok)?, vec![f])],
         "bat" | "cmd" if cfg!(windows) => vec![(PathBuf::from("cmd"), vec![os("/c"), f])],
-        "ps1" if cfg!(windows) => vec![(PathBuf::from("powershell"), vec![os("-NoProfile"), os("-ExecutionPolicy"), os("Bypass"), os("-File"), f])],
+        "vbs" if cfg!(windows) => vec![(PathBuf::from("cscript"), vec![os("//nologo"), f])],
+        // PowerShell 7 s'il est là (il lit les scripts en UTF-8), sinon Windows PowerShell
+        "ps1" if cfg!(windows) => vec![(
+            which("pwsh", path).unwrap_or_else(|| PathBuf::from("powershell")),
+            vec![os("-NoProfile"), os("-ExecutionPolicy"), os("Bypass"), os("-File"), f],
+        )],
         _ => return Err("Notes ne sait pas lancer ce type de fichier.".into()),
     })
+}
+
+/// Bash de Git pour Windows (le `bash.exe` de System32 lance WSL, qui ne comprend pas les chemins Windows).
+fn git_bash() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let pf = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+    let local = dirs::data_local_dir().map(|d| d.join(r"Programs\Git"));
+    [Some(pf.join("Git")), local].into_iter().flatten().map(|d| d.join(r"bin\bash.exe")).find(|p| p.is_file())
+}
+
+/// Arguments tapés par l'utilisateur (« a "b c" d ») : séparés par des espaces, guillemets pour grouper.
+pub fn split_args(s: &str) -> Vec<OsString> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let (mut quote, mut any) = (None, false);
+    for c in s.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => cur.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                any = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if any || !cur.is_empty() {
+                    out.push(OsString::from(std::mem::take(&mut cur)));
+                }
+                any = false;
+            }
+            (None, c) => cur.push(c),
+        }
+    }
+    if any || !cur.is_empty() {
+        out.push(OsString::from(cur));
+    }
+    out
+}
+
+/// Nom d'un programme sans dossier ni extension, en minuscules (`C:\\dotnet\\dotnet.exe` -> `dotnet`).
+fn prog_stem(prog: &Path) -> String {
+    let name = prog.to_string_lossy();
+    let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name = name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name);
+    name.to_ascii_lowercase()
+}
+
+/// Ajoute les arguments du programme à la dernière étape (après `--` pour `dotnet run`).
+pub fn add_program_args(steps: &mut [Step], args: Vec<OsString>) {
+    let Some((prog, a)) = steps.last_mut() else { return };
+    if args.is_empty() {
+        return;
+    }
+    let stem = prog_stem(prog);
+    if (stem == "dotnet" || stem == "cargo") && a.first().is_some_and(|x| x == "run") {
+        a.push(OsString::from("--"));
+    }
+    a.extend(args);
 }
 
 /// Étape qui passe une ligne de commande au shell (cmd sous Windows), pour les commandes de projet.
@@ -359,8 +581,7 @@ impl Runner {
             let mut code = Some(0);
             for (prog, args) in steps {
                 emit(Output { text: format!("> {}\n", shown(&prog, &args)), err: false, cmd: true });
-                let mut cmd = Command::new(&prog);
-                add_args(&mut cmd, &args);
+                let mut cmd = command_for(&prog, &args);
                 if let Some(h) = &java_home {
                     cmd.env("JAVA_HOME", h);
                 }
@@ -370,6 +591,8 @@ impl Runner {
                     .env("PYTHONUTF8", "1")
                     .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
                     .env("DOTNET_NOLOGO", "1")
+                    // couleurs des compilateurs (la console de Notes les affiche)
+                    .env("CARGO_TERM_COLOR", "always")
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped());
@@ -382,27 +605,30 @@ impl Runner {
                         break;
                     }
                 };
-                let readers: Vec<_> = [child.stdout.take().map(|o| Box::new(o) as Box<dyn Read + Send>), child.stderr.take().map(|o| Box::new(o) as Box<dyn Read + Send>)]
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(i, r)| r.map(|r| (i == 1, r)))
-                    .map(|(err, mut r)| {
-                        let emit = emit.clone();
-                        std::thread::spawn(move || {
-                            let mut buf = [0u8; 4096];
-                            let mut pending = Vec::new();
-                            while let Ok(n) = r.read(&mut buf) {
-                                if n == 0 {
-                                    break;
-                                }
-                                let text = decode_chunk(&mut pending, &buf[..n]);
-                                if !text.is_empty() {
-                                    emit(Output { text, err, cmd: false });
-                                }
+                // lecture des sorties ; un programme lancé en arrière-plan peut garder les tuyaux ouverts :
+                // les lecteurs préviennent quand ils ont fini, et se taisent dès qu'une autre exécution commence
+                let (fin_tx, fin_rx) = std::sync::mpsc::channel::<()>();
+                let mut readers = 0;
+                for (err, r) in [(false, child.stdout.take().map(|o| Box::new(o) as Box<dyn Read + Send>)), (true, child.stderr.take().map(|o| Box::new(o) as Box<dyn Read + Send>))] {
+                    let Some(mut r) = r else { continue };
+                    readers += 1;
+                    let (emit, state, fin_tx) = (emit.clone(), state.clone(), fin_tx.clone());
+                    std::thread::spawn(move || {
+                        let mut buf = [0u8; 4096];
+                        let mut pending = Vec::new();
+                        while let Ok(n) = r.read(&mut buf) {
+                            if n == 0 {
+                                break;
                             }
-                        })
-                    })
-                    .collect();
+                            let text = decode_chunk(&mut pending, &buf[..n]);
+                            if !text.is_empty() && state.lock().unwrap_or_else(|e| e.into_inner()).gen == gen {
+                                emit(Output { text, err, cmd: false });
+                            }
+                        }
+                        let _ = fin_tx.send(());
+                    });
+                }
+                drop(fin_tx);
                 {
                     let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
                     if s.gen != gen {
@@ -427,8 +653,12 @@ impl Runner {
                     }
                     std::thread::sleep(std::time::Duration::from_millis(30));
                 };
-                for r in readers {
-                    let _ = r.join();
+                // le programme est fini : on attend la fin de sa sortie (2 s au plus si un autre programme garde les tuyaux)
+                let deadline = Instant::now() + std::time::Duration::from_secs(2);
+                for _ in 0..readers {
+                    if fin_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).is_err() {
+                        break;
+                    }
                 }
                 {
                     let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -462,6 +692,11 @@ impl Runner {
         }
     }
 
+    /// Fin de l'entrée (Ctrl+Z / Ctrl+D) : le programme qui lit jusqu'au bout s'arrête de lire.
+    pub fn close_input(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).stdin.take().is_some()
+    }
+
     /// Texte tapé dans la console, envoyé au programme (`input()` en Python…).
     pub fn input(&self, text: &str) -> Result<(), String> {
         let mut s = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -470,15 +705,145 @@ impl Runner {
     }
 }
 
-/// Arguments d'une étape ; une ligne de `shell_step` est passée à cmd sans être retouchée.
-fn add_args(cmd: &mut Command, args: &[OsString]) {
+/// Commande d'une étape. Sous Windows, les programmes qui écrivent dans la page de code de la console
+/// (cmd, .NET, PowerShell, winget…) passent par `cmd /S /C "chcp 65001 & …"` : leurs accents arrivent en UTF-8,
+/// et ce qu'on tape dans la console leur parvient correctement.
+fn command_for(prog: &Path, args: &[OsString]) -> Command {
     #[cfg(windows)]
-    if args.len() == 2 && args[0] == SHELL_MARK {
+    {
         use std::os::windows::process::CommandExt;
-        cmd.raw_arg(format!("{SHELL_MARK} \"{}\"", args[1].to_string_lossy()));
-        return;
+        if let Some(line) = utf8_line(prog, args) {
+            let mut cmd = Command::new("cmd");
+            cmd.raw_arg(format!("/S /C \"{line}\""));
+            return cmd;
+        }
     }
+    let mut cmd = Command::new(prog);
     cmd.args(args);
+    cmd
+}
+
+/// Programmes lancés par `utf8_line` (ils écrivent dans la page de code de la console, pas en UTF-8).
+#[cfg_attr(not(windows), allow(dead_code))]
+const CONSOLE_CP: &[&str] = &["cmd", "dotnet", "powershell", "pwsh", "winget", "cscript"];
+
+/// Ligne passée à `cmd /S /C` pour une étape (None : programme lancé directement).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn utf8_line(prog: &Path, args: &[OsString]) -> Option<String> {
+    const CHCP: &str = "chcp 65001 >nul & ";
+    if args.len() == 2 && args[0] == SHELL_MARK {
+        return Some(format!("{CHCP}{}", args[1].to_string_lossy()));
+    }
+    let stem = prog_stem(prog);
+    if !CONSOLE_CP.contains(&stem.as_str()) {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    match args.first() {
+        // script .bat : cmd /c "fichier" arguments
+        Some(a) if stem == "cmd" && a.eq_ignore_ascii_case("/c") => {}
+        _ => parts.push(cmd_quote(&prog.to_string_lossy())),
+    }
+    let skip = usize::from(stem == "cmd" && args.first().is_some_and(|a| a.eq_ignore_ascii_case("/c")));
+    parts.extend(args.iter().skip(skip).map(|a| cmd_quote(&a.to_string_lossy())));
+    Some(format!("{CHCP}{}", parts.join(" ")))
+}
+
+/// Argument pour une ligne de cmd : entre guillemets s'il contient un espace ou un caractère spécial de cmd.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn cmd_quote(a: &str) -> String {
+    if !a.is_empty() && !a.contains([' ', '\t', '"', '&', '|', '<', '>', '^', '(', ')', '%', '!', ',', ';', '=']) {
+        return a.to_string();
+    }
+    // règles de Windows : les \ avant un " sont doublés, le " est échappé
+    let mut out = String::from("\"");
+    let mut bs = 0;
+    for c in a.chars() {
+        match c {
+            '\\' => bs += 1,
+            '"' => {
+                out.push_str(&"\\".repeat(bs * 2 + 1));
+                out.push('"');
+                bs = 0;
+            }
+            c => {
+                out.push_str(&"\\".repeat(bs));
+                out.push(c);
+                bs = 0;
+            }
+        }
+    }
+    out.push_str(&"\\".repeat(bs * 2));
+    out.push('"');
+    out
+}
+
+/// Fichier cité dans une erreur (`main.c:3:5`, `File "x.py", line 2`…) : chemin absolu,
+/// relatif au dossier de l'exécution, ou cherché dans ce dossier (Java ne donne que le nom).
+pub fn resolve(cwd: &Path, file: &str) -> Option<PathBuf> {
+    let mut f = file.trim().trim_matches('"').to_string();
+    if let Some(rest) = f.strip_prefix("file://") {
+        f = percent_decode(rest.trim_start_matches('/'));
+        if !cfg!(windows) {
+            f.insert(0, '/');
+        }
+    }
+    if f.is_empty() {
+        return None;
+    }
+    let p = PathBuf::from(&f);
+    if p.is_absolute() {
+        return p.is_file().then_some(p);
+    }
+    let direct = cwd.join(&p);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    // recherche dans le dossier (5 niveaux, sans les dossiers de compilation)
+    let want: Vec<String> = f.split(['/', '\\']).filter(|s| !s.is_empty() && *s != ".").map(str::to_lowercase).collect();
+    let name = want.last()?.clone();
+    let mut stack = vec![(cwd.to_path_buf(), 0)];
+    let mut seen = 0;
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            seen += 1;
+            if seen > 20_000 {
+                return None;
+            }
+            let path = e.path();
+            let fname = e.file_name().to_string_lossy().to_lowercase();
+            if path.is_dir() {
+                if depth < 5 && !fname.starts_with('.') && !["node_modules", "target", "bin", "obj", "build", "dist", "__pycache__", "venv"].contains(&fname.as_str()) {
+                    stack.push((path, depth + 1));
+                }
+            } else if fname == name {
+                let comps: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect();
+                if comps.ends_with(&want) {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Arrête le programme et ceux qu'il a lancés (dotnet run, go run…).
@@ -500,6 +865,7 @@ fn kill_tree(c: &mut Child) {
 /* ------------------------ exécuter dans une fenêtre ------------------------ */
 
 /// Argument écrit dans un fichier .cmd : entre guillemets s'il le faut, `%` doublés.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn bat_arg(a: &str) -> String {
     let a = a.replace('%', "%%");
     if a.is_empty() || a.contains([' ', '\t', '&', '|', '<', '>', '^', '(', ')', ',', ';', '=', '"']) {
@@ -510,6 +876,7 @@ fn bat_arg(a: &str) -> String {
 }
 
 /// Script .cmd qui lance les étapes dans une vraie fenêtre de console, puis attend une touche.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn window_script(steps: &[Step], cwd: &Path, title: &str) -> String {
     let title: String = title.chars().filter(|c| !"&|<>^%\"".contains(*c) && !c.is_control()).collect();
     let mut s = String::from("@echo off\r\nchcp 65001 >nul\r\n");
@@ -602,6 +969,7 @@ pub fn take_pending() -> Vec<String> {
 }
 
 /// « python,gcc,,minecraft,inconnu » -> ["python", "gcc", "minecraft"]
+#[cfg_attr(not(windows), allow(dead_code))]
 fn parse_pending(v: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for id in v.split(',').map(|s| s.trim().to_ascii_lowercase()) {
@@ -768,6 +1136,228 @@ mod tests {
         let text = out.lock().unwrap().clone();
         assert!(text.contains("lu: salut") && text.contains("erreur"), "{text}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests_ide {
+    use super::*;
+
+    fn tmp(nom: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("notes-ide-{nom}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// Lance des étapes et renvoie (code, sortie).
+    /// `entree` : (texte attendu dans la sortie, texte tapé ensuite, puis fin de l'entrée).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn lancer(steps: Vec<Step>, cwd: &Path, entree: Option<(&str, &str)>) -> (Option<i32>, String) {
+        let r = Runner::default();
+        let out = Arc::new(Mutex::new(String::new()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let o = out.clone();
+        r.start(steps, cwd.to_path_buf(), fresh_path(), move |x| o.lock().unwrap().push_str(&x.text), move |e| tx.send(e.code).unwrap());
+        if let Some((attendu, t)) = entree {
+            for _ in 0..3000 {
+                if out.lock().unwrap().contains(attendu) && r.input(t).is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            r.close_input();
+        }
+        let code = rx.recv_timeout(std::time::Duration::from_secs(120)).expect("le programme ne s'est pas terminé");
+        let text = out.lock().unwrap().clone();
+        (code, text)
+    }
+
+    #[test]
+    fn arguments_du_programme() {
+        let v = |s: &str| split_args(s).into_iter().map(|a| a.into_string().unwrap()).collect::<Vec<_>>();
+        assert_eq!(v(r#"un "deux trois"  'quatre cinq' C:\Mes\x.txt """#), vec!["un", "deux trois", "quatre cinq", r"C:\Mes\x.txt", ""]);
+        assert!(v("   ").is_empty());
+        assert_eq!(v(r#"--nom="Jean Dupont" é"#), vec!["--nom=Jean Dupont", "é"]);
+        // dotnet run / cargo run : les arguments du programme vont après « -- »
+        let mut steps = vec![(PathBuf::from(r"C:\dotnet\dotnet.exe"), vec![OsString::from("run"), OsString::from("a.cs")])];
+        add_program_args(&mut steps, split_args("x y"));
+        assert_eq!(steps[0].1, ["run", "a.cs", "--", "x", "y"].map(OsString::from));
+        let mut steps = vec![(PathBuf::from("gcc"), vec![]), (PathBuf::from("prog"), vec![])];
+        add_program_args(&mut steps, split_args("1 2"));
+        assert!(steps[0].1.is_empty() && steps[1].1 == ["1", "2"].map(OsString::from));
+    }
+
+    #[test]
+    fn console_en_utf8_sous_windows() {
+        let o = |s: &str| OsString::from(s);
+        // commande de projet : la ligne est gardée telle quelle
+        let (p, a) = (PathBuf::from("cmd"), vec![o(SHELL_MARK), o("mvn -B package && echo ok")]);
+        assert_eq!(utf8_line(&p, &a).unwrap(), "chcp 65001 >nul & mvn -B package && echo ok");
+        // .NET, PowerShell : programme et arguments entre guillemets si besoin
+        let l = utf8_line(Path::new(r"C:\Program Files\dotnet\dotnet.exe"), &[o("run"), o(r"C:\Mes projets & co\Program.cs")]).unwrap();
+        assert_eq!(l, r#"chcp 65001 >nul & "C:\Program Files\dotnet\dotnet.exe" run "C:\Mes projets & co\Program.cs""#);
+        // script .bat
+        let l = utf8_line(Path::new("cmd"), &[o("/c"), o(r"C:\a b\x.bat"), o("1")]).unwrap();
+        assert_eq!(l, r#"chcp 65001 >nul & "C:\a b\x.bat" 1"#);
+        // les autres programmes sont lancés directement
+        assert!(utf8_line(Path::new(r"C:\Python\python.exe"), &[o("-u"), o("x.py")]).is_none());
+        assert_eq!(cmd_quote(r"C:\dossier\"), r"C:\dossier\");
+        assert_eq!(cmd_quote(r"C:\mon dossier\"), r#""C:\mon dossier\\""#);
+        assert_eq!(cmd_quote(r#"dit "oui""#), r#""dit \"oui\"""#);
+        assert_eq!(cmd_quote(""), r#""""#);
+    }
+
+    #[test]
+    fn fichiers_cites_dans_les_erreurs() {
+        let d = tmp("resolve");
+        std::fs::create_dir_all(d.join("src/com/exemple")).unwrap();
+        std::fs::create_dir_all(d.join("target")).unwrap();
+        std::fs::write(d.join("src/com/exemple/Main.java"), "").unwrap();
+        std::fs::write(d.join("target/Main.java"), "").unwrap();
+        std::fs::write(d.join("main.go"), "").unwrap();
+        std::fs::create_dir_all(d.join("mon dossier")).unwrap();
+        std::fs::write(d.join("mon dossier/a.js"), "").unwrap();
+        assert_eq!(resolve(&d, "./main.go"), Some(d.join("./main.go")));
+        // Java ne donne que le nom de la classe : on cherche (pas dans target/)
+        assert_eq!(resolve(&d, "Main.java"), Some(d.join("src/com/exemple/Main.java")));
+        assert_eq!(resolve(&d, r"exemple\Main.java"), Some(d.join("src/com/exemple/Main.java")));
+        let abs = d.join("mon dossier/a.js");
+        assert_eq!(resolve(Path::new("/"), &abs.to_string_lossy()), Some(abs.clone()));
+        // Node : file:///…/mon%20dossier/a.js
+        let url = format!("file:///{}", abs.to_string_lossy().trim_start_matches('/').replace(' ', "%20"));
+        assert_eq!(resolve(Path::new("/"), &url), Some(abs));
+        assert_eq!(resolve(&d, "absent.py"), None);
+        assert_eq!(resolve(&d, ""), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn projets_reconnus() {
+        assert!(has_main("#include <stdio.h>\n\nint main(void) {\n") && has_main("  int main (int argc, char** argv)"));
+        assert!(!has_main("int additionner(int a, int b);\n// int mainly\n"));
+        assert_eq!(java_package("// package faux;\n/* x */\npackage com.exemple.jeu;\n\npublic class A {}").as_deref(), Some("com.exemple.jeu"));
+        assert_eq!(java_package("public class Main {}"), None);
+        let d = tmp("plan");
+        let path = fresh_path();
+        // Go avec go.mod : go run . (tous les fichiers du module)
+        std::fs::write(d.join("go.mod"), "module x\n").unwrap();
+        std::fs::write(d.join("main.go"), "package main\n").unwrap();
+        if which("go", &path).is_some() {
+            let s = plan(&d.join("main.go"), &d.join("out"), &path).unwrap();
+            assert_eq!(s[0].1, ["run", "."].map(OsString::from));
+        }
+        // Rust dans un projet Cargo : cargo run
+        std::fs::create_dir_all(d.join("r/src/bin")).unwrap();
+        std::fs::write(d.join("r/Cargo.toml"), "[package]\n").unwrap();
+        if which("cargo", &path).is_some() {
+            let s = plan(&d.join("r/src/main.rs"), &d.join("out"), &path).unwrap();
+            assert!(s.len() == 1 && s[0].1[0] == "run" && s[0].1[2] == d.join("r/Cargo.toml"));
+            let s = plan(&d.join("r/src/bin/outil.rs"), &d.join("out"), &path).unwrap();
+            assert!(s[0].1.ends_with(&["--bin", "outil"].map(OsString::from)));
+        }
+        // un outil absent : message clair, sans proposition d'installation s'il n'est pas dans TOOLS
+        let err = plan(Path::new("x.lua"), Path::new("."), &OsString::new()).unwrap_err();
+        assert!(err.starts_with("MANQUE::Lua n'est pas installé"), "{err}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn c_en_plusieurs_fichiers() {
+        let path = fresh_path();
+        if which("gcc", &path).is_none() {
+            return;
+        }
+        let d = tmp("c");
+        std::fs::create_dir_all(d.join("mon projet/src")).unwrap();
+        std::fs::create_dir_all(d.join("mon projet/include")).unwrap();
+        std::fs::write(d.join("mon projet/include/outils.h"), "int additionner(int a, int b);\n").unwrap();
+        std::fs::write(d.join("mon projet/src/outils.c"), "#include \"outils.h\"\nint additionner(int a, int b) { return a + b; }\n").unwrap();
+        std::fs::write(d.join("mon projet/src/autre.c"), "int main(void) { return 9; }\n").unwrap();
+        let main = d.join("mon projet/src/main.c");
+        std::fs::write(&main, "#include <stdio.h>\n#include \"outils.h\"\n\nint main(void) {\n    char nom[50];\n    scanf(\"%49s\", nom);\n    printf(\"%d — bonjour %s\\n\", additionner(2, 3), nom);\n    return 0;\n}\n").unwrap();
+        let steps = plan(&main, &d.join("out"), &path).unwrap();
+        let (code, text) = lancer(steps, main.parent().unwrap(), Some(("> main", "Zoé\n")));
+        assert_eq!(code, Some(0), "{text}");
+        assert!(text.contains("5 — bonjour Zoé"), "{text}");
+        // erreur de compilation : en couleur, avec fichier:ligne:colonne
+        std::fs::write(&main, "int main(void) {\n    return x;\n}\n").unwrap();
+        let (code, text) = lancer(plan(&main, &d.join("out"), &path).unwrap(), main.parent().unwrap(), None);
+        assert_ne!(code, Some(0));
+        assert!(text.contains("main.c:2:12") && text.contains("\x1b["), "{text}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn java_avec_un_package() {
+        let path = fresh_path();
+        if which("javac", &path).is_none() {
+            return;
+        }
+        let d = tmp("java");
+        let pk = d.join("src/fr/notes");
+        std::fs::create_dir_all(&pk).unwrap();
+        std::fs::write(pk.join("Salut.java"), "package fr.notes;\npublic class Salut {\n  public static String message(String n) { return \"Bonjour \" + n + \" !\"; }\n}\n").unwrap();
+        let main = pk.join("Main.java");
+        std::fs::write(&main, "package fr.notes;\npublic class Main {\n  public static void main(String[] a) {\n    System.out.println(Salut.message(a[0]));\n    System.out.println(Salut.message(\"Éloïse\"));\n  }\n}\n").unwrap();
+        let mut steps = plan(&main, &d.join("out"), &path).unwrap();
+        assert_eq!(steps.len(), 2);
+        add_program_args(&mut steps, split_args("\"Zoe Lemaitre\""));
+        let (code, text) = lancer(steps, &pk, None);
+        assert_eq!(code, Some(0), "{text}");
+        assert!(text.contains("Bonjour Zoe Lemaitre !") && text.contains("Bonjour Éloïse !"), "{text}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn python_et_node() {
+        let path = fresh_path();
+        let d = tmp("py");
+        if which("python3", &path).is_some() || which("python", &path).is_some() {
+            let f = d.join("bonjour.py");
+            std::fs::write(&f, "import sys\nnom = input('Nom ? ')\nprint(f'Bonjour {nom} ! {sys.argv[1:]}')\nraise ValueError('oups')\n").unwrap();
+            let mut steps = plan(&f, &d, &path).unwrap();
+            add_program_args(&mut steps, split_args("a 'b c'"));
+            let (code, text) = lancer(steps, &d, Some(("> ", "Zoé\n")));
+            assert_eq!(code, Some(1));
+            assert!(text.contains("Bonjour Zoé ! ['a', 'b c']") && text.contains("bonjour.py\", line 4") && text.contains("ValueError: oups"), "{text}");
+        }
+        if which("node", &path).is_some() {
+            let f = d.join("a.js");
+            std::fs::write(&f, "console.log('é' + process.argv.slice(2).join('|'));\n").unwrap();
+            let mut steps = plan(&f, &d, &path).unwrap();
+            add_program_args(&mut steps, split_args("x \"y z\""));
+            let (code, text) = lancer(steps, &d, None);
+            assert_eq!(code, Some(0));
+            assert!(text.contains("éx|y z"), "{text}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn programme_en_arriere_plan() {
+        // un programme lancé en arrière-plan garde les tuyaux ouverts : la fin est quand même signalée
+        let d = tmp("bg");
+        let t0 = Instant::now();
+        let (code, text) = lancer(vec![shell_step("sleep 20 & echo fini")], &d, None);
+        assert_eq!(code, Some(0));
+        assert!(text.contains("fini"), "{text}");
+        assert!(t0.elapsed().as_secs() < 10, "{:?}", t0.elapsed());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn fin_de_l_entree() {
+        let d = tmp("eof");
+        let (code, text) = lancer(vec![shell_step("n=0; while read l; do n=$((n+1)); done; echo \"lignes: $n\"")], &d, Some(("> ", "a\nb\nc\n")));
+        assert_eq!(code, Some(0));
+        assert!(text.contains("lignes: 3"), "{text}");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
 
