@@ -275,6 +275,99 @@ function extBar() {
   return b;
 }
 
+/* ---------- thèmes : couleurs de l'interface (notes.themes) ----------
+   Un thème = des valeurs pour les variables CSS de couleur de style.css, pour le mode sombre
+   (dark: true) ou pour le mode clair (dark: false). Notes garde un thème par mode : le bouton
+   soleil / lune passe toujours de l'un à l'autre. Les valeurs vont dans une seule feuille
+   <style id="notesTheme"> qui ne fait que redéfinir ces variables (aucun fond codé en dur) :
+   ce qui s'appuie sur ces variables (la transparence de la fenêtre, par exemple) suit le thème.
+   La couleur d'accent choisie dans Paramètres › Apparence passe devant celle du thème. */
+const THEME_VARS = Object.freeze(["--bg", "--side", "--surface", "--surface-2", "--surface-3", "--line", "--line-2",
+  "--text", "--muted", "--faint", "--accent", "--accent-ink", "--accent-soft", "--accent-text", "--danger", "--danger-soft",
+  "--ok", "--shadow", "--sel", "--tip-bg", "--tip-ink", "--code-bg",
+  "--t-kw", "--t-str", "--t-num", "--t-com", "--t-fn", "--t-type", "--t-lit", "--t-op", "--t-punc", "--t-tag", "--t-attr",
+  "--t-key", "--t-meta", "--t-var", "--t-head", "--t-bi", "--t-err", "--t-warn"]);
+const extThemes = {
+  /** Thèmes enregistrés : id complet -> { id, name, description, dark, vars, from, extId } */
+  reg: new Map(),
+  /** Thème appliqué pour chaque mode : { id, by } (by = extension qui l'a appliqué) ou null (thème de Notes). */
+  on: { dark: null, light: null },
+  /** Fonctions prévenues d'un changement de thème ou de mode : [{ ext, fn }] */
+  listeners: [],
+  css: "",
+  told: "",
+};
+const themeMode = () => (state.settings.dark === false ? "light" : "dark");
+/** Vérifie les variables d'un thème : seulement celles de Notes, valeurs sans « ; { } » ni image. */
+function themeVars(vars, where) {
+  if (!vars || typeof vars !== "object") throw new Error(`${where} : « vars » doit être un objet { "--bg": "#…", … }.`);
+  const out = {};
+  for (const [k, v] of Object.entries(vars)) {
+    if (!THEME_VARS.includes(k)) throw new Error(`${where} : variable inconnue « ${k} » (la liste est dans le guide, ou notes.themes.variables).`);
+    const s = String(v ?? "").trim();
+    if (!s || s.length > 300 || /[;{}<>\\]|\/\*|url\s*\(|image|expression\s*\(/i.test(s)) throw new Error(`${where} : valeur invalide pour ${k} (une couleur est attendue).`);
+    out[k] = s;
+  }
+  return out;
+}
+/** Feuille de style des thèmes appliqués (vide = thèmes de Notes). */
+function themeCss() {
+  return ["dark", "light"].map((mode) => {
+    const on = extThemes.on[mode];
+    const t = on && extThemes.reg.get(on.id);
+    if (!t || t.dark !== (mode === "dark")) return "";
+    const lines = Object.entries(t.vars).map(([k, v]) => `  ${k}: ${v};`).join("\n");
+    // :root.dark est plus précis que html.dark (style.css) : le thème passe devant
+    return `/* ${t.name} (${t.from}) */\n:root.${mode} {\n${lines}\n}\n`;
+  }).join("");
+}
+/** Écrit la feuille des thèmes (avec un fondu) et prévient les extensions. */
+function themeRefresh(animate = true) {
+  const css = themeCss();
+  if (css !== extThemes.css) {
+    extThemes.css = css;
+    const html = document.documentElement;
+    // pas de fondu au démarrage (la fenêtre s'affiche directement avec le bon thème)
+    if (animate && exts.loaded) {
+      html.classList.add("theming");
+      clearTimeout(themeRefresh.t);
+      themeRefresh.t = setTimeout(() => html.classList.remove("theming"), 380);
+    }
+    let st = document.getElementById("notesTheme");
+    if (!st) {
+      st = document.createElement("style");
+      st.id = "notesTheme";
+      document.head.appendChild(st);
+    }
+    st.textContent = css;
+  }
+  themeTell();
+}
+/** Mode sombre / clair de Notes (comme le bouton soleil / lune). */
+function themeSetDark(dark) {
+  if (state.settings.dark === dark) return;
+  state.settings.dark = dark;
+  applyTheme(true);
+  saveSettings();
+}
+function themeInfo() {
+  const mode = themeMode();
+  const on = extThemes.on[mode];
+  const t = on && extThemes.reg.get(on.id);
+  return { dark: mode === "dark", id: t ? t.id : null, name: t ? t.name : null };
+}
+/** Prévient (une fois par changement) les fonctions de notes.themes.onChange et la page (évènement « notes-theme »). */
+function themeTell() {
+  const info = themeInfo();
+  const key = `${info.dark}|${info.id}|${extThemes.css.length}`;
+  if (key === extThemes.told) return;
+  extThemes.told = key;
+  try { window.dispatchEvent(new CustomEvent("notes-theme", { detail: info })); } catch { /* ignoré */ }
+  for (const l of [...extThemes.listeners]) setTimeout(() => l.fn({ ...info }), 0);
+}
+// le bouton soleil / lune change la classe de <html> : on prévient aussi
+new MutationObserver(() => themeTell()).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+
 /* ---------- l'objet `notes` donné à une extension ---------- */
 function makeApi(rt) {
   const ext = rt.ext;
@@ -453,7 +546,23 @@ function makeApi(rt) {
       });
       return res.value ? res.dialog.querySelector("#extPrompt").value : null;
     },
-    pick: (items, o = {}) => extQuickPick((items || []).map((it) => (typeof it === "object" && it ? { label: String(it.label ?? it.value), description: it.description ? String(it.description) : "", value: "value" in it ? it.value : it } : { label: String(it), description: "", value: it })), { placeholder: o.placeholder || o.title || "Choisir…" }).then((it) => (it ? it.value : null)),
+    pick(items, o = {}) {
+      const list = (items || []).map((it) => (typeof it === "object" && it ? { label: String(it.label ?? it.value), description: it.description ? String(it.description) : "", value: "value" in it ? it.value : it } : { label: String(it), description: "", value: it }));
+      // value : élément sélectionné au départ ; preview(valeur) : appelée quand la sélection bouge (aperçu)
+      const start = "value" in o ? Math.max(0, list.findIndex((it) => it.value === o.value)) : 0;
+      const preview = typeof o.preview === "function" ? extGuard(rt, o.preview, "aperçu de ui.pick") : null;
+      return extQuickPick(list, { placeholder: o.placeholder || o.title || "Choisir…", start, onMove: preview && ((it) => preview(it.value)) }).then((it) => (it ? it.value : null));
+    },
+    /** Ajoute une feuille de style ; renvoie { update(css), dispose() } (retirée avec l'extension). */
+    addStyle(css) {
+      if (!alive()) return { update() {}, dispose() {} };
+      const s = document.createElement("style");
+      s.dataset.ext = ext.id;
+      s.textContent = String(css ?? "");
+      document.head.appendChild(s);
+      const d = extTrack(rt, () => s.remove());
+      return { update(c) { s.textContent = String(c ?? ""); }, dispose: d.dispose };
+    },
     async ask({ title = ext.name, text = "", fields = [] } = {}) {
       const res = await modal({
         html: `<h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ""}${fields.map((f, i) => `<label class="field"><span>${esc(f.label || f.id)}</span>${f.options
@@ -565,6 +674,84 @@ function makeApi(rt) {
     keys: () => Object.keys(extData(ext.id).storage),
   };
 
+  const themeFind = (id) => extThemes.reg.get(`${ext.id}.${id}`) || extThemes.reg.get(String(id)) || null;
+  const themeOut = (t) => ({ id: t.id, name: t.name, description: t.description, dark: t.dark, from: t.from, extension: t.extId });
+  const themeModeArg = (mode, where) => {
+    if (mode == null) return null;
+    if (mode === "dark" || mode === true) return "dark";
+    if (mode === "light" || mode === false) return "light";
+    throw new Error(`${where} : mode « ${mode} » inconnu ("dark" ou "light").`);
+  };
+  const themes = {
+    /** Noms des variables CSS qu'un thème peut changer. */
+    variables: THEME_VARS,
+    register(t) {
+      if (!t || typeof t !== "object") throw new Error("themes.register({ id, name, dark, vars })");
+      const id = String(t.id || "");
+      if (!/^[\w.-]+$/.test(id)) throw new Error("themes.register : identifiant invalide (lettres, chiffres, - _ .).");
+      if (!t.name) throw new Error("themes.register : il faut un nom (name).");
+      if (typeof t.dark !== "boolean") throw new Error(`themes.register : « dark » doit valoir true (thème sombre) ou false (thème clair) pour « ${t.name} ».`);
+      const vars = themeVars(t.vars, `thème « ${t.name} »`);
+      if (!alive()) return EXT_NOOP;
+      const full = `${ext.id}.${id}`;
+      const theme = { id: full, name: String(t.name), description: t.description ? String(t.description) : "", dark: t.dark, vars, from: ext.name, extId: ext.id };
+      extThemes.reg.set(full, theme);
+      themeRefresh(); // déjà appliqué (enregistré à nouveau) : nouvelles couleurs
+      return extTrack(rt, () => {
+        if (extThemes.reg.get(full) !== theme) return;
+        extThemes.reg.delete(full);
+        for (const m of ["dark", "light"]) if (extThemes.on[m] && extThemes.on[m].id === full) extThemes.on[m] = null;
+        themeRefresh();
+      });
+    },
+    /** Applique un thème (au mode qui est le sien) ; Notes passe dans ce mode sauf { switchMode: false }. */
+    apply(id, o = {}) {
+      const t = themeFind(id);
+      if (!t) throw new Error(`themes.apply : thème inconnu « ${id} ».`);
+      if (!alive()) return EXT_NOOP;
+      const mode = t.dark ? "dark" : "light";
+      const entry = { id: t.id, by: ext.id };
+      extThemes.on[mode] = entry;
+      // défait à l'arrêt de l'extension (si personne n'a appliqué autre chose entre-temps)
+      const applied = rt.themeApplied || (rt.themeApplied = {});
+      applied[mode]?.dispose();
+      const d = extTrack(rt, () => {
+        if (extThemes.on[mode] !== entry) return;
+        extThemes.on[mode] = null;
+        themeRefresh();
+      });
+      applied[mode] = d;
+      themeRefresh(o.animate !== false);
+      if (o.switchMode !== false) themeSetDark(t.dark);
+      return d;
+    },
+    /** Remet le thème de Notes : pour un mode ("dark" / "light"), ou pour les deux. */
+    reset(mode) {
+      const m = themeModeArg(mode, "themes.reset");
+      if (!alive()) return;
+      for (const k of m ? [m] : ["dark", "light"]) extThemes.on[k] = null;
+      themeRefresh();
+    },
+    /** Thème appliqué (id complet) pour un mode, par défaut le mode actuel ; null = thème de Notes. */
+    current(mode) {
+      const m = themeModeArg(mode, "themes.current") || themeMode();
+      const on = extThemes.on[m];
+      return on && extThemes.reg.has(on.id) ? on.id : null;
+    },
+    get: (id) => { const t = themeFind(id); return t ? { ...themeOut(t), vars: { ...t.vars } } : null; },
+    list: () => [...extThemes.reg.values()].map(themeOut),
+    isDark: () => themeMode() === "dark",
+    setDark(on) { if (alive()) themeSetDark(!!on); },
+    /** fn({ dark, id, name }) : thème ou mode (soleil / lune) changé. */
+    onChange(fn) {
+      fnOk(fn, "themes.onChange");
+      if (!alive()) return EXT_NOOP;
+      const entry = { ext, fn: extGuard(rt, fn, "themes.onChange") };
+      extThemes.listeners.push(entry);
+      return extTrack(rt, () => { const i = extThemes.listeners.indexOf(entry); if (i >= 0) extThemes.listeners.splice(i, 1); });
+    },
+  };
+
   const api = {
     version: state.version,
     extension: Object.freeze({ id: ext.id, name: ext.name, version: ext.version, path: ext.path }),
@@ -573,7 +760,7 @@ function makeApi(rt) {
       if (!/^(https?:|mailto:)/i.test(String(url))) throw new Error("openUrl : adresse http(s) ou mailto seulement.");
       return invoke("open_url", { url: String(url) }).catch((e) => toast(String(e), "error"));
     },
-    commands, snippets, templates, tools, editor, project, fs, ui, statusBar, toolbar, settings, storage,
+    commands, snippets, templates, tools, editor, project, fs, ui, statusBar, toolbar, settings, storage, themes,
     on(event, fn) {
       if (!exts.listeners[event]) throw new Error(`Évènement inconnu : « ${event} » (open, save, project, change, settings).`);
       fnOk(fn, `on("${event}")`);
@@ -762,8 +949,8 @@ function runCommand(id) {
 
 /** Liste avec recherche (palette, notes.ui.pick) : renvoie l'élément choisi ou null. */
 let paletteOpen = false;
-async function extQuickPick(items, { placeholder = "Rechercher…", icon = "search", render, empty = "Aucun résultat", sort } = {}) {
-  let list = [], idx = 0;
+async function extQuickPick(items, { placeholder = "Rechercher…", icon = "search", render, empty = "Aucun résultat", sort, start = 0, onMove } = {}) {
+  let list = [], idx = start, moved;
   const res = await modal({
     className: "palette",
     html: `<label class="search pal-search">${extSvg(icon)}<input type="text" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"></label><div class="pal-list"></div>`,
@@ -779,6 +966,8 @@ async function extQuickPick(items, { placeholder = "Rechercher…", icon = "sear
           ? list.map((c, i) => `<button class="pal-item${i === idx ? " on" : ""}" data-i="${i}">${render ? render(c) : `<span>${esc(c.label)}</span>${c.description ? `<small>${esc(c.description)}</small>` : ""}`}</button>`).join("")
           : `<div class="tp-none">${esc(empty)}</div>`;
         box.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+        // aperçu (notes.ui.pick avec preview) : seulement quand l'élément sélectionné change
+        if (onMove && list[idx] && list[idx] !== moved) { moved = list[idx]; onMove(moved); }
       };
       input.addEventListener("input", () => { idx = 0; draw(); });
       input.addEventListener("keydown", (e) => {
@@ -865,6 +1054,7 @@ function extContribs(id) {
     nbSnippets: rt ? rt.snippets.length : 0,
     tools: [...extTools.values()].filter((t) => t.extId === id),
     items: rt ? rt.items : [],
+    themes: [...extThemes.reg.values()].filter((t) => t.extId === id),
     events: Object.entries(exts.listeners).filter(([, l]) => l.some((x) => x.ext.id === id)).map(([k]) => k),
     warnings: rt ? rt.warnings : [],
   };
@@ -872,7 +1062,7 @@ function extContribs(id) {
 function extStats(id) {
   const c = extContribs(id);
   return [c.commands.length && extPlural(c.commands.length, "commande"), c.templates.length && extPlural(c.templates.length, "modèle"),
-    c.nbSnippets && extPlural(c.nbSnippets, "extrait"), c.tools.length && extPlural(c.tools.length, "outil")].filter(Boolean).join(" · ");
+    c.nbSnippets && extPlural(c.nbSnippets, "extrait"), c.tools.length && extPlural(c.tools.length, "outil"), c.themes.length && extPlural(c.themes.length, "thème")].filter(Boolean).join(" · ");
 }
 
 function extCardHtml(e) {
@@ -963,6 +1153,7 @@ function extContribHtml(e, installed) {
   const sn = Object.entries(c.snippets);
   if (sn.length) groups.push([svg("code"), "Extraits de code", sn.map(([lang, names]) => `<li><span>${esc((NotesCode.LANGS[lang] || { name: lang }).name)}</span><small class="ext-mono">${names.map(esc).join(" · ")}</small></li>`).join(""), "Tape le nom dans un fichier"]);
   if (c.tools.length) groups.push([svg("box"), "Outils", c.tools.map((t) => `<li><span>${esc(t.name)}</span>${t.langs ? `<small>${esc(t.langs)}</small>` : ""}</li>`).join(""), "Paramètres › Programmation"]);
+  if (c.themes.length) groups.push([svg("palette"), "Thèmes", c.themes.map((t) => `<li><span>${esc(t.name)}</span><small>${t.dark ? "sombre" : "clair"}</small></li>`).join(""), "Bouton soleil / lune"]);
   if (c.items.length) groups.push([svg("sliders"), "Interface", c.items.map((i) => `<li><span>${esc(i.kind === "bouton" ? "Bouton en haut à droite" : "Barre d'état (en haut)")}</span>${i.label() ? `<small>${esc(i.label())}</small>` : ""}</li>`).join(""), ""]);
   if (c.events.length) groups.push([extSvg("zap"), "Réagit à", `<li><span>${c.events.map((k) => ({ open: "note ouverte", save: "note enregistrée", project: "projet ouvert", change: "frappe", settings: "réglages" })[k] || k).join(", ")}</span></li>`, ""]);
   const warn = c.warnings.length ? `<div class="ext-warnbox">${svg("info")}<div>${c.warnings.map((w) => `<div>${esc(w)}</div>`).join("")}</div></div>` : "";

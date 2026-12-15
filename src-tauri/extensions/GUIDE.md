@@ -88,7 +88,7 @@ tout seuls quand l'extension est désactivée.
 - **Activer** : le fichier est lancé.
 - **Désactiver, désinstaller, mettre à jour, recharger** : Notes appelle ta fonction `deactivate` si elle existe,
   puis retire **tout ce que l'extension a ajouté** (commandes, raccourcis, extraits, modèles, outils,
-  barre d'état, boutons, évènements, minuteries). Rien à redémarrer.
+  barre d'état, boutons, évènements, minuteries, feuilles de style, thèmes). Rien à redémarrer.
 
 ```js
 function deactivate() {
@@ -227,14 +227,55 @@ Les commandes lancées depuis la palette travaillent sur la sélection d'avant l
 | `alert(texte, { title })` | une promesse, quand on ferme |
 | `confirm(texte, { title, ok, danger })` | `true` / `false` |
 | `prompt(texte, { title, value, placeholder, type })` | le texte tapé, ou `null` (Annuler) |
-| `pick(liste, { placeholder })` | l'élément choisi, ou `null`. Liste de textes, ou d'objets `{ label, description, value }` (renvoie `value`). |
+| `pick(liste, { placeholder, value, preview })` | l'élément choisi, ou `null`. Liste de textes, ou d'objets `{ label, description, value }` (renvoie `value`). `value` : élément sélectionné à l'ouverture ; `preview(valeur)` : appelée chaque fois que la sélection change (↑ ↓, recherche), pour un aperçu en direct. |
 | `ask({ title, text, fields })` | plusieurs champs d'un coup : `fields` = `[{ id, label, value, placeholder, options }]` ; renvoie `{ id: valeur }` ou `null` |
 | `pickFolder(titre)` | le chemin d'un dossier, ou `null` |
+| `addStyle(css)` | ajoute une feuille de style à Notes ; renvoie `{ update(css), dispose() }`. Retirée toute seule quand l'extension s'arrête. |
 
 ```js
 const couleur = await notes.ui.pick(["Rouge", "Vert", "Bleu"], { placeholder: "Quelle couleur ?" });
 if (couleur) notes.editor.insert(couleur);
 ```
+
+### Thèmes (couleurs de Notes) : notes.themes
+
+Un thème donne des valeurs aux **variables CSS de couleur** de Notes, pour le mode **sombre** (`dark: true`)
+ou pour le mode **clair** (`dark: false`). Notes garde un thème par mode : le bouton soleil / lune passe
+toujours de l'un à l'autre. Un thème ne change **que ces variables** (pas d'image, pas de fond posé sur
+les éléments) : ce qui s'appuie dessus, comme une fenêtre transparente, suit le thème.
+
+```js
+notes.themes.register({
+  id: "nuit", name: "Ma nuit", dark: true,
+  vars: { "--bg": "#10131a", "--side": "#141822", "--surface": "#191e2a", "--text": "#e8ecf4", "--accent": "#7aa2ff" },
+});
+notes.themes.apply("nuit"); // Notes passe en mode sombre avec ces couleurs
+```
+
+| Fonction | Rôle |
+| --- | --- |
+| `register({ id, name, dark, vars, description })` | Ajoute un thème. Les variables absentes gardent la valeur de Notes. Renvoie `{ dispose() }`. |
+| `apply(id, { switchMode, animate })` | Applique un thème (le tien : son `id` court ; celui d'une autre extension : son id complet). Notes passe dans le mode du thème, sauf avec `switchMode: false` (au démarrage, par exemple). `animate: false` : sans fondu. |
+| `reset(mode)` | Remet les couleurs de Notes : `"dark"`, `"light"`, ou les deux sans argument. |
+| `current(mode)` | Id complet du thème utilisé (mode actuel par défaut), ou `null` = couleurs de Notes. |
+| `list()` / `get(id)` | Les thèmes enregistrés : `{ id, name, description, dark, from, extension }` (`get` ajoute `vars`). |
+| `isDark()` / `setDark(oui)` | Mode actuel de Notes / passer en mode sombre ou clair (comme le bouton soleil / lune). |
+| `onChange(fn)` | `fn({ dark, id, name })` à chaque changement de thème ou de mode. Renvoie `{ dispose() }`. |
+| `variables` | Noms des variables qu'un thème peut changer (liste ci-dessous). |
+
+Variables : fonds `--bg` (fenêtre), `--side` (barre latérale), `--surface`, `--surface-2`, `--surface-3`
+(cartes, champs, survols), `--code-bg` (éditeur de code et console) ; traits `--line`, `--line-2` ;
+textes `--text`, `--muted` (secondaire), `--faint` (indications) ; accent `--accent`, `--accent-ink`
+(texte posé sur l'accent), `--accent-text` (texte couleur d'accent), `--accent-soft`, `--sel` (sélection) ;
+`--danger`, `--danger-soft`, `--ok`, `--shadow`, `--tip-bg`, `--tip-ink` (bulles d'aide) ; coloration du code
+`--t-kw` (mots-clés), `--t-str` (textes), `--t-num`, `--t-com` (commentaires), `--t-fn`, `--t-type`, `--t-lit`,
+`--t-op`, `--t-punc`, `--t-tag`, `--t-attr`, `--t-key`, `--t-meta`, `--t-var`, `--t-head`, `--t-bi`, `--t-err`, `--t-warn`.
+
+Les valeurs sont des couleurs CSS (`#rrggbb`, `rgba(…)`, `color-mix(…)`…) ; une variable inconnue ou une
+valeur avec `;`, `{`, `}` ou `url(` est refusée. Vise un contraste d'au moins 4,5:1 entre le texte (et chaque
+couleur de code) et son fond. La couleur d'accent choisie dans Paramètres › Apparence passe devant celle du thème.
+Quand l'extension s'arrête, ses thèmes et ceux qu'elle a appliqués sont retirés : les couleurs d'avant reviennent.
+Le code de la page peut aussi écouter l'évènement `notes-theme` de `window` (`detail` = `{ dark, id, name }`).
 
 ### Projets : notes.project
 
@@ -357,6 +398,7 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
 - **Pomodoro** : barre d'état, minuteries, réglages, stockage, raccourci clavier, `deactivate`.
 - **Statistiques d'écriture** : évènements `open` / `change`, texte de la note, `ui.alert` et `ui.prompt`.
 - **Outils Web** : extraits de code, sélection, `ui.pick`, `openUrl`.
+- **Thèmes** : `notes.themes`, réglages « choice », `ui.pick` avec aperçu en direct (`preview`).
 - **Plugins Minecraft** : modèle de projet, outil téléchargé, commandes qui compilent, fichiers.
 
 Elles sont mises à jour avec Notes : ne modifie pas leurs fichiers (ils seraient remis d'origine),
