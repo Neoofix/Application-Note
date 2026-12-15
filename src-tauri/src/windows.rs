@@ -1,5 +1,6 @@
-//! Intégration à Windows : « Ouvrir avec Notes » pour les fichiers texte
-//! et choix de Notes comme application par défaut des .txt.
+//! Intégration à Windows : « Ouvrir avec Notes » pour les fichiers texte,
+//! choix de Notes comme application par défaut des .txt
+//! et effets de fond de la fenêtre (extension « Fenêtre transparente »).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -31,6 +32,32 @@ pub fn is_default_marker(path: &Path) -> bool {
     let m = default_marker();
     path.file_name() == m.file_name()
         && path.parent().map(|p| p.to_string_lossy().to_lowercase()) == m.parent().map(|p| p.to_string_lossy().to_lowercase())
+}
+
+/// Effet de fond de la fenêtre, visible derrière les zones rendues transparentes
+/// par l'extension « Fenêtre transparente » (`notes.window.setEffect`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    Aucun,
+    /// Windows 11 : le fond d'écran, très flouté et teinté.
+    Mica,
+    /// Windows 10 (1809) et 11 : verre dépoli.
+    Acrylique,
+    /// Windows 10 (1809) et 11 : simple flou.
+    Flou,
+}
+
+impl Effect {
+    /// Nom donné par l'interface : `none`, `mica`, `acrylic` ou `blur` (les noms français marchent aussi).
+    pub fn parse(nom: &str) -> Result<Self, String> {
+        match nom.trim().to_lowercase().as_str() {
+            "" | "none" | "aucun" => Ok(Effect::Aucun),
+            "mica" => Ok(Effect::Mica),
+            "acrylic" | "acrylique" => Ok(Effect::Acrylique),
+            "blur" | "flou" => Ok(Effect::Flou),
+            autre => Err(format!("Effet de fenêtre inconnu : « {autre} » (none, mica, acrylic ou blur).")),
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -159,6 +186,57 @@ mod imp {
             Err(io::Error::other(format!("code {}", r as isize)))
         }
     }
+
+    /// Effet en place (pour ne retirer que celui-là, et ne rien faire s'il ne change pas).
+    static EFFET: std::sync::Mutex<Effect> = std::sync::Mutex::new(Effect::Aucun);
+
+    /// Applique l'effet de fond de la fenêtre avec les fonctions de Windows (DWM) prévues pour ça,
+    /// par la même bibliothèque que Tauri. Mica suit le thème clair / sombre de Notes (`dark`).
+    pub fn set_effect(window: &tauri::WebviewWindow, effect: Effect, dark: bool) -> Result<(), String> {
+        use window_vibrancy as wv;
+        let mut en_place = EFFET.lock().unwrap_or_else(|e| e.into_inner());
+        if *en_place == effect && effect != Effect::Mica {
+            return Ok(());
+        }
+        // on retire d'abord l'effet précédent
+        let _ = match *en_place {
+            Effect::Aucun => Ok(()),
+            Effect::Mica => wv::clear_mica(window),
+            Effect::Acrylique => wv::clear_acrylic(window),
+            Effect::Flou => wv::clear_blur(window),
+        };
+        if *en_place == Effect::Mica && effect != Effect::Mica {
+            // barre de titre : de nouveau comme Windows
+            let _ = window.set_theme(None);
+        }
+        *en_place = Effect::Aucun;
+        let r = match effect {
+            Effect::Aucun => return Ok(()),
+            Effect::Mica => {
+                // la teinte de Mica dépend du thème de la fenêtre
+                let _ = window.set_theme(Some(if dark { tauri::Theme::Dark } else { tauri::Theme::Light }));
+                wv::apply_mica(window, None)
+            }
+            Effect::Acrylique => wv::apply_acrylic(window, None),
+            Effect::Flou => wv::apply_blur(window, None),
+        };
+        match r {
+            Ok(()) => {
+                *en_place = effect;
+                Ok(())
+            }
+            Err(e) => {
+                if effect == Effect::Mica {
+                    let _ = window.set_theme(None);
+                }
+                Err(match e {
+                    wv::Error::UnsupportedPlatformVersion(_) if effect == Effect::Mica => "L'effet Mica demande Windows 11.".to_string(),
+                    wv::Error::UnsupportedPlatformVersion(_) => "Cet effet demande Windows 10 (version 1809) ou plus récent.".to_string(),
+                    autre => format!("Impossible d'appliquer l'effet à la fenêtre : {autre}"),
+                })
+            }
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -178,13 +256,32 @@ mod imp {
         let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
         std::process::Command::new(opener).arg(url).spawn().map(|_| ())
     }
+    /// Pas d'effets de fenêtre hors de Windows : « aucun » est accepté (rien à retirer).
+    pub fn set_effect(_window: &tauri::WebviewWindow, effect: Effect, _dark: bool) -> Result<(), String> {
+        match effect {
+            Effect::Aucun => Ok(()),
+            _ => Err("Les effets de fenêtre (Mica, Acrylique, Flou) n'existent que sous Windows.".to_string()),
+        }
+    }
 }
 
-pub use imp::{choose_default, is_default, open_url, register};
+pub use imp::{choose_default, is_default, open_url, register, set_effect};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn noms_des_effets() {
+        assert_eq!(Effect::parse("none"), Ok(Effect::Aucun));
+        assert_eq!(Effect::parse(""), Ok(Effect::Aucun));
+        assert_eq!(Effect::parse("Mica"), Ok(Effect::Mica));
+        assert_eq!(Effect::parse("acrylic"), Ok(Effect::Acrylique));
+        assert_eq!(Effect::parse("acrylique"), Ok(Effect::Acrylique));
+        assert_eq!(Effect::parse(" blur "), Ok(Effect::Flou));
+        assert_eq!(Effect::parse("flou"), Ok(Effect::Flou));
+        assert!(Effect::parse("arc-en-ciel").unwrap_err().contains("arc-en-ciel"));
+    }
 
     /// La désinstallation (`windows/hooks.nsh`) doit nettoyer exactement les extensions enregistrées.
     #[test]

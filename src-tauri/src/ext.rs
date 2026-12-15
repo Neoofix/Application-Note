@@ -65,6 +65,15 @@ pub const OFFICIAL: &[(&str, Files)] = &[
             ("icon.svg", include_str!("../extensions/web/icon.svg")),
         ],
     ),
+    (
+        "neoofix.transparence",
+        &[
+            ("manifest.json", include_str!("../extensions/transparence/manifest.json")),
+            ("extension.js", include_str!("../extensions/transparence/extension.js")),
+            ("README.md", include_str!("../extensions/transparence/README.md")),
+            ("icon.svg", include_str!("../extensions/transparence/icon.svg")),
+        ],
+    ),
 ];
 
 /// Les identifiants qui commencent ainsi sont réservés aux extensions officielles.
@@ -1022,6 +1031,11 @@ mod tests {
         let mc = install_official(&root, "neoofix.minecraft").unwrap();
         assert!(mc.official && mc.error.is_none() && mc.code.contains("notes.templates.add"), "{:?}", mc.error);
         assert!(catalog(&root).iter().find(|e| e.id == "neoofix.minecraft").unwrap().installed);
+        // « Fenêtre transparente » : valide, avec ses trois réglages
+        let tr = install_official(&root, "neoofix.transparence").unwrap();
+        assert!(tr.official && tr.error.is_none() && tr.code.contains("notes.window.setOpacity"), "{:?}", tr.error);
+        assert_eq!(tr.settings.len(), 3);
+        uninstall(&root, "neoofix.transparence").unwrap();
 
         // une extension créée par l'utilisateur : valide, avec ses réglages
         let dir = create(&root, "Mes outils é").unwrap();

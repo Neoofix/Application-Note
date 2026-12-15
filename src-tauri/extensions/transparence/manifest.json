@@ -1,0 +1,52 @@
+{
+  "id": "neoofix.transparence",
+  "name": "Fenêtre transparente",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Rend la fenêtre de Notes translucide : on voit le bureau derrière, avec un effet Mica, Acrylique ou Flou de Windows. Marche avec tous les thèmes, le texte reste net.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.5.3" },
+  "contributes": {
+    "settings": [
+      {
+        "id": "opacite",
+        "type": "choice",
+        "label": "Opacité du fond",
+        "description": "Plus le nombre est petit, plus on voit à travers. Le texte reste toujours opaque.",
+        "options": [
+          { "value": "95", "label": "95 % (à peine transparent)" },
+          { "value": "90", "label": "90 %" },
+          { "value": "85", "label": "85 %" },
+          { "value": "80", "label": "80 %" },
+          { "value": "75", "label": "75 %" },
+          { "value": "70", "label": "70 %" },
+          { "value": "60", "label": "60 %" },
+          { "value": "50", "label": "50 %" },
+          { "value": "40", "label": "40 % (très transparent)" }
+        ],
+        "default": "85"
+      },
+      {
+        "id": "effet",
+        "type": "choice",
+        "label": "Effet de Windows derrière la fenêtre",
+        "description": "Mica : Windows 11. Acrylique et Flou : Windows 10 (1809) et 11 (peuvent ralentir un peu quand on déplace la fenêtre).",
+        "options": [
+          { "value": "mica", "label": "Mica (Windows 11)" },
+          { "value": "acrylic", "label": "Acrylique (verre dépoli)" },
+          { "value": "blur", "label": "Flou" },
+          { "value": "none", "label": "Aucun (le bureau tel quel)" }
+        ],
+        "default": "mica"
+      },
+      {
+        "id": "arrierePlan",
+        "type": "boolean",
+        "label": "Seulement quand Notes n'est pas au premier plan",
+        "description": "La fenêtre redevient opaque dès qu'on clique dedans pour écrire.",
+        "default": false
+      }
+    ]
+  }
+}

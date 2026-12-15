@@ -312,6 +312,34 @@ notes.tools.add({
 
 L'outil apparaît dans **Paramètres › Programmation** et est proposé quand une commande en a besoin.
 
+### Fenêtre transparente : notes.window
+
+Rend les fonds de la fenêtre de Notes en partie transparents (on voit le bureau derrière) et, sous Windows,
+met un effet derrière la fenêtre. Seuls les grands fonds (barre latérale, zone de la note, éditeur de code,
+console) deviennent transparents, avec les couleurs du thème : le texte, les menus et les fenêtres de Notes
+restent opaques. Ça marche avec tous les thèmes.
+
+```js
+notes.window.setOpacity(0.85);          // ou 85 (pourcentage) ; de 0.3 à 1 (1 = opaque)
+await notes.window.setEffect("mica");   // "none", "mica", "acrylic" ou "blur"
+notes.window.onFocusChange((auPremierPlan) => { /* … */ });
+```
+
+| Nom | Rôle |
+| --- | --- |
+| `setOpacity(valeur)` | Opacité des fonds : de `0.3` (très transparent) à `1` (opaque, comme sans extension). `85` est compris comme 85 %. Renvoie la valeur retenue. |
+| `getOpacity()` | Opacité actuelle. |
+| `setEffect(nom)` | Effet de Windows derrière la fenêtre : `"none"`, `"mica"` (Windows 11), `"acrylic"` ou `"blur"` (Windows 10 version 1809 et plus). Renvoie une promesse, **rejetée** avec un message clair si Windows ne le permet pas (ex. Mica sous Windows 10). Visible seulement quand l'opacité est sous `1`. |
+| `getEffect()` | Effet actuel. |
+| `effectsSupported` | `true` sous Windows (les effets sont possibles). |
+| `effects` | La liste des effets : `["none", "mica", "acrylic", "blur"]`. |
+| `reset()` | Fenêtre opaque et sans effet. |
+| `focused()` | `true` si la fenêtre de Notes est au premier plan. |
+| `onFocusChange(fonction)` | Appelée avec `true` / `false` quand Notes passe au premier plan ou à l'arrière-plan. Renvoie `{ dispose() }`. |
+
+Il n'y a qu'une fenêtre : si deux extensions changent la transparence, la dernière gagne. Quand l'extension
+qui l'a changée en dernier est désactivée, la fenêtre redevient **opaque et sans effet**, toute seule.
+
 ## Exemple complet : un compteur de caractères
 
 `manifest.json` :
@@ -358,6 +386,7 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
 - **Statistiques d'écriture** : évènements `open` / `change`, texte de la note, `ui.alert` et `ui.prompt`.
 - **Outils Web** : extraits de code, sélection, `ui.pick`, `openUrl`.
 - **Plugins Minecraft** : modèle de projet, outil téléchargé, commandes qui compilent, fichiers.
+- **Fenêtre transparente** : `notes.window`, réglages en liste, raccourcis, indicateur de barre d'état passager.
 
 Elles sont mises à jour avec Notes : ne modifie pas leurs fichiers (ils seraient remis d'origine),
 copie plutôt le dossier sous un autre `id`.

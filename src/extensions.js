@@ -259,7 +259,7 @@ function extEventKey(e) {
   let key = e.key === " " ? "space" : e.key.toLowerCase();
   return [e.ctrlKey || e.metaKey ? "ctrl" : "", e.altKey ? "alt" : "", e.shiftKey ? "shift" : "", key].filter(Boolean).join("+");
 }
-const extKeyLabel = (k) => k.split("+").map((p) => ({ ctrl: "Ctrl", alt: "Alt", shift: "Maj", space: "Espace", arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→", escape: "Échap", enter: "Entrée", delete: "Suppr" })[p] || (p.length === 1 ? p.toUpperCase() : p.toUpperCase())).join("+");
+const extKeyLabel = (k) => k.split("+").map((p) => ({ ctrl: "Ctrl", alt: "Alt", shift: "Maj", space: "Espace", arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→", escape: "Échap", enter: "Entrée", delete: "Suppr", pageup: "Pg préc", pagedown: "Pg suiv" })[p] || (p.length === 1 ? p.toUpperCase() : p.toUpperCase())).join("+");
 const extKbd = (k) => (k ? `<kbd class="ext-kbd">${esc(extKeyLabel(k))}</kbd>` : "");
 
 /* ---------- barre d'état et boutons ---------- */
@@ -273,6 +273,137 @@ function extBar() {
     if (host) host.appendChild(b);
   }
   return b;
+}
+
+/* ---------- fenêtre transparente : notes.window ----------
+   La transparence vient du CSS (fin de style.css) : la classe `notes-translucide` sur <html>
+   et la variable `--notes-opacite` rendent les grands fonds en partie transparents, en gardant
+   les couleurs du thème. La fenêtre de Tauri est créée transparente (tauri.conf.json) : tant que
+   rien n'est demandé, le fond opaque du thème la couvre entièrement.
+   Sous Windows, un effet (Mica, Acrylique, Flou) peut être mis derrière (commande `window_effect`).
+   Un seul réglage pour toute la fenêtre : la dernière extension qui le change en devient
+   « propriétaire » ; quand elle s'arrête, la fenêtre redevient opaque et sans effet. */
+const EXT_WIN_EFFECTS = ["none", "mica", "acrylic", "blur"];
+const EXT_WIN_MIN = 0.3;
+const extWin = {
+  owner: null,
+  opacity: 1,
+  effect: "none",
+  /** Effet réellement appliqué par le Rust (« effet:thème »). */
+  sent: "none:",
+  /** Envois au Rust, un par un, dans l'ordre. */
+  queue: Promise.resolve(),
+  observer: null,
+};
+const extWinEffectsSupported = /Windows/i.test(navigator.userAgent);
+
+function extWinPaint() {
+  const root = document.documentElement;
+  const on = extWin.opacity < 1;
+  root.classList.toggle("notes-translucide", on);
+  if (on) root.style.setProperty("--notes-opacite", String(extWin.opacity));
+  else root.style.removeProperty("--notes-opacite");
+}
+
+/** Envoie l'effet voulu au Rust (s'il a changé). Mica suit le thème clair / sombre de Notes. */
+function extWinSendEffect() {
+  const run = async () => {
+    const effect = extWin.effect;
+    const dark = document.documentElement.classList.contains("dark");
+    const key = `${effect}:${effect === "mica" ? dark : ""}`;
+    if (key === extWin.sent) return;
+    try {
+      await invoke("window_effect", { effect, dark });
+      extWin.sent = key;
+    } catch (e) {
+      // l'effet précédent a été retiré : il n'y en a plus
+      extWin.sent = "none:";
+      if (extWin.effect === effect) extWin.effect = "none";
+      throw new Error(String((e && e.message) || e));
+    }
+  };
+  const p = extWin.queue.then(run, run);
+  extWin.queue = p.catch(() => {});
+  if (!extWin.observer) {
+    // passage clair <-> sombre : Mica change de teinte
+    extWin.observer = new MutationObserver(() => { if (extWin.effect === "mica") extWinSendEffect().catch(() => {}); });
+    extWin.observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  }
+  return p;
+}
+
+/** Fenêtre opaque et sans effet. */
+function extWinReset() {
+  extWin.owner = null;
+  extWin.opacity = 1;
+  extWin.effect = "none";
+  extWinPaint();
+  return extWinSendEffect().catch((e) => console.warn(e));
+}
+
+/** `notes.window` pour une extension. */
+function extWindowApi(rt, alive) {
+  const ext = rt.ext;
+  let tracked = false;
+  /** L'extension devient propriétaire : à son arrêt, la fenêtre est remise comme avant. */
+  const own = () => {
+    extWin.owner = ext.id;
+    if (tracked) return;
+    tracked = true;
+    extTrack(rt, () => { if (extWin.owner === ext.id) extWinReset(); });
+  };
+  const win = {
+    /** true sous Windows (Mica, Acrylique, Flou possibles). */
+    effectsSupported: extWinEffectsSupported,
+    effects: Object.freeze([...EXT_WIN_EFFECTS]),
+    /** Opacité des fonds : de 0.3 (très transparent) à 1 (opaque). 85 = 85 %. */
+    setOpacity(value) {
+      let v = Number(value);
+      if (!Number.isFinite(v)) throw new Error("window.setOpacity : il faut un nombre entre 0.3 et 1 (ou un pourcentage).");
+      if (v > 1) v /= 100;
+      v = Math.round(Math.min(1, Math.max(EXT_WIN_MIN, v)) * 1000) / 1000;
+      if (!alive()) return extWin.opacity;
+      own();
+      extWin.opacity = v;
+      extWinPaint();
+      return v;
+    },
+    getOpacity: () => extWin.opacity,
+    /** Effet de fond sous Windows : "none", "mica", "acrylic" ou "blur". Renvoie une promesse. */
+    async setEffect(name) {
+      const effect = String(name || "none").toLowerCase();
+      if (!EXT_WIN_EFFECTS.includes(effect)) throw new Error(`window.setEffect : effet inconnu « ${name} » (${EXT_WIN_EFFECTS.join(", ")}).`);
+      if (!alive()) return;
+      if (effect !== "none" && !extWinEffectsSupported) throw new Error("Les effets de fenêtre (Mica, Acrylique, Flou) n'existent que sous Windows.");
+      own();
+      extWin.effect = effect;
+      await extWinSendEffect();
+    },
+    getEffect: () => extWin.effect,
+    /** Tout remettre comme avant : fenêtre opaque, sans effet. */
+    async reset() {
+      if (!alive()) return;
+      own();
+      await extWinReset();
+    },
+    /** La fenêtre de Notes est-elle au premier plan ? */
+    focused: () => document.hasFocus(),
+    /** Appelle `fn(auPremierPlan)` quand Notes passe au premier plan ou à l'arrière-plan. */
+    onFocusChange(fn) {
+      if (typeof fn !== "function") throw new Error("window.onFocusChange : il faut une fonction.");
+      if (!alive()) return EXT_NOOP;
+      const g = extGuard(rt, fn, "window.onFocusChange");
+      let last = document.hasFocus();
+      const check = () => setTimeout(() => {
+        const now = document.hasFocus();
+        if (now !== last) { last = now; g(now); }
+      }, 0);
+      window.addEventListener("focus", check);
+      window.addEventListener("blur", check);
+      return extTrack(rt, () => { window.removeEventListener("focus", check); window.removeEventListener("blur", check); });
+    },
+  };
+  return Object.freeze(win);
 }
 
 /* ---------- l'objet `notes` donné à une extension ---------- */
@@ -589,6 +720,7 @@ function makeApi(rt) {
       return extTrack(rt, () => { const i = rt.onStop.indexOf(fn); if (i >= 0) rt.onStop.splice(i, 1); });
     },
   };
+  api.window = extWindowApi(rt, alive);
   return Object.freeze(api);
 }
 

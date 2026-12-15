@@ -812,6 +812,13 @@ fn open_url(url: String) -> Result<(), String> {
     windows::open_url(&url).map_err(|e| format!("Impossible d'ouvrir le lien : {e}"))
 }
 
+/// Effet de fond de la fenêtre (`notes.window.setEffect`) : "none", "mica", "acrylic" ou "blur".
+/// Sans `async` : lancée sur le fil principal, comme l'exigent les fonctions de fenêtre.
+#[tauri::command]
+fn window_effect(window: tauri::WebviewWindow, effect: String, dark: Option<bool>) -> Result<(), String> {
+    windows::set_effect(&window, windows::Effect::parse(&effect)?, dark.unwrap_or(true))
+}
+
 #[tauri::command]
 fn default_app_status() -> DefaultApp {
     DefaultApp { supported: cfg!(windows), is_default: windows::is_default() }
@@ -1113,6 +1120,7 @@ fn main() {
             show_in_folder,
             pick_save_dir,
             open_url,
+            window_effect,
             default_app_status,
             make_default_app,
             check_update,
