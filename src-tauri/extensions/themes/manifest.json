@@ -1,0 +1,41 @@
+{
+  "id": "neoofix.themes",
+  "name": "Thèmes",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Change les couleurs de Notes : onze thèmes sombres et clairs (Nuit bleue, Forêt, Océan, Sépia, Rose poudré, Contraste élevé…), avec aperçu en direct. Un thème pour le mode sombre, un pour le mode clair : le bouton soleil / lune passe de l'un à l'autre.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.5.3" },
+  "contributes": {
+    "settings": [
+      {
+        "id": "sombre", "type": "choice", "label": "Thème du mode sombre",
+        "description": "Utilisé quand Notes est en mode sombre (bouton lune).",
+        "options": [
+          { "value": "notes", "label": "Thème de Notes (d'origine)" },
+          { "value": "nuit-bleue", "label": "Nuit bleue" },
+          { "value": "foret", "label": "Forêt" },
+          { "value": "ocean", "label": "Océan" },
+          { "value": "graphite", "label": "Graphite" },
+          { "value": "prune", "label": "Prune" },
+          { "value": "contraste-sombre", "label": "Contraste élevé" }
+        ],
+        "default": "notes"
+      },
+      {
+        "id": "clair", "type": "choice", "label": "Thème du mode clair",
+        "description": "Utilisé quand Notes est en mode clair (bouton soleil).",
+        "options": [
+          { "value": "notes", "label": "Thème de Notes (d'origine)" },
+          { "value": "sepia", "label": "Sépia" },
+          { "value": "creme", "label": "Crème" },
+          { "value": "rose-poudre", "label": "Rose poudré" },
+          { "value": "brume", "label": "Brume" },
+          { "value": "contraste-clair", "label": "Contraste élevé clair" }
+        ],
+        "default": "notes"
+      }
+    ]
+  }
+}

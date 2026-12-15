@@ -57,6 +57,15 @@ pub const OFFICIAL: &[(&str, Files)] = &[
         ],
     ),
     (
+        "neoofix.themes",
+        &[
+            ("manifest.json", include_str!("../extensions/themes/manifest.json")),
+            ("extension.js", include_str!("../extensions/themes/extension.js")),
+            ("README.md", include_str!("../extensions/themes/README.md")),
+            ("icon.svg", include_str!("../extensions/themes/icon.svg")),
+        ],
+    ),
+    (
         "neoofix.web",
         &[
             ("manifest.json", include_str!("../extensions/web/manifest.json")),
@@ -1036,6 +1045,12 @@ mod tests {
         assert!(tr.official && tr.error.is_none() && tr.code.contains("notes.window.setOpacity"), "{:?}", tr.error);
         assert_eq!(tr.settings.len(), 3);
         uninstall(&root, "neoofix.transparence").unwrap();
+        // Thèmes : un réglage « choice » par mode (sombre / clair), d'origine par défaut
+        let th_root = tmp_root("themes");
+        let th = install_official(&th_root, "neoofix.themes").unwrap();
+        let _ = fs::remove_dir_all(&th_root);
+        assert!(th.error.is_none() && th.code.contains("notes.themes.register"), "{:?}", th.error);
+        assert_eq!(th.settings.iter().map(|s| (s.id.as_str(), s.kind.as_str(), s.default.as_str().unwrap_or(""))).collect::<Vec<_>>(), [("sombre", "choice", "notes"), ("clair", "choice", "notes")]);
 
         // une extension créée par l'utilisateur : valide, avec ses réglages
         let dir = create(&root, "Mes outils é").unwrap();
