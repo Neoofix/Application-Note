@@ -116,18 +116,27 @@ ${dep}
 
 import ${pkg}.commandes.CommandeBonjour;
 import ${pkg}.evenements.BienvenueListener;
+${paper ? "import net.kyori.adventure.text.Component;\nimport net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;\n" : "import org.bukkit.ChatColor;\n"}import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
 
-/** Classe principale du plugin : le serveur appelle onEnable au démarrage et onDisable à l'arrêt. */
-public final class ${cls} extends JavaPlugin {
+import java.util.Objects;
 
+/** Classe principale du plugin : le serveur appelle onEnable au démarrage et onDisable à l'arrêt.
+ *  Attention : le nom de ce fichier doit rester ${cls}.java (le nom de la classe), et la ligne
+ *  « package » doit correspondre aux dossiers. Ne colle pas ici la classe principale d'un autre plugin. */
+public final class ${cls} extends JavaPlugin {
+${paper ? `
+    /** Couleurs de config.yml (&a, &e…) transformées en texte coloré de Minecraft. */
+    private static final LegacyComponentSerializer COULEURS = LegacyComponentSerializer.legacyAmpersand();
+` : ""}
     @Override
     public void onEnable() {
         // crée plugins/${cls}/config.yml s'il n'existe pas encore
         saveDefaultConfig();
 
-        // commande /bonjour (déclarée dans plugin.yml)
-        getCommand("bonjour").setExecutor(new CommandeBonjour(this));
+        // commande /bonjour (déclarée dans plugin.yml : message clair si elle n'y est pas)
+        PluginCommand bonjour = Objects.requireNonNull(getCommand("bonjour"), "Commande 'bonjour' absente de plugin.yml");
+        bonjour.setExecutor(new CommandeBonjour(this));
 
         // événements : un joueur arrive sur le serveur…
         getServer().getPluginManager().registerEvents(new BienvenueListener(this), this);
@@ -141,9 +150,9 @@ public final class ${cls} extends JavaPlugin {
     }
 
     /** Message de config.yml avec les couleurs (&a, &e…) et le nom du joueur. */
-    public String message(String cle, String joueur) {
-        String texte = getConfig().getString(cle, cle);
-        return org.bukkit.ChatColor.translateAlternateColorCodes('&', texte.replace("{joueur}", joueur));
+    public ${paper ? "Component" : "String"} message(String cle, String joueur) {
+        String texte = getConfig().getString(cle, "&cMessage manquant dans config.yml : " + cle);
+        return ${paper ? 'COULEURS.deserialize(texte.replace("{joueur}", joueur))' : "ChatColor.translateAlternateColorCodes('&', texte.replace(\"{joueur}\", joueur))"};
     }
 }
 `,
@@ -151,7 +160,7 @@ public final class ${cls} extends JavaPlugin {
       [`${dir}/commandes/CommandeBonjour.java`]: `package ${pkg}.commandes;
 
 import ${pkg}.${cls};
-import org.bukkit.command.Command;
+${paper ? "import net.kyori.adventure.text.Component;\n" : ""}import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -168,7 +177,7 @@ public class CommandeBonjour implements CommandExecutor {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player joueur)) {
-            sender.sendMessage("Cette commande doit être tapée par un joueur.");
+            sender.sendMessage(${paper ? 'Component.text("Cette commande doit être tapée par un joueur.")' : '"Cette commande doit être tapée par un joueur."'});
             return true;
         }
         joueur.sendMessage(plugin.message("message-bonjour", joueur.getName()));

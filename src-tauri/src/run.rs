@@ -829,6 +829,9 @@ pub fn resolve(cwd: &Path, file: &str) -> Option<PathBuf> {
             f.insert(0, '/');
         }
     }
+    if cfg!(windows) {
+        f = strip_drive_slash(&f).to_string();
+    }
     if f.is_empty() {
         return None;
     }
@@ -867,6 +870,16 @@ pub fn resolve(cwd: &Path, file: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Maven écrit les chemins Windows « /C:/Users/… » : on retire la barre avant la lettre du disque.
+fn strip_drive_slash(f: &str) -> &str {
+    let b = f.as_bytes();
+    if b.len() >= 3 && (b[0] == b'/' || b[0] == b'\\') && b[1].is_ascii_alphabetic() && b[2] == b':' {
+        &f[1..]
+    } else {
+        f
+    }
 }
 
 fn percent_decode(s: &str) -> String {
@@ -1490,5 +1503,12 @@ mod essai_zip {
         let p = super::fresh_path();
         assert!(std::env::split_paths(&p).any(|d| d == dir.join("maven/apache-maven-3.9.9/bin")));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn chemin_maven_windows() {
+        assert_eq!(super::strip_drive_slash("/C:/Users/A/Projets Notes/Test/src/Test.java"), "C:/Users/A/Projets Notes/Test/src/Test.java");
+        assert_eq!(super::strip_drive_slash("src/Test.java"), "src/Test.java");
+        assert_eq!(super::strip_drive_slash("/home/a/Test.java"), "/home/a/Test.java");
     }
 }

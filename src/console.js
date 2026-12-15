@@ -103,6 +103,8 @@ const LINK_RES = [
   // .NET : …\Program.cs(12,5): error CS1002   /  in C:\x\Program.cs:line 12
   [new RegExp(`((?:[A-Za-z]:)?[^\\s"'<>|*?():]*\\.(?:${CODE_EXT}))\\((\\d+),(\\d+)(?:,\\d+,\\d+)?\\)`, "gi"), (m) => [m[1], m[2], m[3]]],
   [new RegExp(` in ((?:[A-Za-z]:)?[^"<>|*?:]+\\.(?:${CODE_EXT})):line (\\d+)`, "gi"), (m) => [m[1], m[2], 0]],
+  // Maven : [ERROR] /C:/Users/x/Projets Notes/Test/src/main/java/fr/test/Test.java:[11,14] (chemin avec espaces)
+  [/(?<=^|\] )((?:\/?[A-Za-z]:)?[^\[\]\n<>|*?"]+?\.(?:java|kt|scala|groovy)):\[(\d+),(\d+)\]/gi, (m) => [m[1], m[2], m[3]]],
   // Java : at fr.x.Main.main(Main.java:12)
   [/\(([\w$-]+\.(?:java|kt|scala|groovy)):(\d+)\)/g, (m) => [m[1], m[2], 0]],
   // GCC, rustc, Go, Node, javac… : chemin/fichier.ext:ligne(:colonne)
@@ -552,13 +554,80 @@ listen("run-exit", (e) => {
   const out = con.out.textContent;
   const buildHint = buildProblem(out);
   if (NEEDS_WINDOW.test(out)) windowHint();
-  else if (buildHint) conHint(buildHint.text, buildHint.label, buildHint.fn, buildHint.icon);
+  else if (buildHint) conHint(buildHint.text, buildHint.label, buildHint.fn, buildHint.icon, buildHint.more);
   else if (/Couldn't find a project to run|Impossible de trouver un projet|Unrecognized command or argument '.*\.cs'/i.test(out)) {
     conHint("Pour lancer un fichier .cs tout seul, il faut le SDK .NET 10 (ou plus récent). Installe-le dans Paramètres › Programmation, ou crée un projet C# (Nouveau projet › C#).", "Programmation", () => openSettings("code"));
   } else if (con.last && con.last.id && !con.last.temp && /undefined reference to|référence indéfinie vers|cannot find symbol|undefined: \w|ModuleNotFoundError|Cannot find module/.test(out) && state.settings.project && typeof runProject === "function") {
     conHint("Ce fichier utilise peut-être d'autres fichiers ou bibliothèques du projet : essaie de lancer le projet entier.", "Lancer le projet (F6)", () => runProject());
   }
 });
+
+/** Début d'une erreur javac : « Fichier.java:[12,5] » (Maven) ou « Fichier.java:12: error: » (javac). */
+const JAVA_AT = "(?:(?:^|\\] )([^\\[\\]\\n<>|*?\"]+?\\.java):\\[?(\\d+)(?:,\\d+\\])?:?\\s*(?:(?:error|erreur)\\s*:\\s*)?)?";
+/** Nouveaux noms proposés quand une méthode a le nom d'une méthode de JavaPlugin. */
+const RENAME = { registerCommand: "enregistrerCommande", getCommand: "trouverCommande", reloadConfig: "rechargerConfig", saveConfig: "sauverConfig" };
+
+/** Ouvre le fichier de l'erreur (sinon la première erreur cliquable de la console). */
+function openError(file, line) {
+  const links = [...con.out.querySelectorAll("a.c-link")];
+  const name = file ? file.split(/[\\/]/).pop() : "";
+  const a = links.find((l) => name && l.dataset.file.endsWith(name) && (!line || l.dataset.line === String(line))) || links.find((l) => name && l.dataset.file.endsWith(name)) || links[0];
+  if (a) a.click();
+}
+
+/** Package Java déduit du chemin : …/src/main/java/fr/test/Test.java → « fr.test ». */
+function javaPackageOf(path) {
+  const parts = path.split(/[\\/]/);
+  let i = -1;
+  for (let k = parts.length - 2; k > 0; k--) if (parts[k] === "java" && /^(main|test)$/.test(parts[k - 1])) { i = k; break; }
+  if (i < 0) i = parts.lastIndexOf("src");
+  if (i < 0) return null;
+  const pkg = parts.slice(i + 1, -1);
+  return pkg.every((p) => /^[A-Za-z_$][\w$]*$/.test(p)) ? pkg.join(".") : null;
+}
+
+/** Corrige un fichier .java d'après l'erreur : nom de classe et package (`cls`), ou méthode renommée (`meth` → `nouveau`). */
+async function fixJavaFile(file, line, fix) {
+  if (!file) { toast("Fichier de l'erreur introuvable.", "info"); return; }
+  const path = await invoke("run_resolve", { cwd: con.cwd || state.settings.project || "", file }).catch(() => null);
+  if (!path) { toast(`Fichier introuvable : ${file}`, "info"); return; }
+  await flush();
+  await state.queue;
+  let text;
+  try { text = await invoke("fs_read_text", { path }); } catch (e) { toast(String(e), "error"); return; }
+  const before = text;
+  const what = [];
+  if (fix.cls) {
+    const cls = path.split(/[\\/]/).pop().replace(/\.java$/i, "");
+    if (fix.cls !== cls && /^[A-Za-z_$][\w$]*$/.test(cls)) {
+      text = text.replace(new RegExp(`\\b${fix.cls}\\b`, "g"), cls);
+      what.push(`classe « ${fix.cls} » → « ${cls} »`);
+    }
+    const pkg = javaPackageOf(path);
+    const cur = (text.match(/^\s*package\s+([\w.]+)\s*;/m) || [])[1];
+    if (pkg && cur && cur !== pkg) {
+      text = text.replace(/^(\s*package\s+)[\w.]+(\s*;)/m, `$1${pkg}$2`);
+      what.push(`package « ${cur} » → « ${pkg} »`);
+    } else if (pkg && !cur) {
+      text = `package ${pkg};\n\n` + text;
+      what.push(`package « ${pkg} » ajouté`);
+    }
+  } else if (fix.meth) {
+    // la déclaration et les appels dans ce fichier (pas super.méthode(…) ni objet.méthode(…))
+    text = text.replace(new RegExp(`(^|[^.\\w])${fix.meth}(\\s*\\()`, "g"), `$1${fix.nouveau}$2`);
+    what.push(`méthode « ${fix.meth} » → « ${fix.nouveau} »`);
+  }
+  if (text === before) { toast("Rien à corriger automatiquement dans ce fichier : ouvre-le pour voir l'erreur.", "info"); openError(file, line); return; }
+  try { await invoke("fs_write_text", { path, text }); } catch (e) { toast(String(e), "error"); return; }
+  // la note ouverte sur ce fichier est relue
+  const known = state.notes.find((n) => n.path && conPath(n.path) === conPath(path));
+  if (known) {
+    const fresh = await invoke("check_note", { id: known.id }).catch(() => null);
+    if (fresh) { upsert(fresh); if (state.activeId === known.id) renderNote(fresh, false); }
+  }
+  conWrite(`\n✔ Corrigé dans ${path.split(/[\\/]/).pop()} : ${what.join(", ")}.\n`, "c-dim");
+  toast("Fichier corrigé : relance la compilation.", "info", { label: "Relancer", fn: () => (con.last && con.last.ref ? runShellLine({ ref: con.last.ref }) : runCode()) });
+}
 
 /** Erreurs Java fréquentes (Maven, plugins Minecraft, javac) expliquées en français. */
 function buildProblem(out) {
@@ -569,14 +638,28 @@ function buildProblem(out) {
   if (/JAVA_HOME (?:environment variable is not defined correctly|is set to an invalid directory|n'est pas)/i.test(out)) {
     return { text: "La variable JAVA_HOME de Windows pointe vers un dossier qui n'existe plus. Supprime-la (Paramètres Windows › Variables d'environnement) ou installe Java 21 avec Notes.", label: "Installer Java 21", fn: () => installTool("java"), icon: "download" };
   }
-  if ((m = out.match(/(?:([^\s\[\]]+\.java):\[(\d+),\d+\] )?class (\w+) is public, should be declared in a file named \3\.java/))) {
-    const file = m[1] ? m[1].split(/[\\/]/).pop() : "";
-    const open = () => {
-      const links = [...con.out.querySelectorAll("a.c-link")];
-      const a = links.find((l) => file && l.dataset.file.endsWith(file) && l.dataset.line === m[2]) || links[0];
-      if (a) a.click();
+  // « class MiniPlugin is public, should be declared in a file named MiniPlugin.java »
+  // (souvent : le code d'un autre plugin collé dans la classe principale)
+  if ((m = out.match(new RegExp(JAVA_AT + "(?:class|la classe) (\\w+) (?:is public, should be declared in a file named|est publique[^\\n]*?fichier nommé) \\3\\.java", "m")))) {
+    const [, file, line, cls] = m;
+    const name = file ? file.split(/[\\/]/).pop() : "";
+    return {
+      text: `La classe publique « ${cls} » doit être dans un fichier « ${cls}.java »${name ? `, pas dans « ${name} »` : ""}. En Java, le nom du fichier = le nom de la classe, et la ligne « package » = les dossiers. Si tu as collé le code d'un autre plugin dans ce fichier, Notes peut remettre le bon nom de classe et le bon package.`,
+      label: "Corriger tout seul", icon: "check",
+      fn: () => fixJavaFile(file, line, { cls }),
+      more: [{ label: name ? `Ouvrir ${name}` : "Ouvrir l'erreur", fn: () => openError(file, line) }],
     };
-    return { text: `La classe publique « ${m[3]} » doit être dans un fichier « ${m[3]}.java »${file ? `, pas dans « ${file} »` : ""}. En Java, le nom du fichier = le nom de la classe, et la ligne « package » = les dossiers. Si tu as collé le code d'un autre plugin dans ce fichier, remets-y la bonne classe et crée un fichier par classe (dans le bon dossier).`, label: file ? `Ouvrir ${file}` : "Ouvrir l'erreur", fn: open };
+  }
+  // méthode qui porte le nom d'une méthode de JavaPlugin (registerCommand, ajoutée par Paper)
+  if ((m = out.match(new RegExp(JAVA_AT + "(\\w+)\\([^)]*\\) (?:in|dans) [\\w.$]+ (?:cannot override|ne peut pas remplacer) \\3\\([^)]*\\) (?:in|dans) ([\\w.$]+)", "m")))) {
+    const [, file, line, meth, parent] = m;
+    const nouveau = RENAME[meth] || `${meth}Perso`;
+    return {
+      text: `Ta méthode « ${meth} » a le même nom qu'une méthode de « ${parent.split(".").pop()} » (Paper l'a ajoutée dans ses nouvelles versions) : Java croit que tu veux la remplacer. Donne-lui un autre nom, par exemple « ${nouveau} ».`,
+      label: `Renommer en ${nouveau}`, icon: "check",
+      fn: () => fixJavaFile(file, line, { meth, nouveau }),
+      more: [{ label: "Ouvrir l'erreur", fn: () => openError(file, line) }],
+    };
   }
   if (/file does not contain class|bad source file/.test(out)) {
     return { text: "Un fichier .java ne contient pas la classe attendue : son « package » ou son nom de classe ne correspond pas à son dossier ou à son nom de fichier.", label: "Ouvrir l'erreur", fn: () => { const a = con.out.querySelector("a.c-link"); if (a) a.click(); } };
@@ -586,6 +669,15 @@ function buildProblem(out) {
   }
   if (/package org\.bukkit[\w.]* does not exist|package io\.papermc[\w.]* does not exist/.test(out)) {
     return { text: "L'API Minecraft (Paper/Spigot) n'a pas été trouvée : lance plutôt la compilation avec Maven (Lancer le projet, F6), qui la télécharge.", label: "Lancer le projet (F6)", fn: () => runProject(), icon: "play" };
+  }
+  // classes utilisées mais absentes du projet (code copié d'un autre projet ?)
+  const missing = [...new Set([...out.matchAll(/symbol(?:e)?\s*:\s*class(?:e)? (\w+)/g)].map((x) => x[1]))];
+  if (missing.length && /\.java\b/.test(out) && /BUILD FAILURE|ÉCHEC|error:|erreur/i.test(out)) {
+    const list = missing.slice(0, 6).join(", ") + (missing.length > 6 ? "…" : "");
+    return {
+      text: `${missing.length > 1 ? "Ces classes n'existent" : "Cette classe n'existe"} pas dans ton projet : ${list}. Le code vient sûrement d'un autre projet : crée ${missing.length > 1 ? "ces classes" : "cette classe"} (un fichier .java par classe, clic droit › Nouveau fichier), ajoute l'« import » qui manque, ou retire les lignes qui ${missing.length > 1 ? "les" : "l'"}utilisent.`,
+      label: "Ouvrir l'erreur", fn: () => openError(),
+    };
   }
   return null;
 }
@@ -612,7 +704,7 @@ function exitReason(code) {
 const NEEDS_WINDOW = /ConsolePal|Console\.(Clear|ReadKey|SetCursorPosition|CursorLeft|CursorTop|WindowWidth|BufferWidth|KeyAvailable)|Cannot read keys|Impossible de lire les touches|handle is invalid|Descripteur non valide|_curses|redirection d.entrée n.est pas|Input redirection is not supported|not a tty|n'est pas un terminal/i;
 
 /** Encadré d'aide sous la sortie, avec un bouton. */
-function conHint(text, label, fn, icon = "external") {
+function conHint(text, label, fn, icon = "external", more = []) {
   if (term.line) endLine();
   const box = document.createElement("div");
   box.className = "con-hint";
@@ -620,6 +712,13 @@ function conHint(text, label, fn, icon = "external") {
   box.querySelector("span").textContent = text;
   box.querySelector(".btn span").textContent = label;
   box.querySelector("button").addEventListener("click", fn);
+  for (const b of more || []) {
+    const btn = document.createElement("button");
+    btn.className = "btn";
+    btn.textContent = b.label;
+    btn.addEventListener("click", b.fn);
+    box.appendChild(btn);
+  }
   con.out.appendChild(box);
   con.out.scrollTop = con.out.scrollHeight;
 }
