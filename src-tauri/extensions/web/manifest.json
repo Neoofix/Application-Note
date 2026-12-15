@@ -1,0 +1,17 @@
+{
+  "id": "neoofix.web",
+  "name": "Outils Web",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Pour écrire des pages web : extraits HTML, CSS et JavaScript, page de base, faux texte (Lorem ipsum), conversion de couleurs, caractères HTML et recherche dans la documentation MDN.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.4.1" },
+  "contributes": {
+    "settings": [
+      { "id": "langue", "type": "string", "label": "Langue de la page de base", "description": "Attribut lang de la balise <html>.", "default": "fr", "placeholder": "fr" },
+      { "id": "mdn", "type": "choice", "label": "Documentation MDN", "options": [{ "value": "fr", "label": "En français" }, { "value": "en-US", "label": "En anglais (plus complète)" }], "default": "fr" },
+      { "id": "couleur", "type": "choice", "label": "Conversion des couleurs #hex", "options": [{ "value": "rgb", "label": "#hex → rgb()" }, { "value": "hsl", "label": "#hex → hsl()" }], "default": "rgb" }
+    ]
+  }
+}

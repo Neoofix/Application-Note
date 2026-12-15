@@ -1,0 +1,21 @@
+{
+  "id": "neoofix.pomodoro",
+  "name": "Pomodoro",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Minuteur Pomodoro dans la barre du haut : 25 minutes de travail, puis une pause. Un clic pour démarrer ou mettre en pause, un son et un message à la fin de chaque séance, le bilan du jour.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.4.1" },
+  "contributes": {
+    "settings": [
+      { "id": "travail", "type": "number", "label": "Travail (minutes)", "default": 25, "min": 1, "max": 180 },
+      { "id": "pause", "type": "number", "label": "Pause courte (minutes)", "default": 5, "min": 1, "max": 60 },
+      { "id": "longuePause", "type": "number", "label": "Pause longue (minutes)", "default": 15, "min": 1, "max": 90 },
+      { "id": "cycles", "type": "number", "label": "Pomodoros avant la pause longue", "default": 4, "min": 2, "max": 12 },
+      { "id": "enchainer", "type": "boolean", "label": "Enchaîner tout seul", "description": "La pause démarre toute seule à la fin du travail, et le travail à la fin de la pause.", "default": false },
+      { "id": "son", "type": "choice", "label": "Son à la fin d'une séance", "options": [{ "value": "cloche", "label": "Cloche" }, { "value": "bips", "label": "Bips" }, { "value": "aucun", "label": "Aucun son" }], "default": "cloche" },
+      { "id": "objectif", "type": "number", "label": "Objectif du jour (pomodoros)", "description": "0 pour ne pas avoir d'objectif.", "default": 8, "min": 0, "max": 40 }
+    ]
+  }
+}

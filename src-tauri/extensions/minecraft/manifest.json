@@ -1,8 +1,18 @@
 {
   "id": "neoofix.minecraft",
   "name": "Plugins Minecraft",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Neoofix",
   "description": "Crée des plugins Minecraft (Paper ou Spigot) : projet Maven prêt à compiler, compilation en .jar, copie dans le dossier plugins du serveur et extraits de code (commandes, événements, tâches).",
-  "main": "extension.js"
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.4.1" },
+  "contributes": {
+    "settings": [
+      { "id": "serveur", "type": "choice", "label": "Serveur proposé pour un nouveau plugin", "options": [{ "value": "paper", "label": "Paper (conseillé)" }, { "value": "spigot", "label": "Spigot / Bukkit" }], "default": "paper" },
+      { "id": "version", "type": "choice", "label": "Version de Minecraft proposée", "options": ["1.21.4", "1.21.3", "1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.18.2"], "default": "1.21.4" },
+      { "id": "auteur", "type": "string", "label": "Auteur proposé", "description": "Écrit dans plugin.yml.", "default": "", "placeholder": "Ton pseudo" },
+      { "id": "copier", "type": "boolean", "label": "Rappeler de redémarrer le serveur", "description": "Après la copie du .jar dans le dossier plugins.", "default": true }
+    ]
+  }
 }

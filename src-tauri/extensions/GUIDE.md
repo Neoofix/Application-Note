@@ -1,0 +1,380 @@
+# Écrire une extension pour Notes
+
+Une extension ajoute des fonctions à Notes : des **commandes** (palette **Ctrl+Maj+P**, raccourcis clavier),
+des **modèles de projet**, des **extraits de code**, un élément dans la **barre du haut**, des **réglages**…
+Elle est écrite en **JavaScript**, un peu comme pour VS Code, mais en beaucoup plus simple.
+
+> Une extension a les mêmes droits que Notes : elle peut lire et modifier tes fichiers et lancer des programmes.
+> N'installe que des extensions en qui tu as confiance, et ne partage que du code que tu comprends.
+
+## Démarrer en 1 minute
+
+1. **Paramètres › Extensions › Créer** : donne un nom, par exemple « Mes outils ».
+2. Notes crée le dossier de l'extension, l'ouvre comme projet et affiche `extension.js`.
+3. Modifie le code, puis **enregistre (Ctrl+S)** : Notes recharge l'extension tout seul.
+4. Essaie tes commandes avec **Ctrl+Maj+P**.
+
+En cas d'erreur, un message s'affiche et la page de l'extension (Paramètres › Extensions) montre l'erreur,
+la **ligne** concernée et un bouton **Voir dans le code**. Une extension en erreur ne casse jamais Notes.
+
+## Le dossier d'une extension
+
+Chaque extension est un dossier rangé dans le dossier `extensions` de Notes
+(bouton **Ouvrir le dossier des extensions** dans les Paramètres).
+
+```
+moi.mes-outils/
+  manifest.json     obligatoire : nom, version, réglages…
+  extension.js      le code (nom choisi par « main »)
+  README.md         facultatif : affiché dans la page de l'extension
+  icon.svg          facultatif : l'icône (svg, png, jpg, webp)
+```
+
+## Le fichier manifest.json
+
+```json
+{
+  "id": "pseudo.mes-outils",
+  "name": "Mes outils",
+  "version": "1.0.0",
+  "author": "Pseudo",
+  "description": "Ce que fait l'extension, en une phrase.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "homepage": "https://exemple.fr/mes-outils",
+  "engines": { "notes": ">=1.5.0" },
+  "contributes": {
+    "settings": [
+      { "id": "prenom", "type": "string", "label": "Ton prénom", "default": "" },
+      { "id": "minutes", "type": "number", "label": "Durée (minutes)", "default": 25, "min": 1, "max": 120 },
+      { "id": "son", "type": "boolean", "label": "Jouer un son", "default": true },
+      { "id": "theme", "type": "choice", "label": "Thème", "options": ["clair", { "value": "sombre", "label": "Sombre" }], "default": "sombre" }
+    ]
+  }
+}
+```
+
+| Champ | Obligatoire | Rôle |
+| --- | --- | --- |
+| `id` | oui | Identifiant unique : lettres, chiffres, `-`, `_` et `.` (ex. `pseudo.mes-outils`). Les identifiants `neoofix.…` sont réservés aux extensions officielles. |
+| `name` | oui | Nom affiché (80 caractères au plus). |
+| `version` | oui | Version, ex. `1.0.0`. Sert à proposer les mises à jour. |
+| `author` | non | Ton nom ou pseudo. |
+| `description` | non | Une phrase, affichée dans la liste. |
+| `main` | non | Fichier JavaScript lancé (par défaut `extension.js`). Il doit être **dans** le dossier de l'extension. |
+| `icon` | non | Image dans le dossier de l'extension (svg, png, jpg, webp ; 256 Ko au plus). |
+| `homepage` | non | Adresse `https://` du site de l'extension. |
+| `engines.notes` | non | Version minimale de Notes : `">=1.5.0"`, `"^1.5"` (même version majeure) ou `"*"`. Si Notes est plus ancienne, l'extension n'est pas lancée et un message explique pourquoi. |
+| `contributes.settings` | non | Les réglages de l'extension (voir plus bas). |
+
+Notes vérifie le manifeste à l'installation : s'il y a un problème, l'extension n'est pas installée
+et le message dit exactement quoi corriger.
+
+## Le code : extension.js
+
+Le fichier est lancé au démarrage de Notes (ou quand on active l'extension). Il reçoit un objet `notes` :
+
+```js
+notes.commands.register("bonjour", "Mes outils : dire bonjour", () => {
+  notes.ui.toast("Bonjour !");
+}, { key: "Ctrl+Alt+B" });
+```
+
+Tu peux utiliser `await` directement dans le fichier. Les `setTimeout` et `setInterval` sont arrêtés
+tout seuls quand l'extension est désactivée.
+
+### Cycle de vie
+
+- **Activer** : le fichier est lancé.
+- **Désactiver, désinstaller, mettre à jour, recharger** : Notes appelle ta fonction `deactivate` si elle existe,
+  puis retire **tout ce que l'extension a ajouté** (commandes, raccourcis, extraits, modèles, outils,
+  barre d'état, boutons, évènements, minuteries). Rien à redémarrer.
+
+```js
+function deactivate() {
+  // facultatif : enregistrer un état, fermer une connexion…
+}
+```
+
+Chaque fonction qui ajoute quelque chose renvoie un objet avec `dispose()` pour le retirer plus tôt :
+
+```js
+const cmd = notes.commands.register("temp", "Commande temporaire", () => {});
+cmd.dispose(); // la commande disparaît de la palette
+```
+
+## Toute l'API
+
+### Informations
+
+| Nom | Rôle |
+| --- | --- |
+| `notes.version` | Version de Notes, ex. `"1.5.0"`. |
+| `notes.extension` | `{ id, name, version, path }` de ton extension (`path` = son dossier). |
+| `notes.toast(texte, type)` | Petit message en bas à droite ; `type` : `"info"`, `"ok"` ou `"error"`. |
+| `notes.openUrl(adresse)` | Ouvre une adresse `https://` (ou `mailto:`) dans le navigateur. |
+
+### Commandes et raccourcis : notes.commands
+
+| Fonction | Rôle |
+| --- | --- |
+| `register(id, titre, fonction, { key })` | Ajoute une commande à la palette (Ctrl+Maj+P). `key` : raccourci facultatif, ex. `"Ctrl+Alt+P"`, `"Ctrl+Maj+K"`, `"F7"`. |
+| `run(id)` | Lance une commande : les tiennes par leur `id` court, celles de Notes par `notes.…` (ex. `notes.theme`). |
+| `list()` | Toutes les commandes : `[{ id, title }]`. |
+
+Un raccourci doit utiliser **Ctrl** ou **Alt** (ou une touche **F1 à F12**). Ceux de Notes (Ctrl+S, Ctrl+N, F5…)
+et ceux déjà pris par une autre extension sont ignorés, avec un avertissement dans la page de l'extension.
+Les raccourcis ne marchent pas quand une fenêtre (Paramètres…) est ouverte.
+
+### Barre d'état : notes.statusBar
+
+Un élément dans la barre du haut, à côté de l'état d'enregistrement :
+
+```js
+const item = notes.statusBar.add({
+  text: "25:00",
+  icon: "timer",            // facultatif
+  tooltip: "Mon minuteur",  // facultatif
+  priority: 10,             // les plus grands à gauche
+  onClick: () => notes.ui.toast("Clic !"),
+});
+item.update({ text: "24:59", active: true });  // active : s'allume en couleur
+item.hide(); item.show(); item.dispose();
+```
+
+Icônes : `timer`, `clock`, `pause`, `coffee`, `chart`, `target`, `globe`, `book`, `zap`, `type`, `flag`, `shield`, et celles de Notes :
+`check`, `info`, `alert`, `play`, `stop`, `code`, `terminal`, `folder`, `fileText`, `sparkle`, `heart`, `puzzle`,
+`rocket`, `bell`, `sun`, `moon`, `keyboard`, `link`, `graph`, `box`, `sliders`, `gear`, `search`, `refresh`…
+
+### Bouton en haut à droite : notes.toolbar
+
+```js
+notes.toolbar.add({ icon: "rocket", tooltip: "Lancer ma fusée", onClick: () => notes.ui.toast("Décollage !") });
+```
+
+`add` renvoie `{ update({ icon, tooltip }), dispose() }`.
+
+### Réglages : notes.settings
+
+Les réglages sont **déclarés** dans `manifest.json` (`contributes.settings`) : Notes les affiche dans la page
+de l'extension, avec la bonne case (interrupteur, texte, nombre ou liste).
+
+| Type | Case affichée | Champs en plus |
+| --- | --- | --- |
+| `boolean` | interrupteur | `default` : `true` ou `false` |
+| `string` | champ de texte | `default`, `placeholder` |
+| `number` | nombre | `default`, `min`, `max`, `step` |
+| `choice` | liste | `options` : `["a", "b"]` ou `[{ "value": "a", "label": "A" }]`, `default` |
+
+Chaque réglage a aussi `id`, `label` (obligatoire) et `description` (facultatif).
+
+| Fonction | Rôle |
+| --- | --- |
+| `get(id)` | Valeur du réglage (ou sa valeur par défaut). |
+| `set(id, valeur)` | Change le réglage (la valeur est vérifiée : un nombre est ramené entre `min` et `max`). |
+| `reset(id)` | Revient à la valeur par défaut. |
+| `all()` | Tous les réglages : `{ id: valeur }`. |
+| `onChange(fonction)` | Appelée avec `(id, valeur)` quand un réglage change (dans la page ou par `set`). |
+
+### Données : notes.storage
+
+Pour garder des données d'un lancement à l'autre (compteurs, dernier dossier choisi…).
+Les valeurs doivent pouvoir s'écrire en JSON (textes, nombres, listes, objets). 1 Mo au plus par extension.
+
+| Fonction | Rôle |
+| --- | --- |
+| `get(clé, défaut)` | Valeur gardée, ou `défaut`. |
+| `set(clé, valeur)` | Garde une valeur. |
+| `remove(clé)` | Efface une valeur. |
+| `keys()` | Toutes les clés. |
+
+Les réglages et les données sont effacés quand on désinstalle l'extension, mais **gardés** lors d'une mise à jour.
+
+### Évènements : notes.on
+
+```js
+notes.on("open", (note) => { /* note.id, note.title, note.path, note.ext */ });
+```
+
+| Évènement | Quand | Reçoit |
+| --- | --- | --- |
+| `open` | une note est ouverte | `{ id, title, path, ext }` |
+| `save` | une note est enregistrée | `{ id, title, path }` |
+| `change` | on tape dans la note (regroupé : 350 ms après la dernière touche) | `{ id, title, path, ext }` |
+| `project` | un projet (dossier) est ouvert | le chemin du dossier |
+| `settings` | un réglage de l'extension change | `(id, valeur)` |
+
+`notes.on` renvoie `{ dispose() }`. `notes.onDeactivate(fonction)` est une autre façon d'écrire `deactivate`.
+
+### La note ouverte : notes.editor
+
+| Fonction | Rôle |
+| --- | --- |
+| `note()` | `{ id, title, path, ext, code, markdown }` ou `null`. `code` : fichier de code / texte brut. |
+| `getText()` | Tout le texte de la note (sans la mise en forme). |
+| `getSelection()` | Le texte sélectionné (`""` si rien). |
+| `insert(texte)` | Écrit à la place du curseur (ou de la sélection). |
+| `replaceSelection(texte)` | Remplace la sélection. |
+| `setText(texte)` | Remplace tout le texte (fichiers de code et texte brut seulement). |
+
+Les commandes lancées depuis la palette travaillent sur la sélection d'avant l'ouverture de la palette.
+
+### Fenêtres : notes.ui
+
+| Fonction | Renvoie |
+| --- | --- |
+| `toast(texte, type)` | rien (comme `notes.toast`) |
+| `alert(texte, { title })` | une promesse, quand on ferme |
+| `confirm(texte, { title, ok, danger })` | `true` / `false` |
+| `prompt(texte, { title, value, placeholder, type })` | le texte tapé, ou `null` (Annuler) |
+| `pick(liste, { placeholder })` | l'élément choisi, ou `null`. Liste de textes, ou d'objets `{ label, description, value }` (renvoie `value`). |
+| `ask({ title, text, fields })` | plusieurs champs d'un coup : `fields` = `[{ id, label, value, placeholder, options }]` ; renvoie `{ id: valeur }` ou `null` |
+| `pickFolder(titre)` | le chemin d'un dossier, ou `null` |
+
+```js
+const couleur = await notes.ui.pick(["Rouge", "Vert", "Bleu"], { placeholder: "Quelle couleur ?" });
+if (couleur) notes.editor.insert(couleur);
+```
+
+### Projets : notes.project
+
+| Fonction | Rôle |
+| --- | --- |
+| `root()` | Dossier du projet ouvert, ou `null`. |
+| `open(chemin)` | Ouvre un fichier dans Notes. |
+| `refresh()` | Actualise l'arborescence du projet. |
+| `run(ligne, { cwd, tools })` | Lance une ligne de commande dans la console de Notes (dans le projet). Renvoie le code de sortie (`0` = réussi). `tools` : outils nécessaires, ex. `["java", "maven"]`. |
+
+### Fichiers : notes.fs
+
+| Fonction | Rôle |
+| --- | --- |
+| `read(chemin)` | Texte d'un fichier. |
+| `write(chemin, texte)` | Écrit un fichier (crée les dossiers). |
+| `copy(de, vers)` | Copie un fichier. |
+| `exists(chemin)` | `true` / `false`. |
+| `list(dossier)` | `[{ name, path, dir, ext }]`. |
+| `join(dossier, nom)` | Assemble un chemin avec le bon séparateur. |
+
+Toutes ces fonctions sont asynchrones (sauf `join`) : utilise `await`.
+
+### Extraits de code : notes.snippets
+
+```js
+notes.snippets.add("python", {
+  lire: "with open(\"$0\", encoding=\"utf-8\") as f:\n\ttexte = f.read()",
+});
+```
+
+Le langage : `python`, `js`, `ts`, `html`, `css`, `java`, `c`, `cpp`, `cs`, `go`, `rust`, `php`… (ou l'extension
+d'un fichier, comme `py`). `$0` est la place du curseur, `\t` une indentation, `\n` un retour à la ligne.
+L'extrait apparaît dans les suggestions quand on tape son nom.
+
+### Modèles de projet : notes.templates
+
+```js
+notes.templates.add({
+  id: "script",
+  name: "Mon script Python",
+  lang: "py",
+  description: "Un script prêt à lancer",
+  fields: [
+    { id: "auteur", label: "Auteur", default: "Moi" },
+    { id: "version", label: "Python", options: ["3.13", "3.12"], default: "3.13" },
+  ],
+  files: (v) => ({
+    "main.py": `# par ${v.auteur}\nprint("Bonjour depuis ${v.nom} !")\n`,
+    ".notes/projet.json": JSON.stringify({ commandes: [{ nom: "Lancer", cmd: "python -u main.py", outils: ["python"] }] }),
+  }),
+  open: "main.py",
+});
+```
+
+`files(v)` reçoit les champs remplis, plus `v.nom` (nom du projet), `v.ident` (nom utilisable en code)
+et `v.paquet`. Il renvoie `{ "chemin/du/fichier": "contenu" }`. `open` : fichier ouvert après la création.
+`.notes/projet.json` donne les commandes du bouton **Lancer le projet** (F6).
+
+### Outils à télécharger : notes.tools
+
+Pour un compilateur ou un programme livré en archive .zip (Notes le télécharge, le range dans son dossier
+et l'ajoute au PATH des commandes) :
+
+```js
+notes.tools.add({
+  id: "maven",
+  name: "Maven",
+  langs: "Projets Java",
+  url: "https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/apache-maven-3.9.9-bin.zip",
+  bin: "apache-maven-3.9.9/bin",   // dossier des programmes dans l'archive
+  exes: ["mvn"],                    // programmes (pour savoir s'il est déjà installé)
+});
+```
+
+L'outil apparaît dans **Paramètres › Programmation** et est proposé quand une commande en a besoin.
+
+## Exemple complet : un compteur de caractères
+
+`manifest.json` :
+
+```json
+{
+  "id": "moi.compteur",
+  "name": "Compteur",
+  "version": "1.0.0",
+  "author": "Moi",
+  "description": "Le nombre de caractères de la note, en haut.",
+  "contributes": {
+    "settings": [
+      { "id": "espaces", "type": "boolean", "label": "Compter les espaces", "default": true }
+    ]
+  }
+}
+```
+
+`extension.js` :
+
+```js
+const item = notes.statusBar.add({ icon: "type", tooltip: "Caractères" });
+
+function compter() {
+  if (!notes.editor.note()) return item.hide();
+  let texte = notes.editor.getText();
+  if (!notes.settings.get("espaces")) texte = texte.replace(/\s/g, "");
+  item.update({ text: `${texte.length} car.`, hidden: false });
+}
+
+notes.on("open", compter);
+notes.on("change", compter);
+notes.settings.onChange(compter);
+compter();
+```
+
+## Les extensions officielles : de bons exemples
+
+Les extensions livrées avec Notes sont écrites avec cette même API. Installe-les, puis ouvre leur dossier
+(bouton dossier dans leur page) pour lire leur code :
+
+- **Pomodoro** : barre d'état, minuteries, réglages, stockage, raccourci clavier, `deactivate`.
+- **Statistiques d'écriture** : évènements `open` / `change`, texte de la note, `ui.alert` et `ui.prompt`.
+- **Outils Web** : extraits de code, sélection, `ui.pick`, `openUrl`.
+- **Plugins Minecraft** : modèle de projet, outil téléchargé, commandes qui compilent, fichiers.
+
+Elles sont mises à jour avec Notes : ne modifie pas leurs fichiers (ils seraient remis d'origine),
+copie plutôt le dossier sous un autre `id`.
+
+## Partager une extension
+
+1. Mets le dossier de l'extension dans une archive **.zip** (le dossier lui-même, ou son contenu).
+2. Envoie l'archive. La personne l'installe avec **Paramètres › Extensions › Installer › Depuis une archive .zip**.
+
+Notes vérifie l'archive (manifeste, fichier principal, chemins qui sortiraient du dossier) et montre un
+avertissement avant d'installer une extension qui n'est pas officielle. Pour une **mise à jour**, augmente
+`version` : Notes indique la version remplacée et garde les réglages.
+
+## Bonnes habitudes
+
+- Commence le titre de tes commandes par le nom de l'extension (« Mes outils : … ») pour les retrouver dans la palette.
+- Écris les textes en français, courts et clairs.
+- Vérifie qu'une note est ouverte (`notes.editor.note()`) avant de lire ou d'écrire dedans.
+- Utilise `await` avec les fonctions qui renvoient une promesse (fenêtres, fichiers, projet).
+- Pas besoin de tout nettoyer : Notes retire tout seul ce que l'extension a ajouté.
