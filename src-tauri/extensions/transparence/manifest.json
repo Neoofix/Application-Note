@@ -6,7 +6,7 @@
   "description": "Rend la fenêtre de Notes translucide : on voit le bureau derrière, avec un effet Mica, Acrylique ou Flou de Windows. Marche avec tous les thèmes, le texte reste net.",
   "main": "extension.js",
   "icon": "icon.svg",
-  "engines": { "notes": ">=1.5.3" },
+  "engines": { "notes": ">=1.5.4" },
   "contributes": {
     "settings": [
       {

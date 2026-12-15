@@ -1170,6 +1170,27 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .ext-item.on { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .ext-tb-txt { font-size: 13px; font-weight: 700; }
 @media (max-width: 1060px) { .ext-item svg.ic { display: none; } .ext-item { padding: 0 9px; } }
+.icon-btn.side-panel-btn.on { background: var(--accent-soft); color: var(--accent-text); }
+
+/* panneau des extensions (notes.panels), à droite de l'éditeur ; une 3e colonne de .app */
+.app.with-panel { grid-template-columns: 290px minmax(0, 1fr) auto; }
+@media (max-width: 900px) { .app.with-panel { grid-template-columns: 240px minmax(0, 1fr) auto; } }
+.side-panel {
+  /* l'éditeur garde au moins ~500 px : le panneau rétrécit avec la fenêtre (260 px au moins) */
+  position: relative; display: flex; flex-direction: column; width: min(var(--side-panel-w, 380px), max(260px, calc(100vw - 790px))); min-width: 0; min-height: 0; height: 100vh;
+  background: var(--side); border-left: 1px solid var(--line-2); color: var(--text);
+}
+.side-panel[hidden] { display: none; }
+.side-panel-grip { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: ew-resize; z-index: 3; }
+.side-panel-grip:hover, .side-panel.resizing .side-panel-grip { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+.side-panel.resizing { user-select: none; }
+.side-panel-head { display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 10px 0 16px; flex: none; border-bottom: 1px solid var(--line); }
+.side-panel-ic { display: grid; place-items: center; color: var(--accent-text); }
+.side-panel-ic svg.ic { width: 17px; height: 17px; }
+.side-panel-title { flex: 1; min-width: 0; font: 600 14px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-panel-bodies { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.side-panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; user-select: text; }
+.side-panel-body[hidden] { display: none; }
 
 /* fenêtres des extensions */
 .ext-pre { white-space: pre-line; }
@@ -1374,6 +1395,7 @@ html.notes-translucide,
 html.notes-translucide body { background: transparent; }
 html.notes-translucide .sidebar { background: color-mix(in srgb, var(--side) var(--notes-fond), transparent); }
 html.notes-translucide .main { background: color-mix(in srgb, var(--surface) var(--notes-fond), transparent); }
+html.notes-translucide .side-panel { background: color-mix(in srgb, var(--side) var(--notes-fond), transparent); }
 /* Dans la zone principale (déjà teintée) : un simple voile, sinon les couches s'additionnent
    et l'éditeur de code ou la console redeviendraient opaques. */
 html.notes-translucide #codeHost,
