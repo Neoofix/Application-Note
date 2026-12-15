@@ -1,0 +1,19 @@
+{
+  "id": "neoofix.statistiques",
+  "name": "Statistiques d'écriture",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Compte les mots, les caractères et le temps de lecture de la note ouverte, dans la barre du haut. Objectif de mots par note et objectif de mots écrits par jour.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.4.1" },
+  "contributes": {
+    "settings": [
+      { "id": "affichage", "type": "choice", "label": "Afficher dans la barre", "options": [{ "value": "mots", "label": "Les mots" }, { "value": "caracteres", "label": "Les caractères" }, { "value": "lecture", "label": "Le temps de lecture" }, { "value": "jour", "label": "Les mots écrits aujourd'hui" }], "default": "mots" },
+      { "id": "objectif", "type": "number", "label": "Objectif de mots par note", "description": "Affiche « 320 / 500 mots » et te prévient quand il est atteint. 0 pour ne pas en avoir.", "default": 0, "min": 0, "max": 1000000 },
+      { "id": "objectifJour", "type": "number", "label": "Objectif de mots écrits par jour", "description": "Compte les mots que tu tapes, toutes notes confondues. 0 pour ne pas en avoir.", "default": 500, "min": 0, "max": 1000000 },
+      { "id": "vitesse", "type": "number", "label": "Vitesse de lecture (mots par minute)", "default": 230, "min": 50, "max": 1000 },
+      { "id": "code", "type": "boolean", "label": "Compter aussi dans les fichiers de code", "default": false }
+    ]
+  }
+}

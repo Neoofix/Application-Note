@@ -1,5 +1,7 @@
 // Plugins Minecraft — extension officielle de Notes (par Neoofix).
 // Crée des projets de plugin Paper / Spigot (Maven), les compile et les copie dans le serveur.
+// Exemple d'utilisation de l'API : modèle de projet, outil téléchargé (Maven), extraits de code,
+// commandes qui lancent une ligne de commande dans le projet, fichiers, réglages et stockage.
 
 const VERSIONS = ["1.21.4", "1.21.3", "1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.18.2"];
 
@@ -27,10 +29,10 @@ notes.templates.add({
   lang: "java",
   description: "Paper ou Spigot, prêt à compiler en .jar (Maven)",
   fields: [
-    { id: "api", label: "Serveur", options: [{ value: "paper", label: "Paper (conseillé)" }, { value: "spigot", label: "Spigot / Bukkit" }], default: "paper" },
-    { id: "mc", label: "Version de Minecraft", options: VERSIONS, default: VERSIONS[0] },
+    { id: "api", label: "Serveur", options: [{ value: "paper", label: "Paper (conseillé)" }, { value: "spigot", label: "Spigot / Bukkit" }], default: () => notes.settings.get("serveur") },
+    { id: "mc", label: "Version de Minecraft", options: VERSIONS, default: () => notes.settings.get("version") },
     { id: "pkg", label: "Package Java", default: (v) => `fr.${v.paquet}`, check: "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$", hint: "En minuscules, avec des points : fr.pseudo.monplugin" },
-    { id: "auteur", label: "Auteur", default: "Moi" },
+    { id: "auteur", label: "Auteur", default: () => notes.settings.get("auteur") || "Moi" },
   ],
   open: (v) => `src/main/java/${v.pkg.replace(/\./g, "/")}/${v.ident}.java`,
   files(v) {
@@ -267,13 +269,14 @@ notes.snippets.add("java", {
 });
 
 /* ---------- commandes ---------- */
-function isPluginProject(root) {
-  return !!root;
+/** Le projet ouvert est-il un projet Maven (pom.xml) ? */
+async function isPluginProject(root) {
+  return !!root && (await notes.fs.exists(notes.fs.join(root, "pom.xml")));
 }
 
 /** .jar le plus récent de target/ (sans les « original-… »). */
 async function builtJar(root) {
-  const target = `${root}\\target`;
+  const target = notes.fs.join(root, "target");
   if (!(await notes.fs.exists(target))) return null;
   const files = (await notes.fs.list(target)).filter((f) => !f.dir && f.ext === "jar" && !f.name.startsWith("original-"));
   return files[0] || null;
@@ -297,18 +300,19 @@ async function copyToServer(askFolder) {
   if (!jar) { notes.toast("Aucun .jar dans target : compile d'abord le plugin.", "info"); return; }
   const dir = await serverFolder(root, askFolder);
   if (!dir) return;
-  await notes.fs.copy(jar.path, `${dir}\\${jar.name}`);
-  notes.toast(`${jar.name} copié dans ${dir.split(/[\\/]/).pop()}. Redémarre le serveur (ou /reload confirm).`, "ok");
+  await notes.fs.copy(jar.path, notes.fs.join(dir, jar.name));
+  const rappel = notes.settings.get("copier") ? " Redémarre le serveur (ou /reload confirm)." : "";
+  notes.toast(`${jar.name} copié dans ${dir.split(/[\\/]/).pop()}.${rappel}`, "ok");
 }
 
 notes.commands.register("compiler", "Minecraft : compiler le plugin", async () => {
-  if (!isPluginProject(notes.project.root())) { notes.toast("Ouvre d'abord le projet du plugin.", "info"); return; }
+  if (!(await isPluginProject(notes.project.root()))) { notes.toast("Ouvre d'abord le projet du plugin (avec son pom.xml).", "info"); return; }
   await notes.project.run(COMPILE.cmd, { tools: COMPILE.outils });
 });
 
 notes.commands.register("compiler-copier", "Minecraft : compiler et copier dans le serveur", async () => {
   const root = notes.project.root();
-  if (!root) { notes.toast("Ouvre d'abord le projet du plugin.", "info"); return; }
+  if (!(await isPluginProject(root))) { notes.toast("Ouvre d'abord le projet du plugin (avec son pom.xml).", "info"); return; }
   const code = await notes.project.run(COMPILE.cmd, { tools: COMPILE.outils });
   if (code === 0) await copyToServer(false);
 });

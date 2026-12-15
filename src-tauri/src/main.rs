@@ -488,16 +488,19 @@ fn ext_dir(app: &AppHandle) -> PathBuf {
 #[derive(Serialize)]
 struct ExtList {
     installed: Vec<ext::Ext>,
-    available: Vec<ext::Available>,
+    /// Catalogue des extensions officielles (installées ou non).
+    catalog: Vec<ext::Ext>,
+    /// Réglages et données des extensions : { id: { settings, storage } }.
+    data: serde_json::Value,
     dir: String,
 }
 
 #[tauri::command]
 async fn ext_list(app: AppHandle) -> ExtList {
     let dir = ext_dir(&app);
-    tauri::async_runtime::spawn_blocking(move || ExtList { installed: ext::list(&dir), available: ext::available(&dir), dir: dir.to_string_lossy().into_owned() })
+    tauri::async_runtime::spawn_blocking(move || ExtList { installed: ext::list(&dir), catalog: ext::catalog(&dir), data: ext::data_all(&dir), dir: dir.to_string_lossy().into_owned() })
         .await
-        .unwrap_or(ExtList { installed: vec![], available: vec![], dir: String::new() })
+        .unwrap_or(ExtList { installed: vec![], catalog: vec![], data: serde_json::Value::Null, dir: String::new() })
 }
 
 #[tauri::command]
@@ -505,14 +508,26 @@ fn ext_install_official(app: AppHandle, id: String) -> Result<ext::Ext, String> 
     ext::install_official(&ext_dir(&app), &id)
 }
 
-/// Installe une extension depuis un dossier ou une archive .zip choisis par l'utilisateur.
+/// Choisit un dossier ou une archive .zip d'extension (rien n'est installé ici).
 #[tauri::command]
-async fn ext_install_pick(app: AppHandle, zip: bool) -> Result<Option<ext::Ext>, String> {
+async fn ext_pick(app: AppHandle, zip: bool) -> Option<String> {
     let dialog = app.dialog().file().set_title(if zip { "Choisir l'archive de l'extension" } else { "Choisir le dossier de l'extension" });
     let picked = if zip { dialog.add_filter("Extension Notes", &["zip"]).blocking_pick_file() } else { dialog.blocking_pick_folder() };
-    let Some(p) = picked.and_then(|f| f.into_path().ok()) else { return Ok(None) };
+    picked.and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Lit et vérifie l'extension d'un dossier ou d'une archive, pour la montrer avant de l'installer.
+#[tauri::command]
+async fn ext_inspect(app: AppHandle, path: String) -> Result<ext::Inspect, String> {
     let dir = ext_dir(&app);
-    if zip { ext::install_zip(&dir, &p) } else { ext::install_dir(&dir, &p) }.map(Some)
+    tauri::async_runtime::spawn_blocking(move || ext::inspect(&dir, Path::new(&path))).await.map_err(|e| e.to_string())?
+}
+
+/// Installe (ou met à jour) une extension depuis un dossier ou une archive .zip.
+#[tauri::command]
+async fn ext_install(app: AppHandle, path: String) -> Result<ext::Ext, String> {
+    let dir = ext_dir(&app);
+    tauri::async_runtime::spawn_blocking(move || ext::install(&dir, Path::new(&path))).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -523,6 +538,18 @@ fn ext_uninstall(app: AppHandle, id: String) -> Result<(), String> {
 #[tauri::command]
 fn ext_create(app: AppHandle, name: String) -> Result<String, String> {
     ext::create(&ext_dir(&app), &name).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Enregistre les réglages et données d'une extension.
+#[tauri::command]
+fn ext_data_set(app: AppHandle, id: String, data: serde_json::Value) -> Result<(), String> {
+    ext::data_set(&ext_dir(&app), &id, data)
+}
+
+/// Guide « Écrire une extension » (Markdown).
+#[tauri::command]
+fn ext_guide() -> &'static str {
+    ext::GUIDE
 }
 
 /* ------------------------------ fichiers (pour les extensions) ------------------------------ */
@@ -997,9 +1024,13 @@ fn main() {
             take_pending_tools,
             ext_list,
             ext_install_official,
-            ext_install_pick,
+            ext_pick,
+            ext_inspect,
+            ext_install,
             ext_uninstall,
             ext_create,
+            ext_data_set,
+            ext_guide,
             fs_read_text,
             fs_write_text,
             fs_copy,
