@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "notes"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "calamine",
  "cfb 0.17.0",
@@ -2276,6 +2276,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "trash",
  "ureq",
+ "windows-sys 0.61.2",
  "winreg",
  "zip",
 ]

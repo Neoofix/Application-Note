@@ -1,6 +1,6 @@
 [package]
 name = "notes"
-version = "1.5.1"
+version = "1.5.2"
 description = "Notes – éditeur de notes riche, par Neoofix"
 authors = ["Neoofix"]
 edition = "2021"
@@ -26,10 +26,12 @@ trash = "5.2.3"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com"] }
 
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = "s"
-panic = "abort"
+# « unwind » : une erreur dans une tâche de fond n'emporte pas toute l'application
+panic = "unwind"
 strip = true

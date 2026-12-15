@@ -943,7 +943,13 @@ pub fn start_in_window(steps: &[Step], cwd: &Path, path: &OsString, title: &str)
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-        let dir = std::env::temp_dir().join("notes-execution").join("fenetres");
+        // rangés dans le dossier de Notes plutôt que dans %TEMP% : un script .cmd écrit puis lancé
+        // depuis %TEMP% fait partie des comportements que les antivirus jugent suspects
+        let dir = TOOLS_DIR
+            .get()
+            .and_then(|d| d.parent())
+            .map(|d| d.join("fenetres"))
+            .unwrap_or_else(|| std::env::temp_dir().join("notes-execution").join("fenetres"));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         // anciens scripts (une fenêtre lit le sien pendant qu'elle tourne : on ne réécrit jamais le même)
         if let Ok(rd) = std::fs::read_dir(&dir) {

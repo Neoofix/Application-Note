@@ -39,27 +39,43 @@ mod imp {
     use winreg::enums::{HKEY_CLASSES_ROOT, HKEY_CURRENT_USER};
     use winreg::RegKey;
 
+    /// Écrit une valeur seulement si elle a changé : Notes ne réécrit pas ses clés à chaque
+    /// démarrage (réécrire sans cesse des associations de fichiers est un comportement que
+    /// Windows Defender peut prendre pour celui d'un logiciel malveillant).
+    fn set_if(key: &RegKey, name: &str, value: &str) -> io::Result<()> {
+        if key.get_value::<String, _>(name).is_ok_and(|v| v == value) {
+            return Ok(());
+        }
+        key.set_value(name, &value)
+    }
+
+    /// Ouvre une clé, ou la crée si elle n'existe pas encore.
+    fn key(parent: &RegKey, path: &str) -> io::Result<RegKey> {
+        use winreg::enums::KEY_ALL_ACCESS;
+        match parent.open_subkey_with_flags(path, KEY_ALL_ACCESS) {
+            Ok(k) => Ok(k),
+            Err(_) => parent.create_subkey(path).map(|(k, _)| k),
+        }
+    }
+
     pub fn register() -> io::Result<()> {
         let exe = std::env::current_exe()?;
         let exe = exe.to_string_lossy();
         let command = format!("\"{exe}\" \"%1\"");
-        let classes = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Classes")?.0;
+        let classes = key(&RegKey::predef(HKEY_CURRENT_USER), r"Software\Classes")?;
 
-        let (prog, _) = classes.create_subkey(PROGID)?;
-        prog.set_value("", &"Document texte")?;
-        prog.create_subkey("DefaultIcon")?.0.set_value("", &format!("\"{exe}\",0"))?;
-        prog.create_subkey(r"shell\open\command")?.0.set_value("", &command)?;
+        let prog = key(&classes, PROGID)?;
+        set_if(&prog, "", "Document texte")?;
+        set_if(&key(&prog, "DefaultIcon")?, "", &format!("\"{exe}\",0"))?;
+        set_if(&key(&prog, r"shell\open\command")?, "", &command)?;
 
-        let (app, _) = classes.create_subkey(r"Applications\Notes.exe")?;
-        app.set_value("FriendlyAppName", &"Notes")?;
-        app.create_subkey(r"shell\open\command")?.0.set_value("", &command)?;
-        let (types, _) = app.create_subkey("SupportedTypes")?;
+        let app = key(&classes, r"Applications\Notes.exe")?;
+        set_if(&app, "FriendlyAppName", "Notes")?;
+        set_if(&key(&app, r"shell\open\command")?, "", &command)?;
+        let types = key(&app, "SupportedTypes")?;
         for ext in EXTENSIONS {
-            types.set_value(format!(".{ext}"), &"")?;
-            classes
-                .create_subkey(format!(r".{ext}\OpenWithProgids"))?
-                .0
-                .set_value(PROGID, &"")?;
+            set_if(&types, &format!(".{ext}"), "")?;
+            set_if(&key(&classes, &format!(r".{ext}\OpenWithProgids"))?, PROGID, "")?;
         }
         Ok(())
     }
@@ -89,25 +105,59 @@ mod imp {
             .is_ok_and(|p| ours(&p))
     }
 
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
     /// Ouvre la fenêtre Windows « Comment voulez-vous ouvrir ce fichier ? ».
+    /// (Fonction SHOpenWithDialog de Windows, et non `rundll32` : lancer des DLL système avec
+    /// rundll32 est une technique de logiciel malveillant que les antivirus surveillent.)
     pub fn choose_default() -> io::Result<()> {
+        use windows_sys::Win32::UI::Shell::{SHOpenWithDialog, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO};
         let marker = default_marker();
         std::fs::write(
             &marker,
             "Ce fichier sert seulement à choisir l'application qui ouvre les fichiers .txt.\r\n",
         )?;
-        std::process::Command::new("rundll32.exe")
-            .arg(format!("shell32.dll,OpenAs_RunDLL {}", marker.display()))
-            .spawn()
-            .map(|_| ())
+        // la fenêtre est modale : elle attend dans son propre fil
+        std::thread::spawn(move || {
+            let file = wide(&marker.to_string_lossy());
+            let info = OPENASINFO {
+                pcszFile: file.as_ptr(),
+                pcszClass: std::ptr::null(),
+                oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC,
+            };
+            // SAFETY : `file` (terminé par un zéro) vit jusqu'au retour de l'appel
+            unsafe {
+                com_init();
+                SHOpenWithDialog(std::ptr::null_mut(), &info);
+            }
+        });
+        Ok(())
     }
 
-    /// Ouvre un lien dans le navigateur par défaut.
+    /// COM doit être prêt dans le fil qui appelle le Shell.
+    unsafe fn com_init() {
+        use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+        CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32);
+    }
+
+    /// Ouvre un lien dans le navigateur par défaut (ShellExecute, comme un double-clic).
     pub fn open_url(url: &str) -> io::Result<()> {
-        std::process::Command::new("rundll32.exe")
-            .args(["url.dll,FileProtocolHandler", url])
-            .spawn()
-            .map(|_| ())
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let (verb, target) = (wide("open"), wide(url));
+        // SAFETY : chaînes terminées par un zéro, vivantes pendant l'appel
+        let r = unsafe {
+            com_init();
+            ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+        };
+        // ShellExecute renvoie une valeur > 32 quand tout va bien
+        if r as isize > 32 {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!("code {}", r as isize)))
+        }
     }
 }
 

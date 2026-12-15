@@ -944,6 +944,24 @@ fn restore_window(w: &WebviewWindow, st: Option<store::WindowState>) {
     }
 }
 
+/// Note les erreurs internes dans `plantages.log` (dossier de Notes) au lieu de les perdre :
+/// si Notes se ferme toute seule, la cause y est écrite.
+fn log_panics(file: PathBuf) {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        // fichier gardé petit : repart de zéro au-delà de 256 Ko
+        let trop = std::fs::metadata(&file).is_ok_and(|m| m.len() > 256 * 1024);
+        let f = std::fs::OpenOptions::new().create(true).append(!trop).write(true).truncate(trop).open(&file);
+        if let Ok(mut f) = f {
+            let quand = store::now_ms();
+            let fil = std::thread::current().name().unwrap_or("?").to_string();
+            let _ = writeln!(f, "[{quand}] Notes {} (fil {fil}) : {info}", env!("CARGO_PKG_VERSION"));
+        }
+        default(info);
+    }));
+}
+
 fn main() {
     tauri::Builder::default()
         // une seule fenêtre : un 2e lancement ouvre le fichier dans la fenêtre existante
@@ -961,6 +979,7 @@ fn main() {
         .setup(|app| {
             let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
             run::set_tools_dir(dir.join("outils"));
+            log_panics(dir.join("plantages.log"));
             let mut store = Store::load(dir);
             store.data.launches += 1;
             let launches = store.data.launches;
