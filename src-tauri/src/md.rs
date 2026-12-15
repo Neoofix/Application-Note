@@ -96,7 +96,8 @@ pub fn clean(blocks: &mut [Block]) {
 /* ------------------------------ écriture ------------------------------ */
 
 /// Échappe ce qui serait lu comme de la mise en forme.
-fn escape(out: &mut String, text: &str, in_cell: bool) {
+/// `in_link` : texte d'un lien `[…](…)`, où tous les crochets sont échappés.
+fn escape(out: &mut String, text: &str, in_cell: bool, in_link: bool) {
     let chars: Vec<char> = text.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
         let prev = i.checked_sub(1).map(|p| chars[p]);
@@ -107,7 +108,9 @@ fn escape(out: &mut String, text: &str, in_cell: bool) {
                 out.push(c);
             }
             '_' if !(prev.is_some_and(char::is_alphanumeric) && next.is_some_and(char::is_alphanumeric)) => out.push_str("\\_"),
-            '[' if next == Some('[') || chars[i + 1..].contains(&']') => out.push_str("\\["),
+            // « [ » en fin de morceau : le morceau suivant peut commencer par « [ » ou « ( »
+            '[' if in_link || next.is_none() || next == Some('[') || chars[i + 1..].contains(&']') => out.push_str("\\["),
+            ']' if in_link => out.push_str("\\]"),
             '<' if next.is_some_and(|n| n.is_ascii_alphabetic() || n == '/') => out.push_str("\\<"),
             '|' if in_cell => out.push_str("\\|"),
             _ => out.push(c),
@@ -130,36 +133,90 @@ fn wrap(out: &mut String, text: &str, open: &str, close: &str) {
     out.push_str(&text[end..]);
 }
 
-fn write_runs(runs: &[Run], in_cell: bool, heading: bool) -> String {
-    let mut out = String::new();
-    for r in runs.iter().filter(|r| !r.text.is_empty()) {
-        let mut body = String::new();
-        if is_code_font(r.font.as_deref()) {
-            let ticks = if r.text.contains('`') { "`` " } else { "`" };
-            let close = if ticks.len() > 1 { " ``" } else { "`" };
-            body.push_str(&r.text.replace('\n', " "));
-            let mut wrapped = String::new();
-            wrap(&mut wrapped, &body, ticks, close);
-            body = wrapped;
-        } else if let Some(t) = txt::wiki_target(r.link.as_deref()) {
-            body = txt::wiki_text(t, &r.text);
-        } else {
-            escape(&mut body, &r.text, in_cell);
+/// Texte d'un morceau sans les marqueurs de gras / italique (code, lien, texte échappé).
+fn write_body(r: &Run, in_cell: bool) -> String {
+    let mut body = String::new();
+    if is_code_font(r.font.as_deref()) {
+        // assez d'accents graves pour que ceux du code ne ferment pas le bloc
+        let mut longest = 0;
+        let mut cur = 0;
+        for c in r.text.chars() {
+            cur = if c == '`' { cur + 1 } else { 0 };
+            longest = longest.max(cur);
         }
-        let marks = match (r.b && !heading, r.i) {
-            (true, true) => "***",
-            (true, false) => "**",
-            (false, true) => "*",
-            _ => "",
-        };
-        let mut styled = String::new();
-        wrap(&mut styled, &body, marks, marks);
-        match r.link.as_deref().filter(|l| !l.starts_with("wiki:")) {
-            Some(l) => {
-                let l = l.replace(' ', "%20").replace(')', "%29");
-                out.push_str(&format!("[{}]({l})", styled.trim()));
+        let ticks = "`".repeat(longest + 1);
+        let (open, close) = if longest > 0 { (format!("{ticks} "), format!(" {ticks}")) } else { (ticks.clone(), ticks) };
+        let code = r.text.replace('\n', " ");
+        // dans un tableau, « | » est échappé même dans du code (comme sur GitHub)
+        let code = if in_cell { code.replace('|', "\\|") } else { code };
+        wrap(&mut body, &code, &open, &close);
+    } else if let Some(t) = txt::wiki_target(r.link.as_deref()) {
+        body = txt::wiki_text(t, &r.text);
+        if in_cell {
+            // « | » sépare les cellules : écriture d'Obsidian
+            body = body.replace('|', "\\|");
+        }
+    } else {
+        escape(&mut body, &r.text, in_cell, r.link.is_some());
+    }
+    match r.link.as_deref().filter(|l| !l.starts_with("wiki:")) {
+        Some(l) => {
+            let l = l.replace(' ', "%20").replace(')', "%29");
+            let mut out = String::new();
+            wrap(&mut out, &body, "[", &format!("]({l})"));
+            out
+        }
+        None => body,
+    }
+}
+
+fn write_runs(runs: &[Run], in_cell: bool, heading: bool) -> String {
+    // morceaux voisins avec le même gras / italique : un seul couple de marqueurs
+    // (« *voir `x` ici* » et non « *voir **`x`** ici* », lu comme du gras)
+    let mut groups: Vec<(bool, bool, String)> = Vec::new();
+    for r in runs.iter().filter(|r| !r.text.is_empty()) {
+        let key = (r.b && !heading, r.i);
+        let body = write_body(r, in_cell);
+        match groups.last_mut() {
+            Some((b, i, text)) if (*b, *i) == key => text.push_str(&body),
+            _ => groups.push((key.0, key.1, body)),
+        }
+    }
+    let marks = |b: bool, i: bool| match (b, i) {
+        (true, true) => "***",
+        (true, false) => "**",
+        (false, true) => "*",
+        _ => "",
+    };
+    let marked: Vec<bool> = groups.iter().map(|(b, i, t)| !marks(*b, *i).is_empty() && !t.trim().is_empty()).collect();
+    let ws = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    // deux groupes avec marqueurs collés (« *a***b** ») : l'un des deux prend « _ »
+    let glued = |k: usize| k > 0 && marked[k - 1] && marked[k] && !ws(groups[k - 1].2.chars().last()) && !ws(groups[k].2.chars().next());
+    let underscore_ok = |k: usize| {
+        let t = &groups[k].2;
+        let before = if t.starts_with(char::is_whitespace) || k == 0 || marked[k - 1] { None } else { groups[k - 1].2.chars().last() };
+        let after = if t.ends_with(char::is_whitespace) || k + 1 == groups.len() || marked[k + 1] { None } else { groups[k + 1].2.chars().next() };
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    };
+    let mut under = vec![false; groups.len()];
+    for k in 1..groups.len() {
+        if glued(k) && !under[k - 1] {
+            if underscore_ok(k) {
+                under[k] = true;
+            } else if underscore_ok(k - 1) && !(glued(k - 1) && under[k - 2]) {
+                under[k - 1] = true;
             }
-            None => out.push_str(&styled),
+        }
+    }
+    let mut out = String::new();
+    for (k, (b, i, text)) in groups.iter().enumerate() {
+        if !marked[k] {
+            out.push_str(text);
+        } else if under[k] {
+            let m = marks(*b, *i).replace('*', "_");
+            wrap(&mut out, text, &m, &m);
+        } else {
+            wrap(&mut out, text, marks(*b, *i), marks(*b, *i));
         }
     }
     out
@@ -253,6 +310,10 @@ pub fn to_md(blocks: &[Block]) -> String {
                 if let Some(l) = h {
                     line.push_str(&"#".repeat(l));
                     line.push(' ');
+                    if body.ends_with('#') && !body.ends_with("\\#") {
+                        // sinon lu comme la fin du titre (« ## Titre ## »)
+                        body.insert(body.len() - 1, '\\');
+                    }
                 } else if starts_like_block(&body) {
                     let lead = body.len() - body.trim_start().len();
                     let digits = body[lead..].chars().take_while(char::is_ascii_digit).count();
@@ -312,12 +373,16 @@ pub fn parse_inline(s: &str) -> Vec<Run> {
             if let Some(end) = rest[ticks..].find(delim) {
                 flush(&mut buf, &st, &mut runs);
                 let code = &rest[ticks..ticks + end];
-                let code = if ticks > 1 { code.trim() } else { code };
+                // « `` `x` `` » : une espace de chaque côté est retirée
+                let code = match code.strip_prefix(' ').and_then(|c| c.strip_suffix(' ')) {
+                    Some(inner) if !inner.is_empty() => inner,
+                    _ => code,
+                };
                 runs.push(Run { text: code.to_string(), font: Some(CODE_FONT.into()), ..st.clone() });
                 i += ticks * 2 + end;
                 continue;
             }
-        } else if rest.starts_with("[[") {
+        } else if rest.starts_with("[[") && txt::parse_wiki(rest, &st).is_some() {
             if let Some((len, run)) = txt::parse_wiki(rest, &st) {
                 flush(&mut buf, &st, &mut runs);
                 runs.push(run);
@@ -393,13 +458,25 @@ fn parse_link(rest: &str) -> Option<(usize, String, String)> {
     let mut depth = 0;
     let mut close = None;
     let mut escaped = false;
+    let mut skip = 0;
     for (i, c) in rest.char_indices() {
         if escaped {
             escaped = false;
             continue;
         }
+        if skip > 0 {
+            skip -= c.len_utf8();
+            continue;
+        }
         match c {
             '\\' => escaped = true,
+            // `code` dans le texte du lien : ses crochets ne comptent pas
+            '`' => {
+                let ticks = rest[i..].chars().take_while(|&t| t == '`').count();
+                if let Some(end) = rest[i + ticks..].find(&rest[i..i + ticks]) {
+                    skip = end + ticks * 2 - 1;
+                }
+            }
             '[' => depth += 1,
             ']' => {
                 depth -= 1;
@@ -480,10 +557,10 @@ pub fn from_md(text: &str) -> Vec<Block> {
                 if tb.rows.len() == 1 && !tb.header && txt::is_separator(&cells) {
                     tb.header = true;
                 } else {
-                    tb.rows.push(cells.iter().map(|c| parse_inline(c)).collect());
+                    tb.rows.push(cells.iter().map(|c| parse_inline(&c.replace("\\|", "|"))).collect());
                 }
             } else {
-                blocks.push(Block { kind: Kind::Table, rows: vec![cells.iter().map(|c| parse_inline(c)).collect()], ..Default::default() });
+                blocks.push(Block { kind: Kind::Table, rows: vec![cells.iter().map(|c| parse_inline(&c.replace("\\|", "|"))).collect()], ..Default::default() });
                 in_table = true;
             }
             continue;
@@ -500,7 +577,11 @@ pub fn from_md(text: &str) -> Vec<Block> {
         let hashes = t.chars().take_while(|&c| c == '#').count();
         if (1..=6).contains(&hashes) && (t.len() == hashes || t[hashes..].starts_with(' ')) {
             let size = HEADINGS[(hashes - 1).min(3)];
-            let mut runs = parse_inline(t[hashes..].trim().trim_end_matches(" #").trim_end_matches('#').trim_end());
+            // « ## Titre ## » : les # de fin ne comptent que s'ils suivent une espace
+            let content = t[hashes..].trim();
+            let without = content.trim_end_matches('#');
+            let content = if without.is_empty() || without.ends_with(' ') { without.trim_end() } else { content };
+            let mut runs = parse_inline(content);
             for r in &mut runs {
                 r.size = Some(size);
                 r.b = true;
@@ -620,6 +701,36 @@ mod tests {
     }
 
     #[test]
+    fn styles_voisins() {
+        // italique puis gras collés : « *a***b** » était mal relu
+        let blocks = vec![Block {
+            runs: vec![Run { i: true, ..r("a") }, Run { b: true, ..r("b") }, r(" fin")],
+            ..Default::default()
+        }];
+        let md = to_md(&blocks);
+        assert_eq!(md, "*a*__b__ fin\r\n");
+        assert_eq!(from_md(&md), blocks);
+        // un lien dans du texte en italique : un seul couple de marqueurs
+        let blocks = vec![Block {
+            runs: vec![Run { i: true, ..r("voir ") }, Run { i: true, link: Some("https://a.fr".into()), ..r("ici") }, Run { i: true, ..r(" ou") }],
+            ..Default::default()
+        }];
+        assert_eq!(to_md(&blocks), "*voir [ici](https://a.fr) ou*\r\n");
+        assert_eq!(from_md(&to_md(&blocks)), blocks);
+        // « ] » dans le texte d'un lien, accents graves dans du code
+        let blocks = vec![Block {
+            runs: vec![Run { link: Some("https://a.fr".into()), ..r("[1] note") }, r(" et "), Run { font: Some(CODE_FONT.into()), ..r("a``b") }],
+            ..Default::default()
+        }];
+        assert_eq!(from_md(&to_md(&blocks)), blocks);
+        // titre qui finit par « # »
+        let blocks = vec![Block { runs: vec![Run { b: true, size: Some(26), ..r("C#") }], ..Default::default() }];
+        assert_eq!(to_md(&blocks), "## C\\#\r\n");
+        assert_eq!(from_md(&to_md(&blocks)), blocks);
+        assert_eq!(from_md("## Titre ##")[0].runs[0].text, "Titre");
+    }
+
+    #[test]
     fn nettoyage() {
         let mut blocks = vec![Block {
             align: Align::Center,
@@ -638,5 +749,73 @@ mod tests {
         assert!(!looks_like_md("**gras** et texte"));
         assert!(!looks_like_md("# Titre\n• puce\n"));
         assert!(!looks_like_md("[COULEUR:#ff0000]rouge[/COULEUR]\n# x"));
+    }
+}
+
+#[cfg(test)]
+/// Aller-retour au hasard : des milliers de notes pleines de caractères spéciaux
+/// (`*`, `_`, `\\`, `[`, `|`, `[[`…) écrites puis relues doivent revenir identiques.
+mod aller_retour_au_hasard {
+    use super::*;
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; self.0 }
+        fn pick<T: Clone>(&mut self, v: &[T]) -> T { v[(self.next() % v.len() as u64) as usize].clone() }
+        fn chance(&mut self, n: u64) -> bool { self.next() % n == 0 }
+    }
+    const PIECES: [&str; 24] = ["a", "b", "mot", " ", "*", "_", "\\", "[", "]", "|", "- ", "1. ", "[[", "]]", "**", "`", "#", "> ", "<b>", "x_y", "é", "(", ")", "!"];
+    fn text(r: &mut Rng) -> String { (0..1 + r.next() % 5).map(|_| r.pick(&PIECES)).collect() }
+    fn runs(r: &mut Rng) -> Vec<Run> {
+        let mut out: Vec<Run> = Vec::new();
+        for _ in 0..r.next() % 4 {
+            let mut run = Run {
+                text: text(r), b: r.chance(3), i: r.chance(3),
+                font: r.chance(6).then(|| CODE_FONT.to_string()),
+                link: if r.chance(6) { Some("https://a.fr/x".into()) } else if r.chance(8) { Some("wiki:Note".into()) } else { None },
+                ..Default::default()
+            };
+            if run.link.as_deref() == Some("wiki:Note") { run.text = r.pick(&["Note", "le plan"]).to_string(); }
+            match out.last_mut() { Some(l) if l.same_style(&run) => l.text.push_str(&run.text), _ => out.push(run) }
+        }
+        out
+    }
+    #[test]
+    fn textes_au_hasard() {
+        let mut r = Rng(0x2545F4914F6CDD1D);
+        let mut fails = 0;
+        for _ in 0..5000 {
+            let kind = r.pick(&[Kind::P, Kind::P, Kind::Ul, Kind::Ol]);
+            let mut b = Block { kind, runs: runs(&mut r), ..Default::default() };
+            if kind == Kind::P && r.chance(4) { b.src = Some("md:quote".into()); }
+            let mut blocks = vec![b];
+            if r.chance(3) {
+                let cols = 1 + r.next() % 3;
+                let rows = (0..1 + r.next() % 3).map(|_| (0..cols).map(|_| runs(&mut r)).collect()).collect();
+                blocks.push(Block { kind: Kind::Table, header: true, rows, ..Default::default() });
+                blocks.push(Block { runs: runs(&mut r), ..Default::default() });
+            }
+            if r.chance(5) {
+                blocks.push(Block { runs: vec![Run { text: text(&mut r), b: true, size: Some(26), ..Default::default() }], ..Default::default() });
+            }
+            // les espaces au bord d'une cellule ou d'un titre ne sont pas gardés
+            for b in &mut blocks {
+                for row in &mut b.rows { for c in row.iter_mut() { for x in c.iter_mut() { x.text = x.text.replace(' ', "-"); } } }
+                if b.runs.iter().any(|x| x.size.is_some()) { for x in &mut b.runs { x.text = x.text.replace(' ', "-"); } }
+            }
+            txt::sanitize_blocks(&mut blocks);
+            clean(&mut blocks);
+            let t = to_md(&blocks);
+            let back = from_md(&t);
+            // limite connue : `` ``code`` `` en début de ligne ressemble à un bloc ```
+            if t.contains("```") || blocks.iter().flat_map(|b| b.rows.iter().flatten().flatten()).any(|x| x.font.is_some() && x.text.contains("\\|")) {
+                continue;
+            }
+            if (from_md(&to_md(&back)) != back || txt::plain_text(&back) != txt::plain_text(&blocks)) && fails < 12 {
+                fails += 1;
+                let i = (0..blocks.len().max(back.len())).find(|&i| blocks.get(i) != back.get(i)).unwrap_or(0);
+                eprintln!("ÉCHEC\n  md={:?}\n  avant={:?}\n  lu=   {:?}", t, blocks.get(i), back.get(i));
+            }
+        }
+        assert_eq!(fails, 0);
     }
 }

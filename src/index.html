@@ -28,7 +28,11 @@
       </label>
 
       <div class="side-pane" id="paneNotes">
-        <div class="list-head"><span id="count"></span></div>
+        <div class="list-head">
+          <span id="count"></span>
+          <button class="mini-btn" id="btnSort" aria-haspopup="menu"><i data-icon="sort"></i></button>
+          <button class="mini-btn" id="btnTrash"><i data-icon="trash"></i><span class="trash-count" id="trashCount" hidden></span></button>
+        </div>
         <ul class="notes" id="notes"></ul>
       </div>
 
@@ -66,7 +70,8 @@
           <button class="btn run" id="btnRun" hidden><i data-icon="play"></i><span>Exécuter</span></button>
           <button class="btn" id="btnOpen" data-tip="Ouvrir un fichier texte (.txt, .md, .json, .log…) — Ctrl+O"><i data-icon="folderOpen"></i><span>Ouvrir</span></button>
           <button class="btn primary" id="btnSave" data-tip="Enregistrer en .txt sur le Bureau (Ctrl+S)"><i data-icon="download"></i><span>Enregistrer</span></button>
-          <button class="btn danger" id="btnDelete" data-tip="Supprimer la note"><i data-icon="trash"></i><span>Supprimer</span></button>
+          <button class="btn danger" id="btnDelete" data-tip="Mettre la note à la corbeille"><i data-icon="trash"></i><span>Supprimer</span></button>
+          <button class="icon-btn" id="btnMore" data-tip="Plus d'actions : épingler, dupliquer, rechercher, exporter, imprimer…" aria-haspopup="menu"><i data-icon="more"></i></button>
           <span class="vsep"></span>
           <button class="icon-btn" id="btnConfirm"><i data-icon="bell"></i></button>
           <button class="icon-btn" id="btnTheme"><i data-icon="sun"></i></button>
@@ -179,12 +184,13 @@
 
         <div class="empty" id="empty" hidden>
           <img src="assets/logo.png" alt="" class="empty-logo">
-          <h2>Aucune note pour l'instant</h2>
-          <p>Crée ta première note ou ouvre un fichier texte.</p>
+          <h2 id="emptyTitle">Aucune note pour l'instant</h2>
+          <p id="emptyText">Crée ta première note ou ouvre un fichier texte.</p>
           <div class="empty-actions">
             <button class="btn primary" id="emptyNew"><i data-icon="plus"></i><span>Nouvelle note</span></button>
             <button class="btn" id="emptyOpen"><i data-icon="folderOpen"></i><span>Ouvrir un fichier</span></button>
           </div>
+          <div class="empty-keys"><kbd>Ctrl</kbd> + <kbd>N</kbd> nouvelle note · <kbd>Ctrl</kbd> + <kbd>O</kbd> ouvrir · <kbd>F1</kbd> raccourcis</div>
         </div>
       </section>
 
@@ -203,6 +209,17 @@
         <pre class="con-out" id="conOut"></pre>
         <label class="con-in"><i data-icon="chevronRight"></i><input id="conIn" type="text" placeholder="Écris ici puis Entrée pour répondre au programme (input, cin, Scanner…)" spellcheck="false" autocomplete="off"></label>
       </section>
+
+      <footer class="note-status" id="noteStatus" hidden>
+        <span id="nsCount"></span>
+        <span id="nsSel"></span>
+        <span class="cs-grow"></span>
+        <span class="ns-zoom">
+          <button class="ns-btn" id="nsZoomOut" data-tip="Dézoomer (Ctrl + −)"><i data-icon="minus"></i></button>
+          <button class="ns-btn ns-val" id="nsZoom" data-tip="Taille normale (Ctrl + 0)">100 %</button>
+          <button class="ns-btn" id="nsZoomIn" data-tip="Zoomer (Ctrl + + ou Ctrl + molette)"><i data-icon="plus"></i></button>
+        </span>
+      </footer>
 
       <footer class="code-status" id="codeStatus" hidden>
         <button class="cs-lang" id="csLang"><span class="cs-dot"></span><span class="cs-name"></span></button>
@@ -250,6 +267,7 @@
 
   <script src="code.js"></script>
   <script src="main.js"></script>
+  <script src="notes-plus.js"></script>
   <script src="types.js"></script>
   <script src="console.js"></script>
   <script src="modeles.js"></script>
