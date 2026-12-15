@@ -110,10 +110,8 @@ pub fn fresh_path() -> OsString {
         dirs.push(pf.join("nodejs"));
         dirs.push(pf.join("dotnet"));
         dirs.push(pf.join(r"Go\bin"));
-        for parent in [pf.join("Eclipse Adoptium"), pf.join("Java")] {
-            if let Ok(rd) = std::fs::read_dir(parent) {
-                dirs.extend(rd.filter_map(Result::ok).map(|e| e.path().join("bin")));
-            }
+        for home in jdk_dirs() {
+            dirs.push(home.join("bin"));
         }
         if let Some(local) = dirs::data_local_dir() {
             if let Ok(rd) = std::fs::read_dir(local.join(r"Programs\Python")) {
@@ -127,9 +125,47 @@ pub fn fresh_path() -> OsString {
             dirs.push(home.join(r".cargo\bin"));
         }
     }
+    // le JDK le plus récent passe devant (un vieux Java 8 ou 17 dans le PATH ferait échouer
+    // les projets qui demandent Java 21, comme les plugins Minecraft récents)
+    let homes: Vec<PathBuf> = dirs.iter().filter_map(|d| d.parent().map(Path::to_path_buf)).chain(std::env::var_os("JAVA_HOME").map(PathBuf::from)).collect();
+    if let Some(best) = best_jdk(homes) {
+        dirs.insert(0, best.join("bin"));
+    }
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|d| !d.as_os_str().is_empty() && seen.insert(d.to_string_lossy().to_lowercase()));
     std::env::join_paths(dirs).unwrap_or_default()
+}
+
+/// Dossiers d'installation de JDK habituels sous Windows (Temurin, Oracle, Microsoft, Zulu…).
+#[cfg(windows)]
+fn jdk_dirs() -> Vec<PathBuf> {
+    let pf = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+    ["Eclipse Adoptium", "Java", "Microsoft", "Zulu", "BellSoft", "Amazon Corretto", "Eclipse Foundation", "OpenJDK"]
+        .iter()
+        .filter_map(|v| std::fs::read_dir(pf.join(v)).ok())
+        .flat_map(|rd| rd.filter_map(Result::ok).map(|e| e.path()))
+        .filter(|p| p.join("release").is_file())
+        .collect()
+}
+
+/// Version majeure d'un JDK (fichier `release` : JAVA_VERSION="21.0.5" ou "1.8.0_402").
+fn jdk_version(home: &Path) -> Option<u32> {
+    let text = std::fs::read_to_string(home.join("release")).ok()?;
+    let v = text.lines().find_map(|l| l.strip_prefix("JAVA_VERSION="))?.trim().trim_matches('"').to_string();
+    let mut parts = v.split(['.', '_', '-', '+']);
+    let first: u32 = parts.next()?.parse().ok()?;
+    if first == 1 { parts.next()?.parse().ok() } else { Some(first) }
+}
+
+/// Le JDK (avec javac) le plus récent parmi ces dossiers.
+fn best_jdk(homes: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    let javac = if cfg!(windows) { "javac.exe" } else { "javac" };
+    homes
+        .into_iter()
+        .filter(|h| h.join("bin").join(javac).is_file())
+        .filter_map(|h| jdk_version(&h).map(|v| (v, h)))
+        .max_by_key(|(v, _)| *v)
+        .map(|(_, h)| h)
 }
 
 #[cfg(windows)]
@@ -485,8 +521,13 @@ fn shown(prog: &Path, args: &[OsString]) -> String {
 
 /// JAVA_HOME déduit du `java` trouvé (Maven et Gradle en ont besoin).
 fn java_home(path: &OsString) -> Option<PathBuf> {
-    if let Some(h) = std::env::var_os("JAVA_HOME").filter(|h| !h.is_empty()) {
-        return Some(PathBuf::from(h));
+    // le JDK le plus récent du PATH (fresh_path le met devant), même si JAVA_HOME pointe vers un vieux Java
+    let homes: Vec<PathBuf> = std::env::split_paths(path).filter_map(|d| d.parent().map(Path::to_path_buf)).collect();
+    if let Some(h) = best_jdk(homes) {
+        return Some(h);
+    }
+    if let Some(h) = std::env::var_os("JAVA_HOME").filter(|h| !h.is_empty()).map(PathBuf::from).filter(|h| h.is_dir()) {
+        return Some(h);
     }
     let java = which("java", path)?;
     let java = std::fs::canonicalize(&java).unwrap_or(java);
@@ -981,15 +1022,43 @@ fn parse_pending(v: &str) -> Vec<String> {
 }
 
 /// Outil qu'une extension fait télécharger (archive .zip, sans installeur), comme Maven.
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone)]
 pub struct ZipTool {
     pub id: String,
     pub name: String,
     /// Adresse https de l'archive.
     pub url: String,
-    /// Dossier des programmes dans l'archive (ex. « apache-maven-3.9.9/bin »).
+    /// Dossier des programmes dans l'archive (ex. « apache-maven-3.9.9/bin ») ;
+    /// `*` remplace un nom de dossier qui change avec la version (ex. « */bin »).
     pub bin: String,
 }
+
+/// Version portable (archive .zip, sans installeur ni droits administrateur) d'un outil de `TOOLS` :
+/// utilisée quand winget manque ou échoue.
+pub fn portable(id: &str) -> Option<ZipTool> {
+    let (name, url, bin) = match id {
+        // Temurin 21 (le même JDK que le paquet winget) ; l'adresse renvoie vers la dernière version
+        "java" => ("Java (JDK 21)", "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jdk/hotspot/normal/eclipse", "*/bin"),
+        _ => return None,
+    };
+    Some(ZipTool { id: id.into(), name: name.into(), url: url.into(), bin: bin.into() })
+}
+
+/// Dossier `bin` réel : chaque `*` est remplacé par le premier dossier présent (ordre alphabétique).
+fn resolve_bin(root: &Path, bin: &str) -> Option<PathBuf> {
+    let mut rel = PathBuf::new();
+    for part in bin.split(['/', '\\']).filter(|p| !p.is_empty()) {
+        if part == "*" {
+            let mut dirs: Vec<_> = std::fs::read_dir(root.join(&rel)).ok()?.filter_map(Result::ok).filter(|e| e.path().is_dir()).map(|e| e.file_name()).collect();
+            dirs.sort();
+            rel.push(dirs.into_iter().next()?);
+        } else {
+            rel.push(part);
+        }
+    }
+    root.join(&rel).is_dir().then_some(rel)
+}
+
 
 fn valid_tool_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -1006,6 +1075,9 @@ pub fn install_zip_tool(tool: &ZipTool, mut log: impl FnMut(String)) -> Result<(
     }
     let bin = Path::new(&tool.bin);
     if bin.is_absolute() || bin.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return Err("Dossier « bin » invalide.".into());
+    }
+    if tool.bin.split(['/', '\\']).any(|p| p.contains('*') && p != "*") {
         return Err("Dossier « bin » invalide.".into());
     }
     log(format!("Téléchargement de {}…\n", tool.name));
@@ -1025,10 +1097,8 @@ pub fn install_zip_tool(tool: &ZipTool, mut log: impl FnMut(String)) -> Result<(
         let f = std::fs::File::open(&file).map_err(|e| e.to_string())?;
         let mut zip = zip::ZipArchive::new(f).map_err(|e| format!("Archive illisible : {e}"))?;
         zip.extract(&tmp).map_err(|e| format!("Décompression impossible : {e}"))?;
-        if !tmp.join(bin).is_dir() {
-            return Err(format!("Le dossier « {} » n'est pas dans l'archive.", tool.bin));
-        }
-        std::fs::write(tmp.join("notes-bin.txt"), &tool.bin).map_err(|e| e.to_string())?;
+        let real = resolve_bin(&tmp, &tool.bin).ok_or_else(|| format!("Le dossier « {} » n'est pas dans l'archive.", tool.bin))?;
+        std::fs::write(tmp.join("notes-bin.txt"), real.to_string_lossy().replace('\\', "/")).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_dir_all(&dest);
         std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())
     })();
@@ -1044,6 +1114,43 @@ pub fn install_zip_tool(tool: &ZipTool, mut log: impl FnMut(String)) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jdk_le_plus_recent() {
+        let d = std::env::temp_dir().join(format!("notes-jdk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let javac = if cfg!(windows) { "javac.exe" } else { "javac" };
+        for (name, v) in [("jdk8", "1.8.0_402"), ("jdk21", "21.0.5"), ("jdk17", "17.0.12"), ("jre25", "25")] {
+            let h = d.join(name);
+            std::fs::create_dir_all(h.join("bin")).unwrap();
+            std::fs::write(h.join("release"), format!("IMPLEMENTOR=\"x\"\nJAVA_VERSION=\"{v}\"\n")).unwrap();
+            if !name.starts_with("jre") {
+                std::fs::write(h.join("bin").join(javac), "").unwrap();
+            }
+        }
+        assert_eq!(jdk_version(&d.join("jdk8")), Some(8));
+        assert_eq!(jdk_version(&d.join("jdk21")), Some(21));
+        // le JRE 25 n'a pas javac : c'est le JDK 21 qui gagne
+        assert_eq!(best_jdk(["jdk8", "jdk17", "jdk21", "jre25", "absent"].map(|n| d.join(n))), Some(d.join("jdk21")));
+        let path = std::env::join_paths([d.join("jdk8").join("bin"), d.join("jdk21").join("bin")]).unwrap();
+        assert_eq!(java_home(&path), Some(d.join("jdk21")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn outils_portables() {
+        let d = std::env::temp_dir().join(format!("notes-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("jdk-21.0.5+11").join("bin")).unwrap();
+        std::fs::write(d.join("LISEZMOI.txt"), "x").unwrap();
+        assert_eq!(resolve_bin(&d, "*/bin"), Some(PathBuf::from("jdk-21.0.5+11").join("bin")));
+        assert_eq!(resolve_bin(&d, "jdk-21.0.5+11/bin"), Some(PathBuf::from("jdk-21.0.5+11").join("bin")));
+        assert_eq!(resolve_bin(&d, "*/lib"), None);
+        let _ = std::fs::remove_dir_all(&d);
+        let j = portable("java").unwrap();
+        assert!(j.url.starts_with("https://") && j.bin == "*/bin");
+        assert!(portable("python").is_none());
+    }
 
     #[test]
     fn script_de_fenetre() {

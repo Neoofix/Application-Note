@@ -9,6 +9,8 @@ const con = {
   running: false, installing: null, height: 230, wanted: false,
   /** Promesses qui attendent la fin du programme (commandes lancées par les extensions). */
   waiters: [],
+  /** Promesses qui attendent la fin d'une installation (séparées de celles des programmes). */
+  installWaiters: [],
   /** Dernière exécution : { id } (note), { ref } (commande de projet) ; `cwd`, `file`, `temp` pour les liens des erreurs. */
   last: null, cwd: null,
   /** Lignes tapées (↑ / ↓ pour les retrouver). */
@@ -298,20 +300,49 @@ async function runCode(fenetre = false) {
   }
   if (con.running) await stopRun(true);
   con.last = { id: n.id };
+  const tried = new Set();
   if (fenetre) {
-    try { remember(await invoke("run_code", { id: n.id, text: code.getText(), fenetre: true, args })); toast("Programme lancé dans une fenêtre", "ok"); }
-    catch (e) { showConsole(true); conStart(); runFailed(e); }
-    return;
+    for (;;) {
+      try { remember(await invoke("run_code", { id: n.id, text: code.getText(), fenetre: true, args })); toast("Programme lancé dans une fenêtre", "ok"); return; }
+      catch (e) {
+        if (!tried.size) { showConsole(true); conStart(); }
+        if (!(await installMissing(e, tried))) { runFailed(e); return; }
+      }
+    }
   }
   showConsole(true);
   conStart();
-  conState("Démarrage…", "busy");
-  setRunning(true);
-  try {
-    remember(await invoke("run_code", { id: n.id, text: code.getText(), args }));
-    // un programme très court a déjà pu finir
-    if (con.running) { conState("En cours…", "busy"); con.input.focus(); }
-  } catch (e) { runFailed(e); }
+  for (;;) {
+    conState("Démarrage…", "busy");
+    setRunning(true);
+    try {
+      remember(await invoke("run_code", { id: n.id, text: code.getText(), args }));
+      // un programme très court a déjà pu finir
+      if (con.running) { conState("En cours…", "busy"); con.input.focus(); }
+      return;
+    } catch (e) {
+      if (!(await installMissing(e, tried))) { runFailed(e); return; }
+    }
+  }
+}
+
+/** Codes de sortie de winget qui veulent dire « c'est installé » : 0, aucune mise à jour applicable, déjà installé. */
+const WINGET_OK = new Set([0, -1978335189, -1978335135]);
+
+/** Outil manquant (« MANQUE:id:message ») : Notes l'installe tout seul (une fois par outil et par lancement),
+    puis la promesse dit s'il faut relancer. Réglage « Installer tout seul les outils manquants ». */
+async function installMissing(e, tried) {
+  const m = String(e).match(/^MANQUE:([\w-]+):(.*)$/);
+  if (!m || tried.has(m[1]) || !ide.get("autoinstall", true)) return false;
+  tried.add(m[1]);
+  setRunning(false);
+  conWrite(`${m[2]} Notes l'installe tout seul, puis relance.\n\n`, "c-cmd");
+  con.quiet = true;
+  const code = await installTool(m[1], true);
+  con.quiet = false;
+  if (code !== 0) { con.failedInstall = m[1]; return false; }
+  conWrite("\n", "");
+  return true;
 }
 
 /** Erreur de lancement : propose d'installer l'outil manquant (« MANQUE:id:message »). */
@@ -322,7 +353,11 @@ function runFailed(e) {
   if (missing) {
     conState("Outil manquant", "err");
     conWrite(missing[2] + "\n", "c-err");
-    askInstall(missing[1], missing[2]);
+    // déjà essayé tout seul et raté : pas de deuxième question, mais où l'installer à la main
+    if (missing[1] && con.failedInstall === missing[1]) {
+      con.failedInstall = null;
+      conHint("Notes n'a pas réussi à l'installer tout seul. Réessaie depuis Paramètres › Programmation (connexion Internet nécessaire ; Windows peut demander l'autorisation).", "Programmation", () => openSettings("code"));
+    } else askInstall(missing[1], missing[2]);
   } else {
     conState("Erreur", "err");
     conWrite(msg + "\n", "c-err");
@@ -337,9 +372,14 @@ async function runShellLine({ cwd, line, tools = [], ref = null, fenetre = false
     await flush();
     con.last = { ref };
     con.cwd = ref.root;
-    try { await invoke("project_run", { root: ref.root, index: ref.index, extra: extToolExes(), fenetre: true }); toast("Commande lancée dans une fenêtre", "ok"); }
-    catch (e) { showConsole(true); conStart(); runFailed(e); }
-    return null;
+    const tried = new Set();
+    for (;;) {
+      try { await invoke("project_run", { root: ref.root, index: ref.index, extra: extToolExes(), fenetre: true }); toast("Commande lancée dans une fenêtre", "ok"); return null; }
+      catch (e) {
+        if (!tried.size) { showConsole(true); conStart(); }
+        if (!(await installMissing(e, tried))) { runFailed(e); return null; }
+      }
+    }
   }
   if (con.running) { toast("Un programme tourne déjà : arrête-le d'abord.", "info"); return null; }
   await flush();
@@ -350,16 +390,21 @@ async function runShellLine({ cwd, line, tools = [], ref = null, fenetre = false
   conState("Démarrage…", "busy");
   setRunning(true);
   const done = new Promise((resolve) => con.waiters.push(resolve));
-  try {
-    if (ref) await invoke("project_run", { root: ref.root, index: ref.index, extra: extToolExes() });
-    else await invoke("run_shell", { cwd, line, tools, extra: extToolExes() });
-    if (con.running) conState("En cours…", "busy");
-  } catch (e) {
-    runFailed(e);
-    con.waiters.splice(0).forEach((f) => f(null));
-    return null;
+  const tried = new Set();
+  for (;;) {
+    try {
+      if (ref) await invoke("project_run", { root: ref.root, index: ref.index, extra: extToolExes() });
+      else await invoke("run_shell", { cwd, line, tools, extra: extToolExes() });
+      if (con.running) conState("En cours…", "busy");
+      return done;
+    } catch (e) {
+      // outil manquant (ex. Java, Maven) : installé tout seul, puis la commande est relancée
+      if (await installMissing(e, tried)) { conState("Démarrage…", "busy"); setRunning(true); continue; }
+      runFailed(e);
+      con.waiters.splice(0).forEach((f) => f(null));
+      return null;
+    }
   }
-  return done;
 }
 
 async function askInstall(id, msg) {
@@ -376,30 +421,69 @@ async function askInstall(id, msg) {
   if (res.value) installTool(id);
 }
 
-/** Installe un outil ; la promesse donne le code de sortie (0 = installé, null = pas lancé). */
+/** Installe un outil ; la promesse donne 0 s'il est installé, sinon le code d'erreur (null = pas lancé).
+    Avec winget d'abord ; si winget manque ou échoue et qu'une version portable existe (Java), Notes la télécharge. */
 async function installTool(id, keep = false) {
   if (con.running) { toast("Attends la fin du programme en cours.", "info"); return null; }
   showConsole(true);
   if (!keep) conClear();
-  const zip = extTools.get(id);
-  const done = new Promise((resolve) => con.waiters.push(resolve));
-  conWrite(zip ? "Téléchargement… (ne ferme pas Notes)\n" : "Installation avec winget… (ne ferme pas Notes)\n", "c-cmd");
-  conState("Installation…", "busy");
-  con.installing = id;
-  setRunning(true);
-  renderTools();
-  try {
-    if (zip) await invoke("install_zip_tool", { tool: { id: zip.id, name: zip.name, url: zip.url, bin: zip.bin } });
-    else await invoke("install_tool", { id });
-  } catch (e) {
-    con.installing = null;
-    setRunning(false);
-    conState("Erreur", "err");
-    conWrite(String(e) + "\n", "c-err");
+  const step = (title, call) => {
+    const done = new Promise((resolve) => con.installWaiters.push(resolve));
+    conWrite(title + " (ne ferme pas Notes)\n", "c-cmd");
+    conState("Installation…", "busy");
+    con.installing = id;
+    setRunning(true);
     renderTools();
-    con.waiters.splice(0).forEach((f) => f(null));
+    call().catch((e) => {
+      con.installing = null;
+      setRunning(false);
+      conWrite(String(e) + "\n", "c-err");
+      con.installWaiters.splice(0).forEach((f) => f(null));
+    });
+    return done;
+  };
+  const zip = extTools.get(id);
+  let ok, code;
+  if (zip) {
+    code = await step("Téléchargement…", () => invoke("install_zip_tool", { tool: { id: zip.id, name: zip.name, url: zip.url, bin: zip.bin } }));
+    ok = code === 0;
+  } else {
+    code = await step("Installation avec winget…", () => invoke("install_tool", { id }));
+    ok = code !== null && WINGET_OK.has(code);
+    if (!ok) {
+      const p = await invoke("portable_tool", { id }).catch(() => null);
+      if (p) {
+        conWrite(`\nwinget n'a pas pu l'installer : Notes télécharge la version portable (${p.name}).\n`, "c-cmd");
+        code = await step("Téléchargement…", () => invoke("install_zip_tool", { tool: p }));
+        ok = code === 0;
+      }
+    }
   }
-  return done;
+  conWrite(ok ? "\nInstallation terminée.\n" : `\nL'installation a échoué${code === null || code === undefined ? "" : ` (code ${code})`}.\n`, ok ? "c-ok" : "c-err");
+  conState(ok ? "Installé" : "Échec", ok ? "ok" : "err");
+  if (ok && !con.batch && !con.quiet) toast("Outil installé : tu peux relancer !", "ok");
+  refreshTools();
+  return ok ? 0 : code;
+}
+
+/** Installe d'un coup tous les outils qui manquent (bouton de Paramètres › Programmation). */
+async function installAllTools() {
+  if (con.running) { toast("Attends la fin du programme en cours.", "info"); return; }
+  const todo = (toolsCache || []).filter((t) => !t.installed);
+  if (!todo.length) { toast("Tous les outils sont déjà installés.", "ok"); return; }
+  con.batch = true;
+  showConsole(true);
+  conClear();
+  conWrite(`Installation de : ${todo.map((t) => t.name).join(", ")}\n`, "c-cmd");
+  const failed = [];
+  for (const t of todo) {
+    conWrite(`\n▶ ${t.name}\n`, "c-cmd");
+    if ((await installTool(t.id, true)) !== 0) failed.push(t.name);
+  }
+  con.batch = false;
+  conWrite(failed.length ? `\nPas installé : ${failed.join(", ")}.\n` : "\nTout est installé : tu peux tout compiler !\n", failed.length ? "c-err" : "c-ok");
+  conState(failed.length ? "Terminé avec des erreurs" : "Tout est installé", failed.length ? "err" : "ok");
+  toast(failed.length ? `Installation terminée, sauf : ${failed.join(", ")}` : "Tous les outils sont installés !", failed.length ? "error" : "ok");
 }
 
 /** Langages cochés pendant l'installation de Notes : installés un par un au premier lancement. */
@@ -454,13 +538,9 @@ listen("run-exit", (e) => {
   if (term.line) endLine();
   const s = x.ms < 1000 ? `${x.ms} ms` : x.ms < 60000 ? `${(x.ms / 1000).toFixed(1).replace(".", ",")} s` : `${Math.floor(x.ms / 60000)} min ${Math.round((x.ms % 60000) / 1000)} s`;
   if (con.installing) {
-    const ok = x.code === 0;
-    conWrite(ok ? "\nInstallation terminée.\n" : `\nL'installation a échoué (code ${x.code ?? "?"}).\n`, ok ? "c-ok" : "c-err");
-    conState(ok ? "Installé" : "Échec", ok ? "ok" : "err");
-    if (ok && !con.batch) toast("Outil installé : tu peux relancer !", "ok");
+    // installTool écrit le résultat (et essaie la version portable si winget a échoué)
     con.installing = null;
-    refreshTools();
-    con.waiters.splice(0).forEach((f) => f(x.code));
+    con.installWaiters.splice(0).forEach((f) => f(x.code));
     return;
   }
   con.waiters.splice(0).forEach((f) => f(x.code));
@@ -470,13 +550,45 @@ listen("run-exit", (e) => {
   conState(`Erreur (code ${x.code ?? "?"}) · ${s}`, "err");
   conWrite(`\n— Le programme s'est arrêté avec le code ${x.code ?? "?"}${why ? " : " + why : ""} —\n`, "c-dim");
   const out = con.out.textContent;
+  const buildHint = buildProblem(out);
   if (NEEDS_WINDOW.test(out)) windowHint();
+  else if (buildHint) conHint(buildHint.text, buildHint.label, buildHint.fn, buildHint.icon);
   else if (/Couldn't find a project to run|Impossible de trouver un projet|Unrecognized command or argument '.*\.cs'/i.test(out)) {
     conHint("Pour lancer un fichier .cs tout seul, il faut le SDK .NET 10 (ou plus récent). Installe-le dans Paramètres › Programmation, ou crée un projet C# (Nouveau projet › C#).", "Programmation", () => openSettings("code"));
   } else if (con.last && con.last.id && !con.last.temp && /undefined reference to|référence indéfinie vers|cannot find symbol|undefined: \w|ModuleNotFoundError|Cannot find module/.test(out) && state.settings.project && typeof runProject === "function") {
     conHint("Ce fichier utilise peut-être d'autres fichiers ou bibliothèques du projet : essaie de lancer le projet entier.", "Lancer le projet (F6)", () => runProject());
   }
 });
+
+/** Erreurs Java fréquentes (Maven, plugins Minecraft, javac) expliquées en français. */
+function buildProblem(out) {
+  let m;
+  if ((m = out.match(/(?:release version|invalid target release:?|version de release|release) (\d+)\s*(?:not supported|non prise en charge|n'est pas)/i)) || /UnsupportedClassVersionError/.test(out)) {
+    return { text: `Ton Java est trop ancien pour ce projet${m ? ` (il faut Java ${m[1]} ou plus)` : ""}. Notes peut installer Java 21.`, label: "Installer Java 21", fn: () => installTool("java"), icon: "download" };
+  }
+  if (/JAVA_HOME (?:environment variable is not defined correctly|is set to an invalid directory|n'est pas)/i.test(out)) {
+    return { text: "La variable JAVA_HOME de Windows pointe vers un dossier qui n'existe plus. Supprime-la (Paramètres Windows › Variables d'environnement) ou installe Java 21 avec Notes.", label: "Installer Java 21", fn: () => installTool("java"), icon: "download" };
+  }
+  if ((m = out.match(/(?:([^\s\[\]]+\.java):\[(\d+),\d+\] )?class (\w+) is public, should be declared in a file named \3\.java/))) {
+    const file = m[1] ? m[1].split(/[\\/]/).pop() : "";
+    const open = () => {
+      const links = [...con.out.querySelectorAll("a.c-link")];
+      const a = links.find((l) => file && l.dataset.file.endsWith(file) && l.dataset.line === m[2]) || links[0];
+      if (a) a.click();
+    };
+    return { text: `La classe publique « ${m[3]} » doit être dans un fichier « ${m[3]}.java »${file ? `, pas dans « ${file} »` : ""}. En Java, le nom du fichier = le nom de la classe, et la ligne « package » = les dossiers. Si tu as collé le code d'un autre plugin dans ce fichier, remets-y la bonne classe et crée un fichier par classe (dans le bon dossier).`, label: file ? `Ouvrir ${file}` : "Ouvrir l'erreur", fn: open };
+  }
+  if (/file does not contain class|bad source file/.test(out)) {
+    return { text: "Un fichier .java ne contient pas la classe attendue : son « package » ou son nom de classe ne correspond pas à son dossier ou à son nom de fichier.", label: "Ouvrir l'erreur", fn: () => { const a = con.out.querySelector("a.c-link"); if (a) a.click(); } };
+  }
+  if ((m = out.match(/NETSDK1045[^\n]*?\.NET (\d+(?:\.\d+)?)/)) || /NETSDK1045/.test(out)) {
+    return { text: `Ce projet demande ${m ? `.NET ${m[1]}` : "une version plus récente de .NET"}, mais le SDK installé est plus ancien. Notes peut installer le SDK .NET 10.`, label: "Installer .NET 10", fn: () => installTool("dotnet"), icon: "download" };
+  }
+  if (/package org\.bukkit[\w.]* does not exist|package io\.papermc[\w.]* does not exist/.test(out)) {
+    return { text: "L'API Minecraft (Paper/Spigot) n'a pas été trouvée : lance plutôt la compilation avec Maven (Lancer le projet, F6), qui la télécharge.", label: "Lancer le projet (F6)", fn: () => runProject(), icon: "play" };
+  }
+  return null;
+}
 
 /** Explication d'un code de sortie (plantage sous Windows, signal sous Linux). */
 function exitReason(code) {
@@ -533,6 +645,7 @@ async function stopRun(quiet = false) {
   }
   con.installing = null;
   con.waiters.splice(0).forEach((f) => f(null));
+  con.installWaiters.splice(0).forEach((f) => f(null));
 }
 
 /* ---------- Erreurs : liens vers le code et lignes marquées dans l'éditeur ---------- */
@@ -658,7 +771,8 @@ async function refreshTools() {
 function renderTools() {
   const box = settingsPanel && settingsPanel.dialog.querySelector("#sTools");
   if (!box || !toolsCache) return;
-  box.innerHTML = toolsCache.map((t) => `
+  const missing = toolsCache.filter((t) => !t.installed).length;
+  box.innerHTML = (missing ? `<div class="tools-all"><span class="muted">${missing} outil${missing > 1 ? "s" : ""} manquant${missing > 1 ? "s" : ""}</span><button class="btn primary" id="sToolsAll"${con.running ? " disabled" : ""}>${svg("download")}<span>Tout installer</span></button></div>` : "") + toolsCache.map((t) => `
     <div class="tool">
       <span class="tool-dot ${t.installed ? "on" : ""}"></span>
       <div class="tool-text"><b>${esc(t.name)}</b><small>${t.ext ? `<span class="tool-ext">${svg("puzzle")}${esc(t.ext)}</span> · ` : ""}${esc(t.langs)}${t.installed && t.path ? ` · <span class="tool-path" data-tip="${esc(t.path)}">installé</span>` : ""}</small></div>
@@ -667,6 +781,8 @@ function renderTools() {
         : `<button class="btn" data-install="${t.id}">${svg("download")}<span>Installer</span></button>`}
     </div>`).join("");
   box.querySelectorAll("[data-install]").forEach((b) => b.addEventListener("click", () => installTool(b.dataset.install)));
+  const all = box.querySelector("#sToolsAll");
+  if (all) all.addEventListener("click", installAllTools);
 }
 
 /* --- Paramètres › Programmation : réglages de l'éditeur de code et de la console --- */
@@ -680,17 +796,19 @@ function ideSettings() {
     <div class="s-row"><div><b>Retour à la ligne automatique</b><small>Les longues lignes de code passent à la ligne au lieu de dépasser (Alt + Z).</small></div>${sw("wrap")}</div>
     <div class="s-row"><div><b>Taille du code</b><small>Aussi avec Ctrl + molette, Ctrl + + et Ctrl + − dans l'éditeur.</small></div>
       <div class="ide-zoom"><button class="btn" data-zoom="-1" data-tip="Plus petit">${svg("minus")}</button><span id="sZoom"></span><button class="btn" data-zoom="1" data-tip="Plus grand">${svg("plus")}</button><button class="btn ghost" data-zoom="0" data-tip="Taille normale">${svg("refresh")}</button></div></div>
+    <div class="s-row"><div><b>Installer tout seul les outils manquants</b><small>Quand il manque Java, Python, GCC… pour lancer ou compiler, Notes l'installe puis relance, sans rien demander.</small></div>${sw("autoinstall")}</div>
     <div class="s-row"><div><b>Effacer la console à chaque exécution</b><small>Sinon, la sortie des exécutions précédentes reste au-dessus.</small></div>${sw("clear")}</div>`;
   const rows = panel.querySelectorAll(".s-row");
   const after = rows[rows.length - 1];
   if (after) after.after(box); else panel.querySelector("h2").after(box);
-  const val = { wrap: () => code.wrap, clear: () => ide.get("clear", true) };
+  const val = { wrap: () => code.wrap, clear: () => ide.get("clear", true), autoinstall: () => ide.get("autoinstall", true) };
   const render = () => {
     box.querySelectorAll("[data-ide]").forEach((b) => b.classList.toggle("on", !!val[b.dataset.ide]()));
     box.querySelector("#sZoom").textContent = Math.round(code.zoomLevel * 100) + " %";
   };
   box.querySelectorAll("[data-ide]").forEach((b) => b.addEventListener("click", () => {
     if (b.dataset.ide === "wrap") code.setWrap(!code.wrap);
+    else if (b.dataset.ide === "autoinstall") ide.set("autoinstall", !ide.get("autoinstall", true));
     else ide.set("clear", !ide.get("clear", true));
     render();
   }));

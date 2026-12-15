@@ -626,6 +626,12 @@ async fn code_tools() -> Vec<run::ToolState> {
     tauri::async_runtime::spawn_blocking(run::tools_state).await.unwrap_or_default()
 }
 
+/// Version portable (.zip) d'un outil, utilisée quand winget manque ou échoue.
+#[tauri::command]
+fn portable_tool(id: String) -> Option<run::ZipTool> {
+    run::portable(&id)
+}
+
 /// Installe un compilateur / interpréteur avec winget (la progression s'affiche dans la console).
 #[tauri::command]
 fn install_tool(app: AppHandle, id: String) -> Result<(), String> {
@@ -1069,6 +1075,7 @@ fn main() {
             fs_exists,
             code_tools,
             install_tool,
+            portable_tool,
             get_note,
             update_note,
             delete_note,

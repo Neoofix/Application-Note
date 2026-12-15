@@ -1,6 +1,6 @@
 [package]
 name = "notes"
-version = "1.5.0"
+version = "1.5.1"
 description = "Notes – éditeur de notes riche, par Neoofix"
 authors = ["Neoofix"]
 edition = "2021"
