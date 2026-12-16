@@ -39,6 +39,15 @@ pub const OFFICIAL: &[(&str, Files)] = &[
         ],
     ),
     (
+        "neoofix.excalidraw",
+        &[
+            ("manifest.json", include_str!("../extensions/excalidraw/manifest.json")),
+            ("extension.js", include_str!("../extensions/excalidraw/extension.js")),
+            ("README.md", include_str!("../extensions/excalidraw/README.md")),
+            ("icon.svg", include_str!("../extensions/excalidraw/icon.svg")),
+        ],
+    ),
+    (
         "neoofix.minecraft",
         &[
             ("manifest.json", include_str!("../extensions/minecraft/manifest.json")),
@@ -1067,6 +1076,15 @@ mod tests {
         let modele = cl.settings.iter().find(|s| s.id == "modele").unwrap();
         assert!(modele.options.iter().any(|o| Some(o.value.as_str()) == modele.default.as_str()));
         uninstall(&root, "neoofix.claude").unwrap();
+        // Excalidraw : éditeur des .excalidraw (notes.editors, Notes 1.5.5 au moins), trois réglages
+        let ex = install_official(&root, "neoofix.excalidraw").unwrap();
+        assert!(ex.official && ex.code.contains("notes.editors.register") && ex.code.contains("allow-scripts"));
+        // une version de Notes trop ancienne la refuse proprement (message clair, rien de lancé)
+        assert_eq!(ex.error.is_none(), engine_ok(">=1.5.5", NOTES_VERSION).is_ok(), "{:?}", ex.error);
+        assert_eq!(ex.settings.iter().map(|s| (s.id.as_str(), s.kind.as_str())).collect::<Vec<_>>(), [("theme", "choice"), ("grille", "boolean"), ("zen", "boolean")]);
+        let theme = &ex.settings[0];
+        assert!(theme.options.iter().any(|o| Some(o.value.as_str()) == theme.default.as_str()));
+        uninstall(&root, "neoofix.excalidraw").unwrap();
 
         // une extension créée par l'utilisateur : valide, avec ses réglages
         let dir = create(&root, "Mes outils é").unwrap();
