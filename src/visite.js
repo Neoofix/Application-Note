@@ -88,7 +88,7 @@ function tourStep(i, opts) {
   return {
     ...step,
     title: `Bienvenue dans Notes${v} !`,
-    text: "Petite visite pour (re)découvrir l'application et ses nouveautés : diagrammes draw.io et Excalidraw, modèles de projet de notes, fenêtre transparente, thèmes… Tu peux la passer si tu connais déjà.",
+    text: "Petite visite pour (re)découvrir l'application et ses nouveautés : Notes existe maintenant aussi pour Mac et Linux, diagrammes draw.io et Excalidraw, modèles de projet de notes, fenêtre transparente, thèmes… Tu peux la passer si tu connais déjà.",
   };
 }
 
