@@ -726,7 +726,7 @@ mod tests {
     fn caracteres_speciaux() {
         roundtrip(vec![
             Block { runs: vec![run("5 * 3 = 15, nom_de_fichier, __init__, a_")], ..Default::default() },
-            Block { runs: vec![run("C:\\Users\\arthu\\ et \\* [COULEUR:#fff] [lien]")], ..Default::default() },
+            Block { runs: vec![run("C:\\Users\\Moi\\ et \\* [COULEUR:#fff] [lien]")], ..Default::default() },
             Block { runs: vec![run("1. pas une liste")], ..Default::default() },
             Block { runs: vec![run("• pas une puce")], ..Default::default() },
             Block { runs: vec![Run { b: true, ..run("x_") }, run("_y")], ..Default::default() },
