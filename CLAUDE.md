@@ -1,6 +1,6 @@
 # Notes — guide pour Claude Code
 
-Application de notes pour **Windows**, écrite en **Rust avec Tauri 2**, par Neoofix.
+Application de notes pour **Windows** (et aussi compilée pour macOS et Linux), écrite en **Rust avec Tauri 2**, par Neoofix.
 L'utilisateur parle **français** : réponds, commente le code et écris les textes de l'interface en français.
 
 ## Structure
@@ -27,7 +27,8 @@ L'utilisateur parle **français** : réponds, commente le code et écris les tex
 - `src/projet.js` : onglet Projets de la barre latérale (arborescence, menu clic droit, glisser pour déplacer — Ctrl pour copier —, couper / copier / coller / dupliquer, clavier : flèches, Entrée, F2, Suppr, Ctrl+C/X/V/D), fichiers glissés depuis l'Explorateur sur l'arbre = copiés dans le dossier visé (`project_drop_target` côté Rust, évènement `project-imported`) et dossier déposé ailleurs = ouvert comme projet, arbre actualisé au retour dans la fenêtre et après une commande (dossiers ouverts, sélection et défilement gardés), fichier ouvert révélé dans l'arbre. Menu du projet (nom en haut, ou clic droit sur un projet récent) : renommer, ouvrir dans l'Explorateur, copier le chemin, commandes du projet, fermer, « Supprimer le projet… » (fenêtre à deux choix : « Retirer de la liste » ou « Supprimer le dossier » → Corbeille). Projets récents avec × (retirer) et dossiers introuvables signalés. Recherche dans le projet, liens retour sous la note, graphe. Fenêtre « Nouveau projet » (choix du modèle) et bouton « Lancer le projet » (F6). Chargé en dernier : il appelle `start()`.
 - `src/code.js` : éditeur de code (pas de compilateur) pour les fichiers autres que `.txt` et les notes de code : `<textarea>` transparent posé sur un `<pre>` coloré, numéros de ligne, indentation automatique, fermeture des parenthèses, Ctrl+/ (commenter), Alt+↑↓, Ctrl+D, Ctrl+F/H (rechercher/remplacer). Coloration par expressions régulières (`NotesCode.LANGS`, `scan`), incrémentale (seules les lignes changées sont recolorées) et virtualisée (seules les lignes visibles sont dans le `<pre>`), désactivée au-delà de 1 000 000 caractères. Retour à la ligne (Alt+Z), zoom (Ctrl+molette, Ctrl+= / Ctrl+- / Ctrl+0), Ctrl+G (aller à la ligne), Ctrl+L, Ctrl+Entrée, Alt+Maj+↑↓ (copier la ligne), erreurs dans la marge (`setErrors`). Suggestions pendant la frappe (mots-clés, modèles `SNIPPETS`, mots du fichier ; Ctrl+Espace), réglables dans les Paramètres.
 - `src-tauri/tauri.conf.json` : fenêtre, icônes, installeurs `msi` + `nsis` (en français).
-- `.github/workflows/release.yml` : à chaque push sur `main`, compile sur Windows et met le `.msi` et le `-setup.exe` dans une release **brouillon**.
+- `.github/workflows/release.yml` : à chaque push sur `main`, une tâche crée (ou retrouve) la release **brouillon** `vX.Y.Z` (texte d'installation pour les trois systèmes), puis trois compilations en parallèle y ajoutent leurs installeurs (`releaseId`) : Windows (`.msi` + `-setup.exe`), macOS (`.dmg` universel Intel + Apple Silicon, **non signé** : clic droit › Ouvrir, ou `xattr -cr`), Linux sur ubuntu-22.04 (`.AppImage`, `.deb`, `.rpm`). `fail-fast: false` : un système qui échoue n'arrête pas les autres ; tests non bloquants sur macOS.
+- Mac et Linux : `tauri.macos.conf.json` / `tauri.linux.conf.json` (formats d'installeur, fusionnés avec `tauri.conf.json`). `app.macOSPrivateApi` + fonction `macos-private-api` de `tauri` (fenêtre transparente sous macOS). macOS : fichiers ouverts depuis le Finder reçus par `RunEvent::Opened` (`open_from_finder`, gardés pour `boot` tant que l'interface n'est pas prête) ; `open` / `open -R` au lieu d'`explorer` ; Linux : `xdg-open`. Mises à jour automatiques sous Windows seulement (ailleurs : « Télécharger sur GitHub »). Restent propres à Windows : « Ouvrir avec » / appli par défaut, effets Mica/Acrylique, installation des outils (winget), fenêtres de console, page « Programmation » de l'installeur.
 
 ## Modèle de données
 
@@ -78,4 +79,4 @@ Essai sur de vrais documents : `NOTES_OFFICE_DIR=dossier cargo test essai_reel -
 
 ## Publier une version
 
-Change `version` dans `src-tauri/tauri.conf.json` **et** `src-tauri/Cargo.toml`, puis pousse sur `main` : le workflow crée le brouillon `vX.Y.Z`. Ensuite, l'utilisateur le publie lui-même depuis l'onglet Releases.
+Change `version` dans `src-tauri/tauri.conf.json` **et** `src-tauri/Cargo.toml`, puis pousse sur `main` : le workflow crée le brouillon `vX.Y.Z` avec les installeurs Windows, macOS et Linux. Ensuite, l'utilisateur le publie lui-même depuis l'onglet Releases.

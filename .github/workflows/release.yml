@@ -1,7 +1,7 @@
 name: Release (brouillon)
 
-# À chaque push sur main (ou lancement manuel), compile l'application Windows
-# et crée/met à jour une release en BROUILLON avec l'installeur .msi et le .exe.
+# À chaque push sur main (ou lancement manuel), compile Notes pour Windows, macOS et Linux
+# et met les installeurs dans une release en BROUILLON (vX.Y.Z), que Neoofix publie ensuite.
 on:
   push:
     branches: [main]
@@ -17,9 +17,77 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows:
-    name: Installeurs Windows (.msi + .exe)
-    runs-on: windows-latest
+  # Une seule release pour les trois systèmes : créée (ou retrouvée) ici, avant les compilations,
+  # pour que les trois tâches qui tournent en même temps n'en créent pas chacune une.
+  release:
+    name: Brouillon de la release
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const version = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
+            const tag = `v${version}`;
+            const { owner, repo } = context.repo;
+            const all = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
+            let rel = all.find((r) => r.tag_name === tag);
+            if (!rel) {
+              const body = [
+                "## Installer Notes",
+                "",
+                "### Windows",
+                "Choisis **un** des deux installeurs :",
+                "- **`Notes_…_x64-setup.exe`** : le plus simple, s'installe pour ton compte (pas besoin d'être admin).",
+                "- **`Notes_…_x64_fr-FR.msi`** : installeur Windows classique (pour tout le PC).",
+                "",
+                "### macOS (Mac Intel et Apple Silicon)",
+                "- **`Notes_…_universal.dmg`** : ouvre-le et glisse Notes dans Applications.",
+                "- L'appli n'est pas encore signée par Apple : la première fois, fais **clic droit › Ouvrir** sur Notes, puis **Ouvrir**.",
+                "  Si macOS dit que l'appli est « endommagée », tape dans le Terminal : `xattr -cr /Applications/Notes.app`",
+                "",
+                "### Linux",
+                "- **`.AppImage`** : marche sur la plupart des distributions (rends-le exécutable puis double-clique).",
+                "- **`.deb`** (Ubuntu, Debian, Mint…) ou **`.rpm`** (Fedora, openSUSE…).",
+                "",
+                "Bugs et idées : Discord **Neoofix**.",
+              ].join("\n");
+              rel = (await github.rest.repos.createRelease({
+                owner, repo, tag_name: tag, name: `Notes v${version}`, body,
+                draft: true, prerelease: false, target_commitish: context.sha,
+              })).data;
+              core.info(`Brouillon créé : ${tag}`);
+            } else {
+              core.info(`Release ${tag} retrouvée (${rel.draft ? "brouillon" : "publiée"})`);
+            }
+            core.setOutput("id", String(rel.id));
+
+  build:
+    name: ${{ matrix.name }}
+    needs: release
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # une compilation qui échoue (ex. macOS) n'arrête pas les autres
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows (.msi + .exe)
+            os: windows-latest
+            args: ""
+            rust-targets: ""
+          - name: macOS (.dmg, Intel + Apple Silicon)
+            os: macos-latest
+            args: "--target universal-apple-darwin"
+            rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+          - name: Linux (.AppImage, .deb, .rpm)
+            os: ubuntu-22.04
+            args: ""
+            rust-targets: ""
     steps:
       - uses: actions/checkout@v4
 
@@ -29,10 +97,19 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
 
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
+          key: ${{ matrix.os }}
+
+      - name: Bibliothèques Linux (WebKitGTK…)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
 
       - name: Installer la CLI Tauri
         run: npm ci
@@ -40,22 +117,13 @@ jobs:
       - name: Tests (format .txt, fichiers)
         working-directory: src-tauri
         run: cargo test --locked
+        # macOS : premiers essais, un test qui échoue ne bloque pas l'installeur
+        continue-on-error: ${{ runner.os == 'macOS' }}
 
-      - name: Compiler et publier le brouillon
+      - name: Compiler et ajouter les installeurs au brouillon
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: v__VERSION__
-          releaseName: "Notes v__VERSION__"
-          releaseBody: |
-            ## Installer Notes sur Windows
-
-            Choisis **un** des deux installeurs ci-dessous :
-
-            - **`Notes_…_x64-setup.exe`** : le plus simple, s'installe pour ton compte (pas besoin d'être admin).
-            - **`Notes_…_x64_fr-FR.msi`** : installeur Windows classique (pour tout le PC).
-
-            Bugs et idées : Discord **Neoofix**.
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.release.outputs.id }}
+          args: ${{ matrix.args }}

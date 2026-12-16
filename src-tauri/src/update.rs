@@ -122,12 +122,15 @@ pub fn check(current: &str) -> Result<UpdateInfo, String> {
     let body = res.body_mut().read_to_string().map_err(|e| format!("Réponse de GitHub incomplète ({e}) : réessaie."))?;
     let rel: Release = serde_json::from_str(&body).map_err(|e| format!("Réponse de GitHub illisible : {e}"))?;
 
+    // installation automatique sous Windows seulement : ailleurs (macOS, Linux), l'interface
+    // propose « Télécharger sur GitHub » (page de la release)
     let wanted = if per_machine() { ".msi" } else { "-setup.exe" };
     let asset = rel
         .assets
         .iter()
+        .filter(|_| cfg!(windows))
         .find(|a| a.name.to_lowercase().ends_with(wanted))
-        .or_else(|| rel.assets.iter().find(|a| a.name.to_lowercase().ends_with("-setup.exe")));
+        .or_else(|| rel.assets.iter().filter(|_| cfg!(windows)).find(|a| a.name.to_lowercase().ends_with("-setup.exe")));
 
     let available = match (parse_version(&rel.tag_name), parse_version(current)) {
         (Some(l), Some(c)) => l > c,

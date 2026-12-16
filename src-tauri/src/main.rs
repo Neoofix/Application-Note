@@ -32,6 +32,9 @@ struct Startup {
     welcome: Mutex<bool>,
     /// Visite guidée à montrer : "first" (tout premier lancement) ou "update" (nouvelle version).
     tour: Mutex<Option<&'static str>>,
+    /// L'interface a appelé `boot` : un fichier ouvert depuis le Finder (macOS) peut lui être envoyé.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    booted: Mutex<bool>,
 }
 
 #[derive(Serialize)]
@@ -83,6 +86,7 @@ fn persist(store: &Store) -> Result<(), String> {
 #[tauri::command]
 fn boot(db: State<Db>, startup: State<Startup>) -> Boot {
     let store = lock(&db);
+    *startup.booted.lock().unwrap() = true;
     Boot {
         notes: store.data.notes.clone(),
         trash: store.data.trash.clone(),
@@ -322,12 +326,14 @@ fn open_path_cmd(app: AppHandle, path: String) -> Result<Note, String> {
     open_path(&app, Path::new(&path))
 }
 
-/// Ouvre un fichier avec l'application de Windows (image, PDF…).
+/// Ouvre un fichier avec l'application du système (image, PDF…).
 #[tauri::command]
 fn open_external(path: String) -> Result<(), String> {
     #[cfg(windows)]
     let r = std::process::Command::new("explorer").arg(&path).spawn();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(&path).spawn();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let r = std::process::Command::new("xdg-open").arg(&path).spawn();
     r.map(|_| ()).map_err(|e| format!("Impossible d'ouvrir le fichier : {e}"))
 }
@@ -894,7 +900,12 @@ fn show_in_folder(path: String) -> Result<(), String> {
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
-    #[cfg(not(windows))]
+    // macOS : le Finder s'ouvre avec le fichier sélectionné
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg("-R").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let dir = Path::new(&path).parent().map(Path::to_path_buf).unwrap_or_default();
         std::process::Command::new("xdg-open").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
@@ -1168,6 +1179,30 @@ fn main() {
             check_update,
             install_update
         ])
-        .run(tauri::generate_context!())
-        .expect("impossible de démarrer Notes");
+        .build(tauri::generate_context!())
+        .expect("impossible de démarrer Notes")
+        .run(|app, event| {
+            // macOS : un fichier ouvert depuis le Finder (double-clic, « Ouvrir avec ») arrive ici,
+            // pas en argument de la ligne de commande comme sous Windows
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                for path in urls.iter().filter_map(|u| u.to_file_path().ok()) {
+                    open_from_finder(app, &path);
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
+}
+
+/// macOS : ouvre un fichier reçu du Finder. Avant que l'interface soit prête, la note est gardée
+/// pour `boot` (comme un fichier passé au lancement sous Windows).
+#[cfg(target_os = "macos")]
+fn open_from_finder(app: &AppHandle, path: &Path) {
+    let startup = app.state::<Startup>();
+    if *startup.booted.lock().unwrap() {
+        open_and_notify(app, path);
+    } else if let Ok(note) = open_path(app, path) {
+        *startup.opened.lock().unwrap() = Some(note.id);
+    }
 }
