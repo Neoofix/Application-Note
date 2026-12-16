@@ -49,6 +49,10 @@ pub struct Note {
     /// Dans la corbeille : date de la suppression (ms).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<i64>,
+    /// Le fichier lié a été mis dans la Corbeille de l'ordinateur avec la note :
+    /// « Restaurer » le remet à sa place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub file_trashed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -68,6 +72,8 @@ pub struct Settings {
     pub save_dir: Option<String>,
     /// Proposer de faire de Notes l'application par défaut des .txt.
     pub ask_default: bool,
+    /// « Enregistrer » demande où créer le fichier d'une nouvelle note.
+    pub ask_save_path: bool,
     /// Chercher une mise à jour au démarrage.
     pub auto_update: bool,
     /// Les nouvelles notes .txt sont écrites en Markdown.
@@ -100,6 +106,7 @@ impl Default for Settings {
             spellcheck: false,
             save_dir: None,
             ask_default: true,
+            ask_save_path: true,
             auto_update: true,
             markdown: false,
             autocomplete: true,
@@ -478,6 +485,7 @@ impl Store {
             md,
             pinned: false,
             deleted: None,
+            file_trashed: false,
         };
         self.data.notes.insert(0, note.clone());
         note
@@ -544,13 +552,16 @@ impl Store {
     }
 
     /// Met la note dans la corbeille (le fichier lié, lui, n'est pas touché).
-    pub fn trash(&mut self, id: u64) -> Result<(), String> {
+    pub fn trash(&mut self, id: u64) -> Result<bool, String> {
         let i = self.data.notes.iter().position(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
         let mut note = self.data.notes.remove(i);
         note.deleted = Some(now_ms());
         note.pinned = false;
+        // le fichier lié part dans la Corbeille de l'ordinateur (jamais supprimé pour de bon)
+        note.file_trashed = note.path.as_deref().map(Path::new).is_some_and(|p| p.is_file() && send_to_trash(p));
+        let moved = note.file_trashed;
         self.data.trash.insert(0, note);
-        Ok(())
+        Ok(moved)
     }
 
     /// Sort une note de la corbeille. Si son fichier a disparu ou est déjà ouvert
@@ -559,8 +570,17 @@ impl Store {
         let i = self.data.trash.iter().position(|n| n.id == id).ok_or("Cette note n'est plus dans la corbeille.")?;
         let mut note = self.data.trash.remove(i);
         note.deleted = None;
+        let file_trashed = std::mem::take(&mut note.file_trashed);
         if let Some(p) = note.path.clone() {
             let taken = self.data.notes.iter().any(|n| n.path.as_deref().is_some_and(|q| same_path(Path::new(q), Path::new(&p))));
+            if !taken && file_trashed && !Path::new(&p).exists() {
+                // le fichier était parti dans la Corbeille avec la note : on le remet à sa place,
+                // sinon (Corbeille vidée…) on le réécrit avec le contenu de la note
+                restore_from_trash(Path::new(&p));
+                if !Path::new(&p).exists() && Path::new(&p).parent().is_some_and(|d| d.is_dir()) {
+                    let _ = write_note_file(&mut note, Path::new(&p));
+                }
+            }
             if taken || !Path::new(&p).exists() {
                 if let Some(ext) = Path::new(&p).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| e != "txt") {
                     note.ext = Some(ext);
@@ -615,6 +635,7 @@ impl Store {
             md: src.md,
             pinned: false,
             deleted: None,
+            file_trashed: false,
         };
         let pos = self.data.notes.iter().position(|n| n.id == id).map_or(0, |p| p + 1);
         self.data.notes.insert(pos, note.clone());
@@ -701,20 +722,51 @@ impl Store {
     }
 
     /// Crée le .txt sur le Bureau (ou réécrit le fichier déjà lié).
-    pub fn save_to_desktop(&mut self, id: u64, title: String, blocks: Vec<Block>) -> Result<String, String> {
+    pub fn save_to_desktop(&mut self, id: u64, title: String, blocks: Vec<Block>, chosen: Option<PathBuf>) -> Result<String, String> {
         let (path, _) = self.update(id, title, blocks)?;
         if let Some(p) = path {
             return Ok(p);
         }
-        let chosen = self.data.settings.save_dir.as_ref().map(PathBuf::from).filter(|d| d.is_dir());
-        let dir = chosen
-            .or_else(|| dirs::desktop_dir().filter(|d| d.is_dir()))
-            .or_else(dirs::home_dir)
-            .ok_or("Impossible de trouver le Bureau.")?;
         let data_dir = self.dir.clone();
+        let ext = self.find_mut(id)?.ext.clone().unwrap_or_else(|| "txt".into());
+        let picked = chosen.is_some();
+        let path = match chosen {
+            // chemin choisi dans la fenêtre « Enregistrer sous »
+            Some(p) => {
+                let p = with_ext(p, &ext);
+                if !p.parent().is_some_and(|d| d.is_dir()) {
+                    return Err("Ce dossier n'existe pas.".into());
+                }
+                if self.data.notes.iter().any(|n| n.id != id && n.path.as_deref().is_some_and(|q| same_path(Path::new(q), &p))) {
+                    return Err("Ce fichier est déjà ouvert dans une autre note : choisis un autre nom.".into());
+                }
+                if p.is_dir() {
+                    return Err("Un dossier porte déjà ce nom : choisis un autre nom.".into());
+                }
+                if p.exists() {
+                    // remplacement confirmé dans la fenêtre : l'ancien fichier part dans la Corbeille
+                    if !send_to_trash(&p) {
+                        fs::remove_file(&p).map_err(|e| format!("Impossible de remplacer « {} » : {e}", p.display()))?;
+                    }
+                }
+                p
+            }
+            None => {
+                let chosen = self.data.settings.save_dir.as_ref().map(PathBuf::from).filter(|d| d.is_dir());
+                let dir = chosen
+                    .or_else(|| dirs::desktop_dir().filter(|d| d.is_dir()))
+                    .or_else(dirs::home_dir)
+                    .ok_or("Impossible de trouver le Bureau.")?;
+                let note = self.find_mut(id)?;
+                unique_path(&dir, &stem_for(&note.title, &ext), &ext, None)
+            }
+        };
         let note = self.find_mut(id)?;
-        let ext = note.ext.clone().unwrap_or_else(|| "txt".into());
-        let path = unique_path(&dir, &stem_for(&note.title, &ext), &ext, None);
+        // le titre suit le nom choisi (sinon le fichier serait renommé à la modification suivante)
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        if picked && stem_for(&note.title, &ext) != stem && !stem.is_empty() {
+            note.title = stem;
+        }
         note.ext = None;
         write_note_file(note, &path)?;
         if Format::of(&path).is_some() {
@@ -727,6 +779,24 @@ impl Store {
             note.original = keep_original(&data_dir, id, &path);
         }
         Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// Dossier et nom proposés dans la fenêtre « Enregistrer sous » d'une nouvelle note.
+    pub fn save_suggestion(&self, id: u64, title: Option<&str>) -> Result<(PathBuf, String, String), String> {
+        let note = self.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
+        let ext = note.ext.clone().unwrap_or_else(|| "txt".into());
+        let dir = self
+            .data
+            .settings
+            .save_dir
+            .as_ref()
+            .map(PathBuf::from)
+            .filter(|d| d.is_dir())
+            .or_else(|| dirs::desktop_dir().filter(|d| d.is_dir()))
+            .or_else(dirs::home_dir)
+            .unwrap_or_default();
+        let name = format!("{}.{ext}", stem_for(title.unwrap_or(&note.title), &ext));
+        Ok((dir, name, ext))
     }
 
     /// Transforme une note pas encore enregistrée en note de code (`Some("py")`)
@@ -806,6 +876,7 @@ impl Store {
             md: l.md,
             pinned: false,
             deleted: None,
+            file_trashed: false,
         };
         self.data.notes.insert(0, note.clone());
         Ok(note)
@@ -850,6 +921,44 @@ fn simplify_path(p: PathBuf) -> PathBuf {
 }
 
 /// Écrit la note dans `path`, en renommant le fichier si le titre a changé.
+/// Ajoute l'extension de la note si le nom choisi ne l'a pas déjà (`liste` → `liste.txt`).
+fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
+    let ok = p.extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case(ext));
+    if ok {
+        return p;
+    }
+    let mut s = p.into_os_string();
+    s.push(format!(".{ext}"));
+    PathBuf::from(s)
+}
+
+/// Met un fichier dans la Corbeille de l'ordinateur. Faux si c'est impossible.
+#[cfg(not(test))]
+fn send_to_trash(path: &Path) -> bool {
+    trash::delete(path).is_ok() && !path.exists()
+}
+
+/// Pendant les tests, la « Corbeille » est un dossier temporaire (rien ne part dans la vraie).
+#[cfg(test)]
+fn send_to_trash(path: &Path) -> bool {
+    let dir = std::env::temp_dir().join(format!("notes-test-corbeille-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    fs::rename(path, dir.join(format!("{}-{}", now_ms(), path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))).is_ok()
+}
+
+/// Remet à sa place un fichier mis dans la Corbeille (Windows ; ailleurs, le fichier est réécrit).
+fn restore_from_trash(path: &Path) {
+    #[cfg(all(windows, not(test)))]
+    {
+        let Ok(items) = trash::os_limited::list() else { return };
+        if let Some(item) = items.into_iter().filter(|i| same_path(&i.original_path(), path)).max_by_key(|i| i.time_deleted) {
+            let _ = trash::os_limited::restore_all([item]);
+        }
+    }
+    #[cfg(not(all(windows, not(test))))]
+    let _ = path;
+}
+
 fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
     let mut target = path.to_path_buf();
     let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1026,7 +1135,7 @@ mod tests {
         let mut s = Store::load(dir.join("data"));
         s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
         let id = s.create(None).id;
-        let p = s.save_to_desktop(id, "Ma note".into(), vec![para("x", false)]).unwrap();
+        let p = s.save_to_desktop(id, "Ma note".into(), vec![para("x", false)], None).unwrap();
         assert_eq!(PathBuf::from(p), dir.join("Ma note.txt"));
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -1042,7 +1151,7 @@ mod tests {
         assert_eq!(n.ext.as_deref(), Some("py"));
         assert!(!n.blocks[0].runs[0].b, "la mise en forme est retirée");
         // « main.py » comme titre ne donne pas « main.py.py »
-        let p = s.save_to_desktop(id, "main.py".into(), n.blocks.clone()).unwrap();
+        let p = s.save_to_desktop(id, "main.py".into(), n.blocks.clone(), None).unwrap();
         assert_eq!(PathBuf::from(&p), dir.join("main.py"));
         assert_eq!(fs::read_to_string(&p).unwrap(), "print('**salut**')\r\n");
         assert!(s.data.notes[0].ext.is_none());
@@ -1110,7 +1219,7 @@ mod tests {
         let n = s.create(None);
         s.find_mut(n.id).unwrap().ext = Some("xlsx".into());
         let table = Block { kind: Kind::Table, rows: vec![vec![vec![txt::Run { text: "a".into(), ..Default::default() }]]], ..Default::default() };
-        let p = s.save_to_desktop(n.id, "Ventes".into(), vec![table]).unwrap();
+        let p = s.save_to_desktop(n.id, "Ventes".into(), vec![table], None).unwrap();
         assert!(p.ends_with("Ventes.xlsx"));
         let saved = s.data.notes.iter().find(|x| x.id == n.id).unwrap();
         assert!(saved.blocks.iter().any(|b| b.src.as_deref() == Some("x:0")), "relu avec les adresses des cellules");
@@ -1151,14 +1260,14 @@ mod tests {
 
         // nouvelle note Markdown : « Enregistrer » crée un .md
         let id = s.create(Some("md")).id;
-        let p = s.save_to_desktop(id, "Journal".into(), vec![para("salut", true)]).unwrap();
+        let p = s.save_to_desktop(id, "Journal".into(), vec![para("salut", true)], None).unwrap();
         assert!(p.ends_with("Journal.md"));
         assert_eq!(fs::read_to_string(&p).unwrap(), "**salut**\r\n");
 
         // réglage « Markdown par défaut » : une nouvelle note .txt est en Markdown
         s.data.settings.markdown = true;
         let id = s.create(None).id;
-        let p = s.save_to_desktop(id, "Brouillon".into(), vec![para("x", true)]).unwrap();
+        let p = s.save_to_desktop(id, "Brouillon".into(), vec![para("x", true)], None).unwrap();
         assert!(p.ends_with("Brouillon.txt"));
         assert_eq!(fs::read_to_string(&p).unwrap(), "**x**\r\n");
         fs::remove_dir_all(&dir).unwrap();
@@ -1175,7 +1284,7 @@ mod tests {
         let mut blocks = n.blocks.clone();
         let i = blocks.iter().position(|b| !b.lock && b.src.as_deref().is_some_and(|x| !x.ends_with(":t") && !x.ends_with(":s"))).unwrap();
         blocks[i].runs = vec![Run { text: "Mon titre".into(), ..Default::default() }];
-        let p = s.save_to_desktop(n.id, "Diapos".into(), blocks).unwrap();
+        let p = s.save_to_desktop(n.id, "Diapos".into(), blocks, None).unwrap();
         assert!(p.ends_with("Diapos.pptx"));
         let again = read_file(Path::new(&p), false).unwrap();
         assert!(txt::plain_text(&again.blocks).contains("Mon titre"));
@@ -1186,7 +1295,7 @@ mod tests {
         let mut blocks = n.blocks.clone();
         blocks[0].rows[0][0] = vec![Run { text: "Nom".into(), ..Default::default() }];
         blocks[0].rows[1][1] = vec![Run { text: "12".into(), ..Default::default() }];
-        let p = s.save_to_desktop(n.id, "Tableau".into(), blocks).unwrap();
+        let p = s.save_to_desktop(n.id, "Tableau".into(), blocks, None).unwrap();
         let again = read_file(Path::new(&p), false).unwrap();
         let t = again.blocks.iter().find(|b| b.kind == txt::Kind::Table).unwrap();
         assert_eq!(txt::plain_text(std::slice::from_ref(t)), "Nom\t\n\t12");
@@ -1196,7 +1305,7 @@ mod tests {
         s.update(id, "Lettre".into(), vec![para("Madame,", true)]).unwrap();
         let n = s.set_ext(id, Some("docx".into())).unwrap();
         assert!(n.blocks[0].runs[0].b);
-        let p = s.save_to_desktop(id, "Lettre".into(), n.blocks.clone()).unwrap();
+        let p = s.save_to_desktop(id, "Lettre".into(), n.blocks.clone(), None).unwrap();
         assert!(read_file(Path::new(&p), false).unwrap().blocks[0].runs[0].b);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -1212,28 +1321,32 @@ mod tests {
         s.update(b, "Brouillon".into(), vec![para("idée", false)]).unwrap();
         s.set_pinned(b, true).unwrap();
 
-        // supprimer : dans la corbeille, le fichier lié reste sur le disque
-        s.trash(a).unwrap();
-        s.trash(b).unwrap();
+        // supprimer : la note va dans la corbeille, son fichier dans la Corbeille de l'ordinateur
+        assert!(s.trash(a).unwrap());
+        assert!(!s.trash(b).unwrap());
         assert!(s.data.notes.is_empty());
         assert_eq!(s.data.trash.len(), 2);
         assert!(s.data.trash[0].deleted.is_some() && !s.data.trash[0].pinned);
-        assert!(file.exists());
+        assert!(!file.exists());
+        assert!(s.data.trash[1].file_trashed);
 
-        // restaurer : la note revient avec son contenu et son fichier
+        // restaurer : la note revient avec son contenu et son fichier (remis à sa place)
         let n = s.restore(a).unwrap();
         assert_eq!(n.path.as_deref().map(PathBuf::from), Some(fs::canonicalize(&file).map(simplify_path).unwrap()));
-        assert!(n.deleted.is_none());
+        assert!(n.deleted.is_none() && !n.file_trashed);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "texte\r\n");
         let n = s.restore(b).unwrap();
         assert_eq!(txt::plain_text(&n.blocks), "idée");
         assert!(s.restore(b).is_err());
 
-        // fichier rouvert entre-temps : la note restaurée n'y est plus liée (pas de doublon)
+        // fichier recréé et rouvert entre-temps : la note restaurée n'y est plus liée (pas de doublon)
         s.trash(a).unwrap();
+        fs::write(&file, "autre\r\n").unwrap();
         let again = s.open_file(&file).unwrap();
         assert_ne!(again.id, a);
         let n = s.restore(a).unwrap();
         assert!(n.path.is_none());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "autre\r\n");
 
         // vider la corbeille / supprimer définitivement
         s.trash(a).unwrap();
@@ -1256,6 +1369,40 @@ mod tests {
     }
 
     #[test]
+    fn enregistrer_sous_un_nom_choisi() {
+        let dir = tmp("enregistrer-sous");
+        let mut s = Store::load(dir.join("data"));
+        let id = s.create(None).id;
+        // dossier et nom proposés
+        s.update(id, "Courses".into(), vec![para("pain", false)]).unwrap();
+        s.data.settings.save_dir = Some(dir.to_string_lossy().into_owned());
+        let (d, name, ext) = s.save_suggestion(id, None).unwrap();
+        assert_eq!((d, name.as_str(), ext.as_str()), (dir.clone(), "Courses.txt", "txt"));
+
+        // nom tapé sans extension : « .txt » ajouté, le titre suit le nom choisi
+        let p = s.save_to_desktop(id, "Courses".into(), vec![para("pain", false)], Some(dir.join("Liste"))).unwrap();
+        assert!(p.ends_with("Liste.txt"));
+        assert_eq!(fs::read_to_string(&p).unwrap(), "pain\r\n");
+        assert_eq!(s.data.notes[0].title, "Liste");
+        // la modification suivante garde le nom choisi
+        s.update(id, "Liste".into(), vec![para("lait", false)]).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("Liste.txt")).unwrap(), "lait\r\n");
+
+        // remplacer un fichier existant (confirmé dans la fenêtre) : l'ancien part à la corbeille
+        let old = dir.join("Vieux.txt");
+        fs::write(&old, "ancien").unwrap();
+        let id2 = s.create(None).id;
+        let p = s.save_to_desktop(id2, "Vieux".into(), vec![para("neuf", false)], Some(old.clone())).unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "neuf\r\n");
+        // déjà lié à une autre note : refusé
+        let id3 = s.create(None).id;
+        assert!(s.save_to_desktop(id3, "x".into(), vec![para("x", false)], Some(dir.join("Liste.txt"))).is_err());
+        // dossier introuvable : refusé
+        assert!(s.save_to_desktop(id3, "x".into(), vec![para("x", false)], Some(dir.join("nulle part").join("x.txt"))).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn dupliquer() {
         let dir = tmp("copie");
         let mut s = Store::load(dir.join("data"));
@@ -1270,7 +1417,7 @@ mod tests {
         assert_eq!(c.blocks, n.blocks);
         // la copie est rangée juste après l'originale, et « Enregistrer » crée un nouveau fichier
         assert_eq!(s.data.notes[1].id, c.id);
-        let p = s.save_to_desktop(c.id, c.title.clone(), c.blocks.clone()).unwrap();
+        let p = s.save_to_desktop(c.id, c.title.clone(), c.blocks.clone(), None).unwrap();
         assert!(p.ends_with("Plan (copie).md"));
         assert_eq!(fs::read_to_string(&f).unwrap(), "# Plan\n- a\n", "l'original n'est pas touché");
 
@@ -1282,7 +1429,7 @@ mod tests {
         assert_eq!(c.ext.as_deref(), Some("docx"));
         let orig = PathBuf::from(c.original.clone().unwrap());
         assert!(orig.exists() && orig.starts_with(dir.join("data").join("originaux").join(c.id.to_string())));
-        let p = s.save_to_desktop(c.id, "Lettre 2".into(), c.blocks.clone()).unwrap();
+        let p = s.save_to_desktop(c.id, "Lettre 2".into(), c.blocks.clone(), None).unwrap();
         assert!(read_file(Path::new(&p), false).unwrap().blocks[0].runs[0].b);
         fs::remove_dir_all(&dir).unwrap();
     }

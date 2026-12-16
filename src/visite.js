@@ -42,7 +42,7 @@ const TOUR_STEPS = [
   {
     target: ["#btnSave"],
     title: "Enregistrer en fichier",
-    text: "« Enregistrer » (Ctrl+S) crée le fichier sur ton Bureau, ou dans le dossier choisi dans les Paramètres. Aucun fichier n'est créé avant ce clic.",
+    text: "« Enregistrer » (Ctrl+S) te demande où créer le fichier et sous quel nom. Aucun fichier n'est créé avant ce clic ; ensuite, chaque modification y est enregistrée toute seule.",
   },
   {
     target: ["#btnConfirm"],
@@ -88,7 +88,7 @@ function tourStep(i, opts) {
   return {
     ...step,
     title: `Bienvenue dans Notes${v} !`,
-    text: "Petite visite pour (re)découvrir l'application et ses nouveautés : Notes existe maintenant aussi pour Mac et Linux, diagrammes draw.io et Excalidraw, modèles de projet de notes, fenêtre transparente, thèmes… Tu peux la passer si tu connais déjà.",
+    text: "Petite visite pour (re)découvrir l'application et ses nouveautés : « Enregistrer » demande où créer le fichier, une note supprimée envoie son fichier dans la Corbeille, Notes existe aussi pour Mac et Linux, diagrammes draw.io et Excalidraw, modèles de projet de notes, fenêtre transparente, thèmes… Tu peux la passer si tu connais déjà.",
   };
 }
 

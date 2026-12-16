@@ -87,7 +87,7 @@ const state = {
   activeId: null,
   settings: {
     dark: true, confirmations: true, accent: "", editorSize: 16, editorFont: "", pageWidth: "normal",
-    spellcheck: false, saveDir: null, askDefault: true, autoUpdate: true,
+    spellcheck: false, saveDir: null, askSavePath: true, askDefault: true, autoUpdate: true,
     markdown: false, autocomplete: true, projects: [], project: null, tab: "notes",
   },
   version: "",
@@ -742,7 +742,7 @@ async function deleteNote() {
     const res = await modal({
       title: "Mettre cette note à la corbeille ?",
       text: n.path
-        ? `« ${n.title.trim() || "Sans titre"} » sera retirée de la liste et gardée 30 jours dans la corbeille. Le fichier ${fileName(n.path)} reste sur ton ordinateur.`
+        ? `« ${n.title.trim() || "Sans titre"} » sera gardée 30 jours dans la corbeille, et le fichier ${fileName(n.path)} ira dans la Corbeille de l'ordinateur. « Restaurer » remet les deux.`
         : `« ${n.title.trim() || "Sans titre"} » sera gardée 30 jours dans la corbeille : tu pourras la restaurer.`,
       check: "Ne plus demander de confirmation",
       actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Supprimer", kind: "danger-solid", value: true, primary: true }],
@@ -755,11 +755,12 @@ async function deleteNote() {
   await state.queue;
   const idx = visibleNotes().findIndex((x) => x.id === n.id);
   const li = cardOf(n.id);
+  let fileMoved = false;
   try {
-    await invoke("delete_note", { id: n.id });
+    fileMoved = await invoke("delete_note", { id: n.id });
   } catch (e) { toast(String(e), "error"); return; }
   state.notes = state.notes.filter((x) => x.id !== n.id);
-  state.trash.unshift({ ...n, deleted: Date.now() });
+  state.trash.unshift({ ...n, deleted: Date.now(), fileTrashed: !!fileMoved });
   updateTrashCount();
   state.activeId = null;
   if (li) {
@@ -772,7 +773,8 @@ async function deleteNote() {
   if (next) await selectNote(next.id);
   else showEditor(false);
   updateCount();
-  if (state.settings.confirmations) toast("Note mise à la corbeille", "ok", { label: "Annuler", fn: () => restoreNote(n.id) });
+  if (n.path && !fileMoved) toast(`Note mise à la corbeille, mais le fichier ${fileName(n.path)} n'a pas pu aller dans la Corbeille de l'ordinateur (ouvert ailleurs ?) : il reste à sa place.`, "info", { label: "Annuler", fn: () => restoreNote(n.id) });
+  else if (state.settings.confirmations) toast(fileMoved ? "Note et fichier mis à la corbeille" : "Note mise à la corbeille", "ok", { label: "Annuler", fn: () => restoreNote(n.id) });
 }
 
 async function openFile() {
@@ -818,12 +820,23 @@ async function saveToDesktop(opts) {
     }
   }
   clearTimeout(state.timer);
+  const wasDirty = state.dirty;
   state.dirty = false;
   collect();
-  setSave("saving");
   const { id, title, blocks } = n;
   const wasLinked = !!n.path;
-  state.queue = state.queue.then(() => invoke("save_to_desktop", { id, title, blocks }));
+  // première fois : la fenêtre « Enregistrer sous » demande où créer le fichier
+  let path = null;
+  if (!wasLinked && state.settings.askSavePath !== false) {
+    path = await invoke("pick_save_path", { id, title }).catch((e) => { toast(String(e), "error"); return null; });
+    if (!path) {
+      // annulé : rien n'est créé, la note reste gardée dans Notes comme avant
+      if (wasDirty && state.activeId === id) markDirty();
+      return;
+    }
+  }
+  setSave("saving");
+  state.queue = state.queue.then(() => invoke("save_to_desktop", { id, title, blocks, path }));
   try {
     const res = await state.queue;
     n.path = res.path;
@@ -837,7 +850,7 @@ async function saveToDesktop(opts) {
     updateCard(id);
     setSave("saved");
     if (state.settings.confirmations || !wasLinked) {
-      toast(wasLinked ? `Enregistré dans ${fileName(res.path)}` : `Créé ${saveDest()} : ${fileName(res.path)}`, "ok",
+      toast(wasLinked ? `Enregistré dans ${fileName(res.path)}` : path ? `Enregistré : ${fileName(res.path)}` : `Créé ${saveDest()} : ${fileName(res.path)}`, "ok",
         { label: "Afficher", fn: () => invoke("show_in_folder", { path: res.path }) });
     }
   } catch (e) {
@@ -2154,7 +2167,8 @@ function openSettings(tab = "general") {
 
       <section data-panel="files">
         <h2>Fichiers</h2>
-        <div class="s-row col"><div><b>Dossier d'enregistrement</b><small>Où « Enregistrer » crée le fichier .txt d'une nouvelle note.</small></div>
+        <div class="s-row"><div><b>Demander où enregistrer</b><small>Au premier « Enregistrer » d'une note, une fenêtre propose le dossier et le nom du fichier. Désactivé : le fichier est créé tout seul dans le dossier ci-dessous.</small></div>${switchHtml("askSavePath")}</div>
+        <div class="s-row col"><div><b>Dossier d'enregistrement</b><small>Dossier proposé (ou utilisé directement) quand « Enregistrer » crée le fichier d'une nouvelle note.</small></div>
           <div class="path-row"><span class="path" id="sDir"></span>
             <button class="btn" id="sDirPick">${svg("folderOpen")}<span>Changer…</span></button>
             <button class="btn ghost" id="sDirReset" data-tip="Revenir au Bureau">Bureau</button></div></div>

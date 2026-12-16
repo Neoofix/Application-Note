@@ -155,7 +155,7 @@ async function openTrash() {
   };
   await modal({
     className: "trash-dialog",
-    html: `<h3>Corbeille</h3><p>Les notes supprimées sont gardées ${TRASH_DAYS} jours, puis effacées pour de bon. Les fichiers sur ton ordinateur ne sont jamais touchés.</p>
+    html: `<h3>Corbeille</h3><p>Les notes supprimées sont gardées ${TRASH_DAYS} jours, puis effacées pour de bon. Leurs fichiers sont dans la Corbeille de l'ordinateur : « Restaurer » les remet à leur place.</p>
       <div class="tr-empty">${svg("trash")}<span>La corbeille est vide.</span></div><ul class="tr-list"></ul>`,
     build: (d) => {
       fill(d);

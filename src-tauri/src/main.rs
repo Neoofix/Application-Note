@@ -696,10 +696,13 @@ fn unlock_note(db: State<Db>, id: u64) -> Result<Note, String> {
 
 /// Met la note dans la corbeille (restaurable pendant 30 jours).
 #[tauri::command]
-fn delete_note(db: State<Db>, id: u64) -> Result<(), String> {
+/// Met la note dans la corbeille de Notes et son fichier dans la Corbeille de l'ordinateur.
+/// Vrai si le fichier y est parti.
+fn delete_note(db: State<Db>, id: u64) -> Result<bool, String> {
     let mut store = lock(&db);
-    store.trash(id)?;
-    persist(&store)
+    let moved = store.trash(id)?;
+    persist(&store)?;
+    Ok(moved)
 }
 
 #[tauri::command]
@@ -783,13 +786,15 @@ async fn export_note(app: AppHandle, title: String, mut blocks: Vec<Block>, form
 }
 
 #[tauri::command]
-fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Result<Saved, String> {
+fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>, path: Option<String>) -> Result<Saved, String> {
     let mut store = lock(&db);
     let had_path = store.data.notes.iter().any(|n| n.id == id && n.path.is_some());
-    let path = store.save_to_desktop(id, title, blocks)?;
+    let chosen = path.is_some();
+    let path = store.save_to_desktop(id, title, blocks, path.map(std::path::PathBuf::from))?;
     persist(&store)?;
     let office = office::Format::of(std::path::Path::new(&path)).is_some();
-    let note = (office && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).cloned()).flatten();
+    // relue par l'interface : document Office tout neuf, ou titre changé par le nom choisi
+    let note = ((office || chosen) && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).cloned()).flatten();
     Ok(Saved { path: Some(path), unlinked: false, note, conflict: store.conflict.take() })
 }
 
@@ -815,6 +820,28 @@ fn set_settings(db: State<Db>, window: WebviewWindow, settings: Settings) -> Res
     let mut store = lock(&db);
     store.data.settings = settings;
     persist(&store)
+}
+
+/// Fenêtre « Enregistrer sous » pour le premier enregistrement d'une note.
+/// None si l'utilisateur annule.
+#[tauri::command]
+async fn pick_save_path(app: AppHandle, db: State<'_, Db>, id: u64, title: Option<String>) -> Result<Option<String>, String> {
+    let (dir, name, ext) = lock(&db).save_suggestion(id, title.as_deref())?;
+    let label = match ext.as_str() {
+        "txt" => "Document texte".to_string(),
+        "md" => "Markdown".to_string(),
+        "docx" | "docm" => "Document Word".to_string(),
+        "xlsx" | "xlsm" => "Classeur Excel".to_string(),
+        "pptx" | "pptm" => "Présentation PowerPoint".to_string(),
+        e => format!("Fichier .{e}"),
+    };
+    let mut dialog = app.dialog().file().set_title("Enregistrer la note").set_file_name(&name).add_filter(format!("{label} (*.{ext})"), &[ext.as_str()]);
+    if dir.is_dir() {
+        dialog = dialog.set_directory(&dir);
+    }
+    let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -1170,6 +1197,7 @@ fn main() {
             set_settings,
             show_in_folder,
             pick_save_dir,
+            pick_save_path,
             open_url,
             window_effect,
             open_web_window,
