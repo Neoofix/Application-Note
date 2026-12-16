@@ -381,6 +381,8 @@ notes.templates.add({
 `files(v)` reçoit les champs remplis, plus `v.nom` (nom du projet), `v.ident` (nom utilisable en code)
 et `v.paquet`. Il renvoie `{ "chemin/du/fichier": "contenu" }`. `open` : fichier ouvert après la création.
 `.notes/projet.json` donne les commandes du bouton **Lancer le projet** (F6).
+Un modèle sans code (des notes et des dossiers) peut ajouter `group: "notes"` : il est alors rangé dans la
+section « Notes et organisation » de la fenêtre « Nouveau projet » (sinon : « Programmation »).
 
 ### Outils à télécharger : notes.tools
 
