@@ -1,6 +1,6 @@
 // Fenêtre transparente — extension officielle de Notes (par Neoofix).
 // Rend la fenêtre de Notes translucide : on voit le bureau derrière, avec, sous Windows,
-// un effet Mica, Acrylique ou Flou. Seuls les fonds deviennent transparents : le texte reste net,
+// un effet Mica, Acrylique ou Flou. Tous les fonds de l'appli deviennent transparents : le texte reste net,
 // et les couleurs restent celles du thème choisi (ça marche avec tous les thèmes).
 // Exemple d'utilisation de l'API : notes.window, réglages, stockage, commandes avec raccourcis.
 
@@ -55,7 +55,7 @@ function basculer() {
 /** sens = +1 : plus transparente ; -1 : plus opaque. */
 function changer(sens) {
   const i = NIVEAUX.indexOf(notes.settings.get("opacite"));
-  const j = Math.min(NIVEAUX.length - 1, Math.max(0, (i < 0 ? 2 : i) + sens));
+  const j = Math.min(NIVEAUX.length - 1, Math.max(0, (i < 0 ? NIVEAUX.indexOf("60") : i) + sens));
   if (!active) {
     active = true;
     notes.storage.set("active", true);

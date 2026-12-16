@@ -1383,28 +1383,46 @@ html.light .ext-ic.mono { color: hsl(var(--h) 60% 38%); }
    La fenêtre de Notes est créée transparente (tauri.conf.json) : sans cette classe, le fond opaque
    du thème (--bg sur body) la couvre entièrement et rien ne change.
    `notes.window.setOpacity()` met la classe `notes-translucide` sur <html> et `--notes-opacite`
-   (0,3 à 1) : seuls les GRANDS FONDS deviennent en partie transparents, toujours avec les couleurs
-   des variables du thème (--side, --surface, --code-bg) : ça marche avec tous les thèmes.
-   Le texte, les menus, les fenêtres (Paramètres, messages) et les bulles restent opaques et lisibles. */
+   (0,3 à 1). TOUTE l'appli devient transparente : les couleurs de fond du thème (--bg, --side,
+   --surface…) sont remplacées, dans <body>, par les mêmes couleurs en partie transparentes.
+   Ça marche donc avec tous les thèmes et pour chaque élément (barre latérale, éditeur, barre
+   d'outils, boutons, onglets, console…). Le texte reste net. Les menus, bulles, messages et
+   fenêtres (Paramètres…) gardent les couleurs opaques pour rester lisibles. */
 html.notes-translucide {
-  --notes-opacite: .85;
-  /* part de couleur gardée sur les grands fonds */
+  --notes-opacite: .6;
+  /* part de couleur gardée sur les fonds */
   --notes-fond: calc(var(--notes-opacite) * 100%);
+  /* voile plus léger pour les grandes zones posées sur un fond déjà teinté (sinon les couches
+     s'additionnent et redeviennent opaques) */
+  --notes-voile: calc(var(--notes-opacite) * 40%);
+  /* copies opaques des couleurs du thème, lues ici sur <html>, avant le changement de <body> */
+  --o-bg: var(--bg); --o-side: var(--side); --o-surface: var(--surface);
+  --o-surface-2: var(--surface-2); --o-surface-3: var(--surface-3); --o-code-bg: var(--code-bg);
+}
+html.notes-translucide body {
+  --bg: color-mix(in srgb, var(--o-bg) var(--notes-fond), transparent);
+  --side: color-mix(in srgb, var(--o-side) var(--notes-fond), transparent);
+  --surface: color-mix(in srgb, var(--o-surface) var(--notes-fond), transparent);
+  --surface-2: color-mix(in srgb, var(--o-surface-2) var(--notes-fond), transparent);
+  --surface-3: color-mix(in srgb, var(--o-surface-3) var(--notes-fond), transparent);
+  --code-bg: color-mix(in srgb, var(--o-code-bg) var(--notes-fond), transparent);
 }
 html.notes-translucide,
 html.notes-translucide body { background: transparent; }
-html.notes-translucide .sidebar { background: color-mix(in srgb, var(--side) var(--notes-fond), transparent); }
-html.notes-translucide .main { background: color-mix(in srgb, var(--surface) var(--notes-fond), transparent); }
-html.notes-translucide .side-panel { background: color-mix(in srgb, var(--side) var(--notes-fond), transparent); }
-/* Dans la zone principale (déjà teintée) : un simple voile, sinon les couches s'additionnent
-   et l'éditeur de code ou la console redeviendraient opaques. */
+/* Menus, bulles, messages, fenêtres, palette, liste des suggestions… : couleurs opaques. */
+html.notes-translucide :is(.popover, .tooltip, .toasts, .backdrop, .drop, .link-card, .table-bar, .find,
+  .tn-ghost, .tree-menu, .ac, .np-menu, .zoom-hint, .ext-menu, .code-badge, select, option, #printRoot) {
+  --bg: var(--o-bg); --side: var(--o-side); --surface: var(--o-surface);
+  --surface-2: var(--o-surface-2); --surface-3: var(--o-surface-3); --code-bg: var(--o-code-bg);
+}
+/* Grandes zones dans la zone principale (déjà teintée) : un simple voile. */
 html.notes-translucide #codeHost,
-html.notes-translucide .console { background: color-mix(in srgb, var(--code-bg) 40%, transparent); }
+html.notes-translucide .console { background: color-mix(in srgb, var(--o-code-bg) var(--notes-voile), transparent); }
 html.notes-translucide .code-status,
-html.notes-translucide .note-status { background: color-mix(in srgb, var(--side) 50%, transparent); }
+html.notes-translucide .note-status { background: color-mix(in srgb, var(--o-side) var(--notes-voile), transparent); }
 /* Les numéros de ligne restent fixes quand le code défile de côté : flou derrière eux,
    pour que le code qui passe dessous ne se mélange pas aux numéros. */
 html.notes-translucide .code-gutter {
-  background: color-mix(in srgb, var(--code-bg) var(--notes-fond), transparent);
+  background: color-mix(in srgb, var(--o-code-bg) var(--notes-voile), transparent);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
 }

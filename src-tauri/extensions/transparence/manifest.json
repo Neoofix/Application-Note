@@ -1,9 +1,9 @@
 {
   "id": "neoofix.transparence",
   "name": "Fenêtre transparente",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Neoofix",
-  "description": "Rend la fenêtre de Notes translucide : on voit le bureau derrière, avec un effet Mica, Acrylique ou Flou de Windows. Marche avec tous les thèmes, le texte reste net.",
+  "description": "Rend la fenêtre de Notes translucide : on voit le bureau derrière, avec un effet Mica, Acrylique ou Flou de Windows. Toute l'appli devient transparente (barre latérale, éditeur, barres d'outils, console…), avec tous les thèmes ; le texte reste net.",
   "main": "extension.js",
   "icon": "icon.svg",
   "engines": { "notes": ">=1.5.4" },
@@ -13,7 +13,7 @@
         "id": "opacite",
         "type": "choice",
         "label": "Opacité du fond",
-        "description": "Plus le nombre est petit, plus on voit à travers. Le texte reste toujours opaque.",
+        "description": "Plus le nombre est petit, plus on voit à travers, partout dans l'appli. Le texte reste toujours opaque.",
         "options": [
           { "value": "95", "label": "95 % (à peine transparent)" },
           { "value": "90", "label": "90 %" },
@@ -21,11 +21,11 @@
           { "value": "80", "label": "80 %" },
           { "value": "75", "label": "75 %" },
           { "value": "70", "label": "70 %" },
-          { "value": "60", "label": "60 %" },
+          { "value": "60", "label": "60 % (conseillé)" },
           { "value": "50", "label": "50 %" },
           { "value": "40", "label": "40 % (très transparent)" }
         ],
-        "default": "85"
+        "default": "60"
       },
       {
         "id": "effet",

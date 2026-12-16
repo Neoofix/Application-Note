@@ -8,8 +8,10 @@ Sous Windows, un effet peut être mis derrière la fenêtre pour que ce soit plu
 - **Flou** (Windows 10 et 11) : un simple flou.
 - **Aucun** : le bureau tel quel, sans flou.
 
-Seuls les **fonds** deviennent transparents : le texte, les menus et les fenêtres de Notes restent
-opaques et nets. Les couleurs restent celles de ton thème (sombre, clair ou un thème d'extension).
+**Toute l'appli** devient transparente : barre latérale, éditeur, barre de mise en forme, boutons,
+onglets, éditeur de code, console… Le texte reste net, et les menus, bulles et fenêtres de Notes
+(Paramètres, messages) restent opaques pour être lisibles. Les couleurs restent celles de ton thème
+(sombre, clair ou un thème d'extension).
 
 ## Utilisation
 
@@ -28,13 +30,15 @@ opaques et nets. Les couleurs restent celles de ton thème (sombre, clair ou un 
 
 ## Réglages
 
-- **Opacité du fond** : de 95 % (à peine transparent) à 40 % (très transparent).
+- **Opacité du fond** : de 95 % (à peine transparent) à 40 % (très transparent). Par défaut : 60 %.
 - **Effet de Windows** derrière la fenêtre.
 - **Seulement quand Notes n'est pas au premier plan** : la fenêtre redevient opaque dès que tu cliques
   dedans pour écrire, et transparente quand tu passes à une autre application.
 
 ## Bon à savoir
 
+- Avec **Mica**, on voit à travers Notes le fond d'écran (flouté), pas les autres fenêtres :
+  pour voir les fenêtres derrière, choisis Acrylique, Flou ou Aucun.
 - Mica demande **Windows 11**. Sous Windows 10, choisis Acrylique ou Flou.
 - Acrylique et Flou peuvent faire un peu ramer la fenêtre quand on la déplace ou la redimensionne
   (ça vient de Windows) : Mica n'a pas ce souci.

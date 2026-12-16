@@ -403,9 +403,12 @@ L'outil apparaît dans **Paramètres › Programmation** et est proposé quand u
 ### Fenêtre transparente : notes.window
 
 Rend les fonds de la fenêtre de Notes en partie transparents (on voit le bureau derrière) et, sous Windows,
-met un effet derrière la fenêtre. Seuls les grands fonds (barre latérale, zone de la note, éditeur de code,
-console) deviennent transparents, avec les couleurs du thème : le texte, les menus et les fenêtres de Notes
-restent opaques. Ça marche avec tous les thèmes.
+met un effet derrière la fenêtre. Tous les fonds de l'appli (barre latérale, zone de la note, barres d'outils,
+boutons, onglets, éditeur de code, console…) deviennent transparents, avec les couleurs du thème : le texte,
+les menus, les bulles et les fenêtres de Notes restent opaques. Ça marche avec tous les thèmes : les variables
+`--bg`, `--side`, `--surface`, `--surface-2`, `--surface-3` et `--code-bg` deviennent transparentes dans
+`<body>` ; leurs valeurs opaques restent dans `--o-bg`, `--o-side`… (pratique pour un panneau d'extension
+qui doit rester opaque).
 
 ```js
 notes.window.setOpacity(0.85);          // ou 85 (pourcentage) ; de 0.3 à 1 (1 = opaque)
