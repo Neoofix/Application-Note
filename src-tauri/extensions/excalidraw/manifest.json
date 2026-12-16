@@ -1,0 +1,40 @@
+{
+  "id": "neoofix.excalidraw",
+  "name": "Excalidraw",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Dessine dans Notes : croquis, schémas à main levée, flèches et texte avec Excalidraw. Ouvre et enregistre les fichiers .excalidraw, exporte en SVG.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.5.5" },
+  "contributes": {
+    "settings": [
+      {
+        "id": "theme",
+        "type": "choice",
+        "label": "Thème du dessin",
+        "description": "« Suivre Notes » passe en sombre ou en clair en même temps que Notes (bouton soleil / lune).",
+        "options": [
+          { "value": "notes", "label": "Suivre Notes" },
+          { "value": "light", "label": "Toujours clair" },
+          { "value": "dark", "label": "Toujours sombre" }
+        ],
+        "default": "notes"
+      },
+      {
+        "id": "grille",
+        "type": "boolean",
+        "label": "Grille dans les nouveaux dessins",
+        "description": "Les dessins déjà enregistrés gardent leur propre réglage (touche Ctrl+' dans le dessin).",
+        "default": false
+      },
+      {
+        "id": "zen",
+        "type": "boolean",
+        "label": "Mode zen",
+        "description": "Cache la plupart des panneaux d'Excalidraw pour laisser toute la place au dessin.",
+        "default": false
+      }
+    ]
+  }
+}

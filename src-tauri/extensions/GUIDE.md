@@ -481,6 +481,8 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
 - **Fenêtre transparente** : `notes.window`, réglages en liste, raccourcis, indicateur de barre d'état passager.
 - **Claude** : panneau (`notes.panels`), fenêtre web (`notes.browser`), appel d'une API en direct
   (`fetch` + flux), sélection et insertion dans la note, stockage d'une clé, `deactivate`.
+- **Excalidraw** : éditeur pour un type de fichier (`notes.editors`), bibliothèque chargée depuis un CDN
+  dans une `<iframe>` isolée qui parle avec l'extension par `postMessage`, commandes, `notes.fs`.
 
 Elles sont mises à jour avec Notes : ne modifie pas leurs fichiers (ils seraient remis d'origine),
 copie plutôt le dossier sous un autre `id`.
