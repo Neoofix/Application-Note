@@ -7,16 +7,15 @@
    `files(v)` renvoie { "chemin/relatif": "contenu" } ; `v` contient le nom du projet
    (`nom`), un identifiant (`ident`, ex. MonJeu), un nom en minuscules (`slug`, ex. mon-jeu),
    `paquet` (ex. monjeu) et les champs du modèle. Les extensions en ajoutent avec
-   notes.templates.add(). Le fichier .notes/projet.json donne les commandes du projet. */
+   notes.templates.add(). Le fichier .notes/projet.json donne les commandes du projet.
+   `group: "notes"` range un modèle dans la section « Notes et organisation » (sinon « Programmation »). */
 
 const projectFile = (...commandes) => JSON.stringify({ commandes }, null, 2) + "\n";
 const readme = (v, text) => `# ${v.nom}\n\n${text}\n`;
 
 const TEMPLATES = [
-  {
-    id: "notes", name: "Notes", lang: "md", description: "Un dossier de notes reliées entre elles (comme Obsidian)",
-    files: () => ({}), // le Rust crée la page d'accueil
-  },
+  // modèles de notes (« Notes simples », « Notes organisées », « Cours »…) : modeles-notes.js
+  ...NOTE_TEMPLATES,
   {
     id: "python", name: "Python", lang: "py", description: "Programme Python avec ses dépendances (requirements.txt)",
     open: "main.py",

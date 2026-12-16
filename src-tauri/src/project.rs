@@ -892,6 +892,78 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 
+    /// Crée un projet depuis un modèle de notes et vérifie : fichiers et dossiers vides créés à leur place,
+    /// contenu intact, Markdown lisible, rien à lancer, et chaque lien [[…]] mène à une note du projet.
+    fn verifie_modele_notes(base: &Path, nom: &str, files: &BTreeMap<String, String>) -> PathBuf {
+        let root = create_from_template(Some(base), nom, files).unwrap();
+        for (rel, text) in files {
+            let p = root.join(rel.trim_end_matches('/'));
+            assert!(p.starts_with(&root) && p != root, "{nom} : {rel}");
+            if rel.ends_with('/') {
+                assert!(p.is_dir() && fs::read_dir(&p).unwrap().next().is_none(), "{nom} : dossier vide {rel}");
+            } else {
+                assert!(p.is_file(), "{nom} : {rel}");
+                assert_eq!(&fs::read_to_string(&p).unwrap(), text, "{nom} : {rel}");
+                // ouverte puis enregistrée par Notes, la note ne change pas
+                assert_eq!(&crate::md::to_md(&crate::md::from_md(text)), text, "{nom} : {rel}");
+            }
+        }
+        assert!(project_commands(&root).is_empty(), "{nom} : un projet de notes n'a rien à lancer");
+        let g = graph(&root);
+        let absentes: Vec<_> = g.nodes.iter().filter(|n| n.path.is_empty()).map(|n| n.name.clone()).collect();
+        assert!(absentes.is_empty(), "{nom} : liens vers des notes absentes {absentes:?}");
+        assert!(!g.links.is_empty() && find_note(&root, "Accueil").is_some(), "{nom}");
+        root
+    }
+
+    #[test]
+    fn projet_de_notes_depuis_un_modele() {
+        let base = std::env::temp_dir().join(format!("notes-modele-notes-{}-{}", std::process::id(), store::now_ms()));
+        fs::create_dir_all(&base).unwrap();
+        // extrait des modèles de src/modeles-notes.js : sous-dossiers, accents, dossiers vides, note datée
+        let files: BTreeMap<String, String> = [
+            ("Accueil.md", "# Cours\r\n\r\n- [[Mathématiques]]\r\n- [[Méthode de travail|la méthode]]\r\n- Aujourd'hui : [[2026-12-16]]\r\n"),
+            ("Méthode de travail.md", "# Méthode\r\n\r\nÉcris `[[Accueil]]` pour relier.\r\n\r\n> Retour à l'[[Accueil]].\r\n"),
+            ("Matières/Mathématiques/Mathématiques.md", "# Mathématiques\r\n\r\n1. Les fonctions : [[Maths - Chapitre 1|cours]]\r\n"),
+            ("Matières/Mathématiques/Cours/Maths - Chapitre 1.md", "# Chapitre 1\r\n\r\n- [ ] Exercice 1\r\n- [x] Lire le cours\r\n\r\n| Date | Matière |\r\n| --- | --- |\r\n| 16/12 | [[Mathématiques]] |\r\n"),
+            ("Matières/Français/Cours/", ""),
+            ("40 Archives/", ""),
+            ("Journal/2026/12 - Décembre/2026-12-16.md", "# Mercredi 16 décembre 2026\r\n\r\n[[Accueil]]\r\n"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let root = verifie_modele_notes(&base, "Mes cours", &files);
+        assert_eq!(find_note(&root, "maths - chapitre 1").unwrap(), root.join("Matières/Mathématiques/Cours/Maths - Chapitre 1.md"));
+        // la case à cocher reste du texte « [ ] » dans une liste
+        let blocks = crate::md::from_md(&files["Matières/Mathématiques/Cours/Maths - Chapitre 1.md"]);
+        assert!(blocks.iter().any(|b| b.kind == crate::txt::Kind::Ul && b.runs.iter().map(|r| r.text.as_str()).collect::<String>() == "[ ] Exercice 1"));
+        // un lien vers une note absente est bien repéré par la vérification
+        let mut casse = files.clone();
+        casse.insert("Accueil.md".into(), "[[Note absente]]\r\n".into());
+        let b2 = base.clone();
+        assert!(std::panic::catch_unwind(move || { verifie_modele_notes(&b2, "Cassé", &casse); }).is_err());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Tous les modèles de notes, produits par l'interface :
+    /// `NOTES_MODELES_JSON=modeles.json cargo test modeles_notes_reels -- --ignored --nocapture`
+    /// (fichier JSON : { "id du modèle": { "chemin": "contenu" } }).
+    #[test]
+    #[ignore]
+    fn modeles_notes_reels() {
+        let path = std::env::var("NOTES_MODELES_JSON").expect("NOTES_MODELES_JSON");
+        let all: BTreeMap<String, BTreeMap<String, String>> = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        let base = std::env::temp_dir().join(format!("notes-modeles-reels-{}-{}", std::process::id(), store::now_ms()));
+        fs::create_dir_all(&base).unwrap();
+        for (id, files) in &all {
+            let root = verifie_modele_notes(&base, id, files);
+            let g = graph(&root);
+            println!("{id} : {} fichiers, {} notes, {} liens", files.len(), g.nodes.len(), g.links.len());
+        }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
     #[test]
     fn projet_complet() {
         let base = std::env::temp_dir().join(format!("notes-projet-{}-{}", std::process::id(), store::now_ms()));

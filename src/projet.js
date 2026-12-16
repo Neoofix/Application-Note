@@ -233,6 +233,27 @@ function allTemplates() {
   return [...TEMPLATES, ...(typeof exts !== "undefined" ? exts.templates : [])];
 }
 const fieldDefault = (f, v) => (typeof f.default === "function" ? f.default(v) : f.default ?? (f.options ? (f.options[0].value ?? f.options[0]) : ""));
+/** Sections de la fenêtre « Nouveau projet » : notes d'abord, puis programmation (extensions comprises). */
+const TPL_GROUPS = [["notes", "Notes et organisation"], ["code", "Programmation"]];
+const tplGroup = (t) => (t.group === "notes" ? "notes" : "code");
+/** Pastille d'un modèle : son icône (modèles de notes), sinon le badge du langage. */
+function tplBadge(t) {
+  if (t.icon && !t.from) return `<span class="ty-badge np-ic" style="--c:${esc(t.color || "var(--accent)")}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${t.icon}</svg></span>`;
+  return typeBadge(typeOf(t.lang) || { ext: t.lang, name: t.lang });
+}
+/** Aperçu de ce que crée un modèle de notes : dossiers et notes du premier niveau. */
+function tplPreview(t, v) {
+  if (t.from || tplGroup(t) !== "notes") return "";
+  let files;
+  try { files = Object.keys(t.files(v) || {}); } catch { return ""; }
+  const top = new Set(files.map((f) => (f.includes("/") ? f.slice(0, f.indexOf("/") + 1) : f)));
+  const dirs = [...top].filter((k) => k.endsWith("/")).sort((a, b) => a.localeCompare(b, "fr", { numeric: true }));
+  const notes = [...top].filter((k) => !k.endsWith("/")).sort((a, b) => (a === "Accueil.md" ? -1 : b === "Accueil.md" ? 1 : a.localeCompare(b, "fr")));
+  const chip = (k) => k.endsWith("/")
+    ? `<span class="np-chip dir">${svg("folder")}${esc(k.slice(0, -1))}</span>`
+    : `<span class="np-chip">${svg("fileText")}${esc(k.replace(/\.md$/, ""))}</span>`;
+  return `<div class="np-tree-title">Ce projet contiendra</div><div class="np-chips">${[...dirs, ...notes].map(chip).join("")}</div>`;
+}
 const joinPath = (root, rel) => root + (root.includes("\\") ? "\\" : "/") + rel.replace(/[\\/]+/g, root.includes("\\") ? "\\" : "/");
 
 /** Nouveau projet : nom, modèle (langage, plugin Minecraft…), champs du modèle et emplacement. */
@@ -244,14 +265,15 @@ async function newProject(preset = null) {
     className: "type-pick new-project",
     html: `<div class="tp-head"><h3>Nouveau projet</h3></div>
       <label class="field"><span>Nom du projet</span><input id="npName" type="text" placeholder="Ex. : Cours de maths, Mon jeu, MonPlugin…" autocomplete="off" spellcheck="false"></label>
-      <label class="search tp-search">${svg("search")}<input type="text" placeholder="Rechercher un modèle : python, c++, minecraft…" autocomplete="off" spellcheck="false"></label>
+      <label class="search tp-search">${svg("search")}<input type="text" placeholder="Rechercher un modèle : cours, journal, python, minecraft…" autocomplete="off" spellcheck="false"></label>
       <div class="tp-list np-list"></div>
       <div class="np-fields" id="npFields"></div>
+      <div class="np-tree" id="npTree" hidden></div>
       <div class="np-where"><span class="muted">Dans</span> <span class="path" id="npDir">Documents › Projets Notes</span>
         <button class="btn ghost" id="npPick">${svg("folderOpen")}<span>Changer…</span></button></div>`,
     focus: "#npName",
     build: (d) => {
-      const name = d.querySelector("#npName"), q = d.querySelector(".tp-search input"), list = d.querySelector(".np-list"), fields = d.querySelector("#npFields");
+      const name = d.querySelector("#npName"), q = d.querySelector(".tp-search input"), list = d.querySelector(".np-list"), fields = d.querySelector("#npFields"), tree = d.querySelector("#npTree");
       const vars = () => templateVars(name.value || "Projet");
       const drawFields = () => {
         const t = tpls[sel];
@@ -265,15 +287,20 @@ async function newProject(preset = null) {
         }).join("");
         fields.hidden = !(t.fields || []).length;
         fields.querySelectorAll("input[data-f]").forEach((inp) => inp.addEventListener("input", () => { inp.dataset.touched = "1"; inp.classList.remove("bad"); }));
+        tree.innerHTML = tplPreview(t, v);
+        tree.hidden = !tree.innerHTML;
       };
       const draw = () => {
         const words = fold(q.value.trim()).split(/\s+/).filter(Boolean);
-        shown = tpls.filter((t) => words.every((w) => fold(`${t.name} ${t.description || ""} ${t.lang} ${t.from || ""}`).includes(w)));
-        list.innerHTML = shown.length ? `<div class="tp-rows np-rows">${shown.map((t) => {
+        const label = (t) => TPL_GROUPS.find(([g]) => g === tplGroup(t))[1];
+        const found = tpls.filter((t) => words.every((w) => fold(`${t.name} ${t.description || ""} ${t.lang} ${t.from || ""} ${label(t)}`).includes(w)));
+        // rangés par section : les flèches suivent l'ordre affiché
+        const sections = TPL_GROUPS.map(([g, title]) => [title, found.filter((t) => tplGroup(t) === g)]).filter(([, l]) => l.length);
+        shown = sections.flatMap(([, l]) => l);
+        list.innerHTML = shown.length ? sections.map(([title, l]) => `<div class="tp-sec">${esc(title)}</div><div class="tp-rows np-rows">${l.map((t) => {
           const i = tpls.indexOf(t);
-          const type = typeOf(t.lang) || { ext: t.lang, name: t.lang };
-          return `<button class="tp-item${i === sel ? " on" : ""}" data-i="${i}">${typeBadge(type)}<span class="np-text"><span class="tp-name">${esc(t.name)}</span><span class="np-desc">${esc(t.description || "")}</span></span>${t.from ? `<span class="np-from">${svg("puzzle")}${esc(t.from)}</span>` : ""}</button>`;
-        }).join("")}</div>` : `<div class="tp-none">Aucun modèle</div>`;
+          return `<button class="tp-item${i === sel ? " on" : ""}" data-i="${i}"${t.description ? ` data-tip="${esc(t.description)}"` : ""}>${tplBadge(t)}<span class="np-text"><span class="tp-name">${esc(t.name)}</span><span class="np-desc">${esc(t.description || "")}</span></span>${t.from ? `<span class="np-from">${svg("puzzle")}${esc(t.from)}</span>` : ""}</button>`;
+        }).join("")}</div>`).join("") : `<div class="tp-none">Aucun modèle</div>`;
         list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
       };
       list.addEventListener("click", (e) => {
@@ -329,6 +356,7 @@ async function newProject(preset = null) {
     const first = rel ? await invoke("open_path_cmd", { path: joinPath(path, rel) }).catch(() => null) : await invoke("project_find_note", { root: path, name: "Accueil" });
     if (first) openNoteQuiet(first);
     if (Object.keys(files).some((f) => f.startsWith(".notes/"))) toast("Projet créé ! Lance-le avec ▶ (F6).", "ok");
+    else if (tplGroup(t) === "notes") toast("Projet créé ! Tout est rangé dans l'arbre, à gauche.", "ok");
   } catch (e) { toast(String(e), "error"); }
 }
 
@@ -339,7 +367,7 @@ async function runProject(fenetre = false) {
   let cmds;
   try { cmds = await invoke("project_commands", { root }); } catch (e) { toast(String(e), "error"); return; }
   if (!cmds.length) {
-    toast("Notes ne sait pas lancer ce projet. Crée-le depuis un modèle, ou ajoute .notes/projet.json.", "info");
+    toast("Rien à lancer : ce projet ne contient pas de programme. Pour en créer un, choisis un modèle de « Programmation », ou ajoute .notes/projet.json.", "info");
     return;
   }
   const go = (i) => {
