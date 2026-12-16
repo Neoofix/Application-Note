@@ -121,9 +121,37 @@ pub struct Data {
     pub trash: Vec<Note>,
     pub settings: Settings,
     pub launches: u64,
+    /// Version de Notes au lancement précédent (vide avant la 1.5.7) : sert à montrer la visite
+    /// guidée après une mise à jour.
+    pub seen_version: String,
     /// Taille et position de la fenêtre au dernier lancement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<WindowState>,
+}
+
+/// Pourquoi montrer la visite guidée à ce lancement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tour {
+    /// Tout premier lancement de Notes.
+    First,
+    /// Notes a changé de version depuis le lancement précédent.
+    Update,
+}
+
+impl Data {
+    /// Compte un lancement de la version `current` et dit s'il faut montrer la visite guidée.
+    pub fn launch(&mut self, current: &str) -> Option<Tour> {
+        self.launches += 1;
+        let tour = if self.launches == 1 {
+            Some(Tour::First)
+        } else if self.seen_version != current {
+            Some(Tour::Update)
+        } else {
+            None
+        };
+        self.seen_version = current.to_string();
+        tour
+    }
 }
 
 /// Taille et position de la fenêtre (pixels de l'écran).
@@ -878,6 +906,21 @@ fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn visite_au_premier_lancement_et_apres_une_mise_a_jour() {
+        let mut d = Data::default();
+        assert_eq!(d.launch("1.5.7"), Some(Tour::First));
+        assert_eq!(d.launch("1.5.7"), None);
+        assert_eq!(d.launch("1.5.7"), None);
+        assert_eq!(d.launch("1.5.8"), Some(Tour::Update));
+        assert_eq!(d.launch("1.5.8"), None);
+        // data.json d'une version qui ne notait pas la version (1.5.6 et avant) : visite une fois
+        let mut old: Data = serde_json::from_str(r#"{"launches": 12}"#).unwrap();
+        assert_eq!(old.launch("1.5.7"), Some(Tour::Update));
+        assert_eq!(old.launch("1.5.7"), None);
+        assert_eq!(old.launches, 14);
+    }
+
     use super::*;
     use crate::txt::Run;
 

@@ -1,7 +1,8 @@
 "use strict";
 
 /* ================== Visite guidée ==================
-   Montrée au tout premier lancement (`boot.first`, après le message de bienvenue), et à la demande :
+   Montrée au tout premier lancement et à la première ouverture d'une nouvelle version (`boot.tour` :
+   "first" / "update", après le message de bienvenue), et à la demande :
    menu « … » de la note, fenêtre des raccourcis (F1), Paramètres › À propos.
    Chaque étape éclaire une partie de l'appli (un « trou » dans un voile sombre) et affiche une bulle
    à côté. Une étape dont l'élément n'est pas visible (ex. barre de mise en forme sans note ouverte)
@@ -79,8 +80,20 @@ function tourTarget(step) {
   return null;
 }
 
-/** Lance la visite guidée. Renvoie une promesse résolue quand elle se termine. */
-function startTour() {
+/** Texte d'une étape (la première change après une mise à jour). */
+function tourStep(i, opts) {
+  const step = TOUR_STEPS[i];
+  if (i !== 0 || !opts.update) return step;
+  const v = typeof state !== "undefined" && state.version ? ` ${state.version}` : "";
+  return {
+    ...step,
+    title: `Bienvenue dans Notes${v} !`,
+    text: "Petite visite pour (re)découvrir l'application et ses nouveautés : diagrammes draw.io et Excalidraw, modèles de projet de notes, fenêtre transparente, thèmes… Tu peux la passer si tu connais déjà.",
+  };
+}
+
+/** Lance la visite guidée (`opts.update` : après une mise à jour). Renvoie une promesse résolue quand elle se termine. */
+function startTour(opts = {}) {
   if (tour) return tour.done;
   if (typeof closeMenu === "function") closeMenu();
   const root = document.createElement("div");
@@ -142,7 +155,7 @@ function startTour() {
 
   const show = (i) => {
     tour.i = Math.max(0, Math.min(TOUR_STEPS.length - 1, i));
-    const step = TOUR_STEPS[tour.i];
+    const step = tourStep(tour.i, opts);
     root.querySelector("#tourTitle").textContent = step.title;
     root.querySelector("#tourText").textContent = step.text;
     root.querySelector(".tour-count").textContent = `${tour.i + 1} / ${TOUR_STEPS.length}`;

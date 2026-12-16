@@ -2494,7 +2494,8 @@ async function start() {
   (async () => {
     await new Promise((r) => setTimeout(r, 450));
     if (boot.welcome) await showWelcome();
-    if (boot.first && typeof startTour === "function") await startTour();
+    // visite guidée : tout premier lancement, ou première ouverture d'une nouvelle version
+    if (boot.tour && typeof startTour === "function") await startTour({ update: boot.tour === "update" });
     if (boot.defaultApp === false && state.settings.askDefault) await askDefaultApp();
   })();
   if (state.settings.autoUpdate) setTimeout(() => checkUpdate(false), 5000);
