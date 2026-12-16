@@ -1,0 +1,40 @@
+{
+  "id": "neoofix.drawio",
+  "name": "draw.io",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Dessine des schémas, organigrammes, cartes mentales et diagrammes dans Notes avec l'éditeur draw.io (diagrams.net). Les fichiers .drawio s'ouvrent directement dans l'éditeur et s'enregistrent comme les autres notes. Export en SVG ou PNG. Nécessite Internet.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.5.5" },
+  "contributes": {
+    "settings": [
+      {
+        "id": "theme",
+        "type": "choice",
+        "label": "Thème de l'éditeur",
+        "description": "Couleurs de l'éditeur de diagrammes. « Suivre Notes » passe en sombre ou en clair avec le bouton soleil / lune.",
+        "options": [
+          { "value": "auto", "label": "Suivre Notes" },
+          { "value": "light", "label": "Clair" },
+          { "value": "dark", "label": "Sombre" }
+        ],
+        "default": "auto"
+      },
+      {
+        "id": "interface",
+        "type": "choice",
+        "label": "Interface",
+        "description": "Disposition des menus et des panneaux de draw.io.",
+        "options": [
+          { "value": "kennedy", "label": "Classique" },
+          { "value": "min", "label": "Minimale" },
+          { "value": "atlas", "label": "Atlas" },
+          { "value": "simple", "label": "Simple" },
+          { "value": "sketch", "label": "Croquis (à main levée)" }
+        ],
+        "default": "kennedy"
+      }
+    ]
+  }
+}

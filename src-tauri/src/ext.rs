@@ -48,6 +48,15 @@ pub const OFFICIAL: &[(&str, Files)] = &[
         ],
     ),
     (
+        "neoofix.drawio",
+        &[
+            ("manifest.json", include_str!("../extensions/drawio/manifest.json")),
+            ("extension.js", include_str!("../extensions/drawio/extension.js")),
+            ("README.md", include_str!("../extensions/drawio/README.md")),
+            ("icon.svg", include_str!("../extensions/drawio/icon.svg")),
+        ],
+    ),
+    (
         "neoofix.minecraft",
         &[
             ("manifest.json", include_str!("../extensions/minecraft/manifest.json")),
@@ -1085,6 +1094,19 @@ mod tests {
         let theme = &ex.settings[0];
         assert!(theme.options.iter().any(|o| Some(o.value.as_str()) == theme.default.as_str()));
         uninstall(&root, "neoofix.excalidraw").unwrap();
+        // draw.io : éditeur de fichiers .drawio (notes.editors), deux réglages « choice »
+        let dio_root = tmp_root("drawio");
+        let dio = install_official(&dio_root, "neoofix.drawio").unwrap();
+        let _ = fs::remove_dir_all(&dio_root);
+        assert!(dio.official && dio.code.contains("notes.editors.register") && dio.code.contains("https://embed.diagrams.net"));
+        assert_eq!(dio.settings.iter().map(|s| (s.id.as_str(), s.default.as_str().unwrap_or(""))).collect::<Vec<_>>(), [("theme", "auto"), ("interface", "kennedy")]);
+        assert_eq!(dio.engine.as_deref(), Some(">=1.5.5"));
+        // demande Notes 1.5.5 : valide dès que Notes a cette version
+        if engine_ok(">=1.5.5", NOTES_VERSION).is_ok() {
+            assert!(dio.error.is_none(), "{:?}", dio.error);
+        } else {
+            assert!(dio.error.as_deref().is_some_and(|e| e.contains(">=1.5.5")), "{:?}", dio.error);
+        }
 
         // une extension créée par l'utilisateur : valide, avec ses réglages
         let dir = create(&root, "Mes outils é").unwrap();

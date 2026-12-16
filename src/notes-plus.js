@@ -365,7 +365,7 @@ const hasHighlights = typeof CSS !== "undefined" && CSS.highlights && typeof Hig
 function placeFindBar() { findBar.style.top = el.page.offsetTop + 10 + "px"; }
 function openFind(replace) {
   const n = active();
-  if (!n || !editorOpen()) return;
+  if (!n || !editorOpen() || customEditorShown()) return;
   if (isPlainNote(n)) { code.openFind(replace); return; }
   closeMenu();
   const sel = getSelection();
