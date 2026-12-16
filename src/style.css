@@ -580,6 +580,7 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .about-v { color: var(--faint); font-size: 13px; margin-bottom: 14px; }
 .about p { margin: 4px 0; color: var(--muted); }
 .about .discord { display: inline-flex; margin: 14px 0 6px; padding: 8px 14px; border-radius: 12px; background: #5865f2; color: #fff; font-weight: 600; font-size: 13.5px; user-select: text; }
+.about .about-tour { margin-top: 18px; }
 .about-small { font-size: 12.5px; color: var(--faint) !important; margin-top: 10px !important; }
 
 .ask-default { text-align: center; }
@@ -1398,6 +1399,37 @@ html.light .ext-ic.mono { color: hsl(var(--h) 60% 38%); }
 /* ---- Outils : tout installer ---- */
 .tools-all { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px 10px; }
 
+/* ================== Visite guidée (visite.js) ================== */
+.tour { position: fixed; inset: 0; z-index: 85; opacity: 0; transition: opacity .2s var(--ease); }
+.tour.open { opacity: 1; }
+.tour.out { opacity: 0; pointer-events: none; }
+/* le « trou » éclairé : tout le reste est voilé par son ombre */
+.tour-hole {
+  position: fixed; border-radius: 12px; pointer-events: none;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 9999px rgba(6, 6, 9, .62);
+  transition: left .3s var(--ease), top .3s var(--ease), width .3s var(--ease), height .3s var(--ease), box-shadow .3s var(--ease);
+}
+.tour-hole.none { box-shadow: 0 0 0 9999px rgba(6, 6, 9, .62); }
+.tour-card {
+  position: fixed; width: min(340px, calc(100vw - 24px)); padding: 16px 18px 14px; border-radius: 16px;
+  background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow); color: var(--text);
+  transition: left .3s var(--ease), top .3s var(--ease);
+}
+.tour-card.center { width: min(400px, calc(100vw - 24px)); }
+.tour-card.in { animation: popIn .22s var(--ease) both; }
+.tour-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.tour-count { color: var(--muted); font-size: 12px; font-weight: 600; }
+.tour-x { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); }
+.tour-x:hover { background: var(--surface-2); color: var(--text); }
+.tour-x svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+.tour-card h3 { margin: 0 0 6px; font-family: var(--display); font-size: 17px; font-weight: 700; }
+.tour-card p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; user-select: text; }
+.tour-dots { display: flex; gap: 5px; margin: 14px 0 12px; }
+.tour-dots i { width: 6px; height: 6px; border-radius: 6px; background: var(--line-2); transition: width .2s var(--ease), background .2s var(--ease); }
+.tour-dots i.on { width: 18px; background: var(--accent); }
+.tour-actions { display: flex; align-items: center; gap: 8px; }
+.tour-gap { flex: 1; }
+
 /* ================== Fenêtre transparente (extension « Fenêtre transparente », notes.window) ==================
    La fenêtre de Notes est créée transparente (tauri.conf.json) : sans cette classe, le fond opaque
    du thème (--bg sur body) la couvre entièrement et rien ne change.
@@ -1430,7 +1462,7 @@ html.notes-translucide,
 html.notes-translucide body { background: transparent; }
 /* Menus, bulles, messages, fenêtres, palette, liste des suggestions… : couleurs opaques. */
 html.notes-translucide :is(.popover, .tooltip, .toasts, .backdrop, .drop, .link-card, .table-bar, .find,
-  .tn-ghost, .tree-menu, .ac, .np-menu, .zoom-hint, .ext-menu, .code-badge, select, option, #printRoot) {
+  .tn-ghost, .tree-menu, .ac, .np-menu, .zoom-hint, .ext-menu, .code-badge, .tour-card, select, option, #printRoot) {
   --bg: var(--o-bg); --side: var(--o-side); --surface: var(--o-surface);
   --surface-2: var(--o-surface-2); --surface-3: var(--o-surface-3); --code-bg: var(--o-code-bg);
 }

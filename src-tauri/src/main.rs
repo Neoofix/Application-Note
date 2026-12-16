@@ -30,6 +30,8 @@ struct Startup {
     /// Note ouverte via un fichier passé au lancement ("Ouvrir avec Notes").
     opened: Mutex<Option<u64>>,
     welcome: Mutex<bool>,
+    /// Tout premier lancement : l'interface propose la visite guidée.
+    first: Mutex<bool>,
 }
 
 #[derive(Serialize)]
@@ -42,6 +44,8 @@ struct Boot {
     recovered: bool,
     settings: Settings,
     welcome: bool,
+    /// Tout premier lancement de Notes (visite guidée).
+    first: bool,
     opened: Option<u64>,
     version: String,
     /// Sous Windows : Notes ouvre-t-elle déjà les .txt ? (None ailleurs)
@@ -85,6 +89,7 @@ fn boot(db: State<Db>, startup: State<Startup>) -> Boot {
         recovered: store.recovered,
         settings: store.data.settings.clone(),
         welcome: std::mem::take(&mut *startup.welcome.lock().unwrap()),
+        first: std::mem::take(&mut *startup.first.lock().unwrap()),
         opened: startup.opened.lock().unwrap().take(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         default_app: cfg!(windows).then(windows::is_default),
@@ -1018,6 +1023,7 @@ fn main() {
 
             let startup = Startup::default();
             *startup.welcome.lock().unwrap() = launches == 1 || launches % 10 == 0;
+            *startup.first.lock().unwrap() = launches == 1;
             let args: Vec<String> = std::env::args().collect();
             let cwd = std::env::current_dir().unwrap_or_default();
             if let Some(p) = file_arg(&args, &cwd).filter(|p| !windows::is_default_marker(p)) {

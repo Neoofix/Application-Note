@@ -292,7 +292,8 @@ function noteActions(n, fromCard) {
     { icon: "printer", label: "Imprimer ou PDF", key: fromCard ? "" : "Ctrl+P", fn: () => printNote(n.id) },
     ...(n.path ? [{ icon: "folderOpen", label: "Afficher dans l'explorateur", fn: () => invoke("show_in_folder", { path: n.path }).catch((e) => toast(String(e), "error")) }] : []),
     ...(fromCard ? [null, { icon: "trash", label: "Mettre à la corbeille", key: "Suppr", kind: "danger", fn: () => deleteById(n.id) }]
-      : [null, { icon: "keyboard", label: "Raccourcis clavier", key: "F1", fn: showShortcuts }]),
+      : [null, { icon: "keyboard", label: "Raccourcis clavier", key: "F1", fn: showShortcuts },
+        { icon: "sparkle", label: "Visite guidée", fn: () => startTour() }]),
   ];
 }
 async function deleteById(id) {
@@ -952,8 +953,9 @@ function showShortcuts() {
   modal({
     className: "shortcuts-dialog",
     html: `<h3>Raccourcis clavier</h3><div class="keys">${SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join("")}</div>`,
-    actions: [{ label: "Fermer", kind: "primary", value: false, primary: true }],
-  });
+    // « Fermer » en premier : Échap et un clic à côté donnent la première action
+    actions: [{ label: "Fermer", kind: "primary", value: false, primary: true }, { label: "Visite guidée", value: "tour" }],
+  }).then((r) => { if (r && r.value === "tour") startTour(); });
 }
 
 /* ================== Fichier modifié ailleurs ================== */

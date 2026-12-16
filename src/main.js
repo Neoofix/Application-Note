@@ -2188,6 +2188,7 @@ function openSettings(tab = "general") {
           <p>Une application de notes simple et jolie, par <b>Neoofix</b>.</p>
           <div class="discord">Discord · Neoofix</div>
           <p class="about-small">Un bug, une idée ? Écris-moi sur Discord.</p>
+          <button class="btn about-tour">${svg("sparkle")}<span>Revoir la visite guidée</span></button>
         </div>
       </section>
     </div>
@@ -2203,6 +2204,7 @@ function openSettings(tab = "general") {
     if (t === "ext" && typeof renderExtensions === "function") renderExtensions();
   };
   d.querySelectorAll(".s-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  d.querySelector(".about-tour").addEventListener("click", () => { settingsPanel?.close?.(); setTimeout(startTour, 250); });
 
   // interrupteurs
   d.querySelectorAll(".switch").forEach((sw) => {
@@ -2492,6 +2494,7 @@ async function start() {
   (async () => {
     await new Promise((r) => setTimeout(r, 450));
     if (boot.welcome) await showWelcome();
+    if (boot.first && typeof startTour === "function") await startTour();
     if (boot.defaultApp === false && state.settings.askDefault) await askDefaultApp();
   })();
   if (state.settings.autoUpdate) setTimeout(() => checkUpdate(false), 5000);
