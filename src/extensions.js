@@ -180,6 +180,19 @@ function extTimers(rt) {
   return [make(setTimeout, false), make(setInterval, true), clear, clear];
 }
 
+/** Octets d'un fichier binaire pour fs.writeBytes (tableau de nombres envoyé au Rust). */
+function extBytes(data) {
+  if (data instanceof ArrayBuffer) data = new Uint8Array(data);
+  else if (ArrayBuffer.isView(data)) data = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  else if (typeof data === "string") {
+    const b64 = data.replace(/^data:[^,]*;base64,/i, "").replace(/\s+/g, "");
+    let bin;
+    try { bin = atob(b64); } catch { throw new Error("fs.writeBytes : texte base64 invalide."); }
+    data = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+  } else if (!Array.isArray(data)) throw new Error("fs.writeBytes : il faut un Uint8Array, un ArrayBuffer, un tableau d'octets ou du base64.");
+  return Array.from(data, (x) => x & 255);
+}
 function extData(id) {
   const d = exts.data[id] || (exts.data[id] = {});
   if (!d.settings || typeof d.settings !== "object") d.settings = {};
@@ -559,6 +572,250 @@ function extPanelShow(p) {
   if (p && prev !== p) p.shown();
 }
 
+/* ---------- éditeurs personnalisés (notes.editors) ---------- */
+/* Une extension peut ouvrir certains types de fichiers (ex. .drawio) dans sa propre interface,
+   à la place de l'éditeur de code : `mount(el, doc)` reçoit la zone de la note. Le contenu de la
+   note reste le texte du fichier : il est enregistré comme n'importe quel fichier texte
+   (sauvegarde automatique, Ctrl+S, « Enregistrer »). Pour une extension de fichier, le premier
+   éditeur enregistré gagne. Si l'éditeur plante ou que son extension s'arrête, la note revient
+   dans l'éditeur de code (texte brut), sans rien perdre. */
+/** Fichiers qui ont déjà leur éditeur dans Notes (notes avec mise en forme, Markdown, Office). */
+const EXT_EDITOR_REFUSED = new Set(["txt", "md", "markdown", "doc", "xls", "ppt", ...Object.keys(OFFICE)]);
+const extEditors = {
+  /** Éditeurs enregistrés : [{ id, label, exts, newFile, mount, ext, rt }] */
+  list: [],
+  /** Éditeur affiché : { noteId, editor, text, box, handle, offs, dead } */
+  cur: null,
+  /** Note montrée en texte brut à la demande de l'éditeur (doc.openAsText), jusqu'à sa fermeture. */
+  asText: null,
+  /** « id de l'éditeur|id de la note » : montage raté, la note reste en texte brut. */
+  failed: new Set(),
+};
+/** Premier éditeur enregistré pour ce type de fichier (sans tenir compte des échecs). */
+function extEditorByExt(e) { return extEditors.list.find((x) => x.exts.includes(e)) || null; }
+/** Éditeur à utiliser pour la note `n` (ou null : éditeur de code). */
+function extEditorFor(n) {
+  if (!n || !isPlainNote(n) || extEditors.asText === n.id) return null;
+  const e = noteExt(n);
+  return extEditors.list.find((x) => x.exts.includes(e) && !extEditors.failed.has(`${x.id}|${n.id}`)) || null;
+}
+/** Éditeur qui pourrait ouvrir la note, alors qu'elle est montrée en texte brut (bouton de la barre du bas). */
+function extEditorAvailable(n) {
+  if (!n || !isPlainNote(n) || extEditorShown()) return null;
+  return extEditorByExt(noteExt(n));
+}
+/** Éditeur affiché pour la note active, ou null. */
+function extEditorShown() {
+  const s = extEditors.cur;
+  return s && !s.dead && s.noteId === state.activeId ? s.editor : null;
+}
+/** Texte de la note `n` tenu par son éditeur (null si elle n'est pas dans un éditeur d'extension). */
+function extEditorText(n) {
+  const s = extEditors.cur;
+  return s && !s.dead && n && s.noteId === n.id ? s.text : null;
+}
+/** Contenu d'un nouveau fichier de ce type (newFile.content), ou null. */
+function extEditorStarter(e) {
+  const ed = extEditors.list.find((x) => x.newFile && x.newFile.ext === e) || extEditorByExt(e);
+  return ed && ed.newFile && ed.newFile.ext === e ? ed.newFile.content : null;
+}
+/** Couleurs du thème actuel (pour qu'un éditeur s'accorde à Notes). */
+function extThemeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name) => cs.getPropertyValue(name).trim();
+  return {
+    dark: themeMode() === "dark",
+    bg: v("--bg"), side: v("--side"), surface: v("--surface"), surface2: v("--surface-2"), surface3: v("--surface-3"),
+    line: v("--line"), line2: v("--line-2"), text: v("--text"), muted: v("--muted"), faint: v("--faint"),
+    accent: v("--accent"), accentInk: v("--accent-ink"), accentSoft: v("--accent-soft"), accentText: v("--accent-text"),
+    danger: v("--danger"), ok: v("--ok"), sel: v("--sel"), codeBg: v("--code-bg"),
+    font: getComputedStyle(document.body).fontFamily, mono: v("--mono"),
+  };
+}
+/** Ferme l'éditeur affiché (sa fonction dispose est appelée). Renvoie la session fermée. */
+function extEditorClose() {
+  const s = extEditors.cur;
+  if (!s) return null;
+  extEditors.cur = null;
+  s.dead = true;
+  for (const off of s.offs.splice(0)) { try { off(); } catch { /* ignoré */ } }
+  extEditorDispose(s, s.handle);
+  s.box.remove();
+  return s;
+}
+/** Appelle dispose() de l'éditeur, même si son extension vient de s'arrêter (erreurs isolées). */
+function extEditorDispose(s, h) {
+  if (!h || typeof h.dispose !== "function") return;
+  try {
+    const r = h.dispose();
+    if (r && typeof r.then === "function") r.then(undefined, (e) => extReport(s.editor.ext, e, `éditeur « ${s.editor.label} » (dispose)`));
+  } catch (e) { extReport(s.editor.ext, e, `éditeur « ${s.editor.label} » (dispose)`); }
+}
+/**
+ * Appelé par renderNote : ouvre la note `n` dans l'éditeur de son extension, s'il y en a un.
+ * Renvoie true si l'éditeur d'extension est affiché (sinon : éditeur de code ou de notes).
+ */
+function extEditorOpen(n, text) {
+  if (extEditors.asText != null && extEditors.asText !== n.id) extEditors.asText = null;
+  const ed = extEditorFor(n);
+  const s = extEditors.cur;
+  // même note, même éditeur, même texte (la note est seulement réaffichée) : on garde l'éditeur
+  if (s && !s.dead && ed && s.editor === ed && s.noteId === n.id && s.text === text) return true;
+  extEditorClose();
+  return !!ed && extEditorMount(ed, n, text);
+}
+/** Monte l'éditeur `ed` pour la note `n` (texte `text`). Renvoie false s'il a planté tout de suite. */
+function extEditorMount(ed, n, text) {
+  const box = document.createElement("div");
+  box.className = "custom-editor";
+  box.dataset.ext = ed.ext.id;
+  box.dataset.editor = ed.id;
+  el.customHost.replaceChildren(box);
+  const s = { noteId: n.id, editor: ed, text, box, handle: null, offs: [], dead: false };
+  extEditors.cur = s;
+  applyMode();
+  const alive = () => !s.dead && extEditors.cur === s && state.activeId === s.noteId;
+  const note = () => state.notes.find((x) => x.id === s.noteId) || n;
+  const where = `éditeur « ${ed.label} »`;
+  const doc = Object.freeze({
+    /** Chemin du fichier (null : note pas encore enregistrée). */
+    get path() { return note().path || null; },
+    /** Nom du fichier (ou celui qu'il aura une fois enregistré). */
+    get name() { const m = note(); return m.path ? fileName(m.path) : `${(m.title || "").trim() || "Sans titre"}.${noteExt(m)}`; },
+    get ext() { return noteExt(note()); },
+    /** Texte du fichier au moment de l'ouverture (getText() : texte actuel). */
+    text,
+    get dark() { return themeMode() === "dark"; },
+    get readonly() { return !!note().readonly; },
+    getText: () => s.text,
+    /** Remplace le contenu : la note est « modifiée » puis enregistrée comme un fichier texte. */
+    setText(t) {
+      t = t == null ? "" : String(t);
+      if (!alive() || note().readonly) return false;
+      if (t === s.text) return true;
+      s.text = t;
+      markDirty();
+      extTyping();
+      return true;
+    },
+    /** Comme le bouton « Enregistrer » (Ctrl+S). */
+    save() {
+      if (!alive()) return Promise.resolve(false);
+      return saveToDesktop({ editorFlushed: true }).then(() => true);
+    },
+    /** cb(sombre) quand le mode sombre / clair ou le thème change ; renvoie la fonction pour arrêter. */
+    onTheme(cb) {
+      if (typeof cb !== "function") throw new Error("doc.onTheme : il faut une fonction.");
+      const g = extGuard(ed.rt, cb, `${where} (onTheme)`);
+      const h = (e) => { if (alive()) g(e && e.detail ? !!e.detail.dark : themeMode() === "dark"); };
+      window.addEventListener("notes-theme", h);
+      const off = () => window.removeEventListener("notes-theme", h);
+      s.offs.push(off);
+      return () => { off(); const i = s.offs.indexOf(off); if (i >= 0) s.offs.splice(i, 1); };
+    },
+    colors: extThemeColors,
+    /** Montre le fichier en texte brut (éditeur de code) jusqu'à ce que la note soit fermée. */
+    openAsText() {
+      if (!alive()) return;
+      extEditors.asText = s.noteId;
+      setTimeout(() => extEditorToText(s), 0);
+    },
+  });
+  let h;
+  try {
+    if (!ed.rt.active) throw new Error("extension arrêtée");
+    h = ed.mount(box, doc);
+  } catch (e) {
+    extEditorFail(s, e, true);
+    return false;
+  }
+  if (h && typeof h.then === "function") {
+    h.then((r) => { if (s.dead) extEditorDispose(s, r); else s.handle = r || null; }, (e) => { if (!s.dead) extEditorFail(s, e, false); });
+  } else s.handle = h || null;
+  return true;
+}
+/** L'éditeur a planté : erreur affichée, la note revient en texte brut. */
+function extEditorFail(s, e, duringOpen) {
+  extReport(s.editor.ext, e, `éditeur « ${s.editor.label} »`);
+  extEditors.failed.add(`${s.editor.id}|${s.noteId}`);
+  if (duringOpen) { if (extEditors.cur === s) extEditorClose(); applyMode(); } else extEditorToText(s);
+}
+/** Ferme l'éditeur `s` et montre son texte (même non enregistré) dans l'éditeur de code. */
+function extEditorToText(s) {
+  if (extEditors.cur !== s || s.dead) return;
+  const text = s.text;
+  extEditorClose();
+  const n = active();
+  if (!n || n.id !== s.noteId || el.sheet.hidden) return;
+  code.setText(text, noteLang(n));
+  applyMode();
+  renderMeta();
+  renderCodeStatus();
+}
+/** Met la note active dans le bon éditeur (après l'arrivée ou le départ d'un éditeur). */
+function extEditorSync() {
+  const n = active();
+  if (!n || el.sheet.hidden || !isPlainNote(n)) return;
+  const s = extEditors.cur;
+  const have = s && !s.dead && s.noteId === n.id ? s.editor : null;
+  const want = extEditorFor(n);
+  if (want === have) return;
+  if (have && !want) { extEditorToText(s); return; }
+  const text = have ? s.text : code.getText();
+  extEditorClose();
+  if (extEditorMount(want, n, text)) { renderMeta(); return; }
+  code.setText(text, noteLang(n));
+  applyMode();
+  renderMeta();
+  renderCodeStatus();
+}
+/** Bouton « Ouvrir avec … » de la barre du bas : on réessaie l'éditeur de l'extension. */
+function extEditorReopen() {
+  const n = active();
+  if (!n) return;
+  if (extEditors.asText === n.id) extEditors.asText = null;
+  for (const k of [...extEditors.failed]) if (k.endsWith(`|${n.id}`)) extEditors.failed.delete(k);
+  extEditorSync();
+}
+/** Avant d'enregistrer : l'éditeur envoie ses dernières modifications (flush). Renvoie une promesse ou null. */
+function extEditorFlush() {
+  const s = extEditors.cur;
+  if (!s || s.dead || !s.handle || typeof s.handle.flush !== "function") return null;
+  let r;
+  try { r = s.handle.flush(); } catch (e) { extReport(s.editor.ext, e, `éditeur « ${s.editor.label} » (flush)`); return null; }
+  if (!r || typeof r.then !== "function") return null;
+  // jamais plus de 3 s d'attente, et une erreur n'empêche pas d'enregistrer
+  return Promise.race([r.then(undefined, (e) => extReport(s.editor.ext, e, `éditeur « ${s.editor.label} » (flush)`)), extSleep(3000)]);
+}
+/** Type (icône) d'un fichier ouvert par un éditeur d'extension, même sans entrée dans « Nouvelle note » (ex. .dio). */
+function extEditorType(e) {
+  const ed = extEditorByExt(e);
+  const t = ed && typeof TYPES !== "undefined" ? TYPES.find((x) => x.editor === ed.id) : null;
+  return t ? { ...t, ext: e } : null;
+}
+/** Ajoute un type à la fenêtre « Nouvelle note » (types.js), après les types les plus utilisés. */
+function extEditorAddType(ed) {
+  const f = ed.newFile;
+  if (typeof TYPES === "undefined" || TYPES.some((t) => t.ext === f.ext)) return null;
+  const t = { ext: f.ext, name: f.name, desc: f.description, kind: "custom", icon: f.icon, color: f.color, editor: ed.id, from: ed.ext.name,
+    words: `${f.name} ${ed.label} ${f.ext} ${ed.ext.name} ${f.words || ""}` };
+  let i = 0;
+  while (i < TYPES.length && TYPES[i].top) i++;
+  TYPES.splice(i, 0, t);
+  return t;
+}
+/* Les frappes dans l'éditeur d'une extension ne déclenchent pas les raccourcis de Notes
+   (sauf Ctrl+S : enregistrer). Les extensions dans une <iframe> gardent leurs touches de toute façon. */
+el.customHost.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    e.stopPropagation();
+    saveToDesktop();
+    return;
+  }
+  e.stopPropagation();
+});
+
 /* ---------- l'objet `notes` donné à une extension ---------- */
 function makeApi(rt) {
   const ext = rt.ext;
@@ -658,18 +915,28 @@ function makeApi(rt) {
     getText() {
       const n = cur();
       if (!n) return "";
+      const custom = extEditorText(n);
+      if (custom != null) return custom;
       if (isPlainNote(n)) return code.getText();
       return domToBlocks(el.editor).map((b) => (b.kind === "table" ? (b.rows || []).map((r) => r.map((c) => c.map((x) => x.text).join("")).join("\t")).join("\n") : (b.runs || []).map((r) => r.text).join(""))).join("\n").replace(/​/g, "");
     },
     setText(text) {
       const n = cur();
       if (!n || !isPlainNote(n)) throw new Error("editor.setText : seulement pour les fichiers de code et de texte brut.");
-      code.setText(String(text));
+      const s = extEditors.cur;
+      if (extEditorText(n) != null) {
+        // fichier ouvert dans l'éditeur d'une extension : il est rouvert avec le nouveau texte
+        const ed = s.editor;
+        extEditorClose();
+        s.text = String(text);
+        if (!extEditorMount(ed, n, s.text)) { code.setText(s.text, noteLang(n)); applyMode(); }
+      } else code.setText(String(text));
       changed();
     },
     getSelection() {
       const n = cur();
       if (!n) return "";
+      if (extEditorText(n) != null) return "";
       if (isPlainNote(n)) { const ta = codeTa(); return ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : ""; }
       const sel = window.getSelection();
       return sel && sel.rangeCount && el.editor.contains(sel.anchorNode) ? sel.toString() : "";
@@ -678,6 +945,7 @@ function makeApi(rt) {
       const n = cur();
       if (!n) return;
       if (n.readonly) throw new Error("editor.insert : cette note est en lecture seule.");
+      if (extEditorText(n) != null) throw new Error("editor.insert : ce fichier est ouvert dans l'éditeur d'une extension (utilise editor.setText).");
       if (isPlainNote(n)) code.insert(String(text));
       else {
         const sel = window.getSelection();
@@ -715,6 +983,8 @@ function makeApi(rt) {
   const fs = {
     read: (path) => invoke("fs_read_text", { path }),
     write: async (path, text) => { await invoke("fs_write_text", { path, text: String(text) }); if (state.settings.project) loadTree(); },
+    /** Écrit un fichier binaire (image…) : Uint8Array, ArrayBuffer, tableau d'octets, base64 ou adresse data:…;base64. */
+    writeBytes: async (path, data) => { await invoke("fs_write_bytes", { path, bytes: extBytes(data) }); if (state.settings.project) loadTree(); },
     copy: (from, to) => invoke("fs_copy", { from, to }),
     exists: (path) => invoke("fs_exists", { path }),
     list: (path) => invoke("project_list", { path }),
@@ -923,6 +1193,67 @@ function makeApi(rt) {
     close: () => invoke("close_web_window").catch(() => {}),
   };
 
+  const editors = {
+    /** Ouvre des types de fichiers (ex. .drawio) dans l'interface de l'extension (voir le guide). */
+    register(o = {}) {
+      if (!o || typeof o !== "object") throw new Error("editors.register({ id, label, extensions, mount })");
+      const id = String(o.id || "");
+      if (!/^[\w.-]+$/.test(id)) throw new Error("editors.register : identifiant invalide (lettres, chiffres, - _ .).");
+      if (!o.label) throw new Error("editors.register : il faut un nom (label).");
+      fnOk(o.mount, "editors.register (mount)");
+      const list = [...new Set((Array.isArray(o.extensions) ? o.extensions : [o.extensions]).map((x) => String(x ?? "").trim().replace(/^\./, "").toLowerCase()))];
+      if (!list.length || list.some((x) => !/^[a-z0-9]{1,10}$/.test(x))) throw new Error("editors.register : « extensions » = les extensions de fichier, sans point (ex. [\"drawio\", \"dio\"]).");
+      const taken = list.find((x) => EXT_EDITOR_REFUSED.has(x));
+      if (taken) throw new Error(`editors.register : les fichiers .${taken} ont déjà leur éditeur dans Notes.`);
+      let newFile = null;
+      if (o.newFile) {
+        const f = o.newFile;
+        const fe = String(f.ext || list[0]).trim().replace(/^\./, "").toLowerCase();
+        if (!list.includes(fe)) throw new Error("editors.register : newFile.ext doit faire partie de « extensions ».");
+        newFile = {
+          ext: fe, name: String(f.name || o.label), description: f.description ? String(f.description) : `.${fe}`,
+          icon: f.icon ? String(f.icon) : "", color: f.color && /^#[0-9a-f]{3,8}$/i.test(f.color) ? f.color : "",
+          content: f.content == null ? "" : String(f.content), words: f.words ? String(f.words) : "",
+        };
+      }
+      if (!alive()) return EXT_NOOP;
+      const full = `${ext.id}.${id}`;
+      const mine = rt.editors || (rt.editors = new Map());
+      mine.get(full)?.dispose(); // enregistré à nouveau : remplace le précédent
+      const ed = { id: full, label: String(o.label), exts: list, newFile, mount: o.mount, ext, rt };
+      extEditors.list.push(ed);
+      for (const k of [...extEditors.failed]) if (k.startsWith(`${full}|`)) extEditors.failed.delete(k);
+      const type = newFile ? extEditorAddType(ed) : null;
+      const d = extTrack(rt, () => {
+        const i = extEditors.list.indexOf(ed);
+        if (i >= 0) extEditors.list.splice(i, 1);
+        if (type) { const j = TYPES.indexOf(type); if (j >= 0) TYPES.splice(j, 1); }
+        if (mine.get(full) === d) mine.delete(full);
+        // fichier ouvert dans cet éditeur : il revient en texte brut (ou dans un autre éditeur)
+        if (extEditors.cur && extEditors.cur.editor === ed) extEditorSync();
+      });
+      mine.set(full, d);
+      // une note de ce type est déjà ouverte : elle passe dans l'éditeur une fois l'extension démarrée
+      setTimeout(() => Promise.race([rt.ready, extSleep(1500)]).then(() => { if (rt.active && extEditors.list.includes(ed)) extEditorSync(); }), 0);
+      return d;
+    },
+    /** Nouveau fichier de ce type, comme « Nouvelle note » : dans le projet ouvert (le nom est demandé), sinon note pas encore enregistrée. */
+    async create(type) {
+      const fe = String(type || "").trim().replace(/^\./, "").toLowerCase();
+      if (!/^[a-z0-9]{1,10}$/.test(fe)) throw new Error("editors.create : extension de fichier invalide (ex. \"drawio\").");
+      if (!alive()) return null;
+      await flush();
+      if (state.settings.tab === "projet" && state.settings.project) {
+        const name = await ui.prompt("", { title: `Nouveau fichier .${fe} dans le projet`, placeholder: "Nom du fichier", ok: "Créer" });
+        if (!name || !name.trim()) return null;
+        await projectNewFile({ ext: fe, name: name.trim(), dir: targetDir() });
+      } else await createNote(fe);
+      return editor.note();
+    },
+    /** Éditeurs enregistrés (toutes extensions) : [{ id, label, extensions, extension }] */
+    list: () => extEditors.list.map((e) => ({ id: e.id, label: e.label, extensions: [...e.exts], extension: e.ext.id })),
+  };
+
   const settings = {
     get: (key) => extGetSetting(ext, key),
     set: (key, value) => extSetSetting(ext, key, value),
@@ -1041,7 +1372,7 @@ function makeApi(rt) {
       if (!/^(https?:|mailto:)/i.test(String(url))) throw new Error("openUrl : adresse http(s) ou mailto seulement.");
       return invoke("open_url", { url: String(url) }).catch((e) => toast(String(e), "error"));
     },
-    commands, snippets, templates, tools, editor, project, fs, ui, statusBar, toolbar, panels, browser, settings, storage, themes,
+    commands, snippets, templates, tools, editor, editors, project, fs, ui, statusBar, toolbar, panels, browser, settings, storage, themes,
     on(event, fn) {
       if (!exts.listeners[event]) throw new Error(`Évènement inconnu : « ${event} » (open, save, project, change, settings).`);
       fnOk(fn, `on("${event}")`);
@@ -1308,6 +1639,8 @@ document.addEventListener("keydown", (e) => {
   if (e.repeat || (e.getModifierState && e.getModifierState("AltGraph"))) return;
   const k = extEventKey(e);
   if (!k) return;
+  // dans l'éditeur d'une extension (notes.editors), ses touches lui appartiennent
+  if (e.target && e.target.closest && e.target.closest("#customHost")) return;
   if (k === "ctrl+shift+p") { e.preventDefault(); e.stopPropagation(); openPalette(); return; }
   const id = exts.keys.get(k);
   if (!id || el.modalRoot.children.length) return;
@@ -1337,6 +1670,7 @@ function extContribs(id) {
     tools: [...extTools.values()].filter((t) => t.extId === id),
     items: rt ? rt.items : [],
     themes: [...extThemes.reg.values()].filter((t) => t.extId === id),
+    editors: extEditors.list.filter((x) => x.ext.id === id),
     events: Object.entries(exts.listeners).filter(([, l]) => l.some((x) => x.ext.id === id)).map(([k]) => k),
     warnings: rt ? rt.warnings : [],
   };
@@ -1423,6 +1757,8 @@ function extSettingRow(e, s) {
   return `<div class="s-row">${lab}${ctl}</div>`;
 }
 
+/** Indication sous « Ouvre les fichiers » : le type ajouté à « Nouvelle note », s'il y en a un. */
+const extEditorsHint = (eds) => (eds.some((x) => x.newFile) ? "Aussi dans « Nouvelle note »" : "");
 function extContribHtml(e, installed) {
   const off = extIsOff(e.id);
   if (!installed) return "";
@@ -1436,7 +1772,8 @@ function extContribHtml(e, installed) {
   if (sn.length) groups.push([svg("code"), "Extraits de code", sn.map(([lang, names]) => `<li><span>${esc((NotesCode.LANGS[lang] || { name: lang }).name)}</span><small class="ext-mono">${names.map(esc).join(" · ")}</small></li>`).join(""), "Tape le nom dans un fichier"]);
   if (c.tools.length) groups.push([svg("box"), "Outils", c.tools.map((t) => `<li><span>${esc(t.name)}</span>${t.langs ? `<small>${esc(t.langs)}</small>` : ""}</li>`).join(""), "Paramètres › Programmation"]);
   if (c.themes.length) groups.push([svg("palette"), "Thèmes", c.themes.map((t) => `<li><span>${esc(t.name)}</span><small>${t.dark ? "sombre" : "clair"}</small></li>`).join(""), "Bouton soleil / lune"]);
-  if (c.items.length) groups.push([svg("sliders"), "Interface", c.items.map((i) => `<li><span>${esc(i.kind === "bouton" ? "Bouton en haut à droite" : "Barre d'état (en haut)")}</span>${i.label() ? `<small>${esc(i.label())}</small>` : ""}</li>`).join(""), ""]);
+  if (c.editors.length) groups.push([svg("fileText"), "Ouvre les fichiers", c.editors.map((x) => `<li><span>${esc(x.label)}</span><small class="ext-mono">.${x.exts.map(esc).join(" · .")}</small></li>`).join(""), extEditorsHint(c.editors)]);
+  if (c.items.length) groups.push([svg("sliders"), "Interface", c.items.map((i) => `<li><span>${esc(i.kind === "bouton" ? "Bouton en haut à droite" : i.kind === "panneau" ? "Panneau à droite de la note" : "Barre d'état (en haut)")}</span>${i.label() ? `<small>${esc(i.label())}</small>` : ""}</li>`).join(""), ""]);
   if (c.events.length) groups.push([extSvg("zap"), "Réagit à", `<li><span>${c.events.map((k) => ({ open: "note ouverte", save: "note enregistrée", project: "projet ouvert", change: "frappe", settings: "réglages" })[k] || k).join(", ")}</span></li>`, ""]);
   const warn = c.warnings.length ? `<div class="ext-warnbox">${svg("info")}<div>${c.warnings.map((w) => `<div>${esc(w)}</div>`).join("")}</div></div>` : "";
   if (!groups.length) return warn + `<div class="ext-empty">Cette extension n'ajoute rien de visible pour l'instant.</div>`;

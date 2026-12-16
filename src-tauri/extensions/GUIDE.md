@@ -1,7 +1,8 @@
 # Écrire une extension pour Notes
 
 Une extension ajoute des fonctions à Notes : des **commandes** (palette **Ctrl+Maj+P**, raccourcis clavier),
-des **modèles de projet**, des **extraits de code**, un élément dans la **barre du haut**, des **réglages**…
+des **modèles de projet**, des **extraits de code**, un élément dans la **barre du haut**, des **réglages**,
+un **éditeur** pour un type de fichier (diagrammes…)…
 Elle est écrite en **JavaScript**, un peu comme pour VS Code, mais en beaucoup plus simple.
 
 > Une extension a les mêmes droits que Notes : elle peut lire et modifier tes fichiers et lancer des programmes.
@@ -88,7 +89,7 @@ tout seuls quand l'extension est désactivée.
 - **Activer** : le fichier est lancé.
 - **Désactiver, désinstaller, mettre à jour, recharger** : Notes appelle ta fonction `deactivate` si elle existe,
   puis retire **tout ce que l'extension a ajouté** (commandes, raccourcis, extraits, modèles, outils,
-  barre d'état, boutons, évènements, minuteries, feuilles de style, thèmes). Rien à redémarrer.
+  barre d'état, boutons, évènements, minuteries, feuilles de style, thèmes, éditeurs de fichiers). Rien à redémarrer.
 
 ```js
 function deactivate() {
@@ -265,6 +266,65 @@ notes.on("open", (note) => { /* note.id, note.title, note.path, note.ext */ });
 | `setText(texte)` | Remplace tout le texte (fichiers de code et texte brut seulement). |
 
 Les commandes lancées depuis la palette travaillent sur la sélection d'avant l'ouverture de la palette.
+Pour un fichier ouvert dans l'éditeur d'une extension (`notes.editors`), `getText` / `setText` lisent et
+remplacent le texte du fichier (l'éditeur est rouvert avec le nouveau texte) ; `insert` est refusé.
+
+### Éditeur de fichiers : notes.editors
+
+Ouvre certains types de fichiers (par exemple `.drawio`) dans **ton interface** à la place de l'éditeur de
+code : tu reçois toute la zone de la note, sous le titre. Le contenu de la note reste **le texte du fichier** :
+Notes l'enregistre comme n'importe quel fichier texte (sauvegarde automatique d'un fichier déjà enregistré,
+Ctrl+S, bouton « Enregistrer », titre = nom du fichier). Ça marche partout où l'on ouvre un fichier : arbre du
+projet, « Ouvrir », glisser-déposer, « Nouvelle note ».
+
+```js
+const ed = notes.editors.register({
+  id: "schema",                        // unique dans ton extension
+  label: "Mon schéma",                 // affiché par Notes (sous le titre, paramètres…)
+  extensions: ["schema", "sch"],       // types de fichiers ouverts par cet éditeur (sans point)
+  newFile: {                           // facultatif : un type en plus dans « Nouvelle note »
+    name: "Schéma", ext: "schema", description: "Un joli schéma",
+    icon: "<svg viewBox='0 0 24 24'>…</svg>",   // <svg…> ou nom d'icône de Notes ; color: "#f08705" facultatif
+    content: "{}",                     // contenu d'un nouveau fichier
+  },
+  mount(el, doc) {                     // el : zone vide qui remplit la note ; doc : voir plus bas
+    const zone = document.createElement("textarea");
+    zone.value = doc.text;
+    zone.oninput = () => doc.setText(zone.value);   // la note devient « modifiée », Notes l'enregistre
+    el.appendChild(zone);
+    const stop = doc.onTheme((sombre) => { zone.style.background = doc.colors().surface; });
+    return {
+      dispose() { stop(); },           // note fermée ou changée, extension arrêtée : défais tout ici
+      flush() {},                      // facultatif (peut renvoyer une promesse) : attendu avant d'enregistrer
+    };
+  },
+});
+ed.dispose();                          // retire l'éditeur (fait tout seul quand l'extension s'arrête)
+```
+
+`doc` :
+
+| Propriété | Rôle |
+| --- | --- |
+| `path` / `name` / `ext` | Chemin du fichier (`null` : note pas encore enregistrée), nom du fichier (ou celui qu'il aura), type. |
+| `text` | Le texte du fichier à l'ouverture (fichier vide : `""`). `getText()` : le texte actuel. |
+| `setText(texte)` | Remplace le contenu : la note est « modifiée » et enregistrée comme un fichier texte. |
+| `save()` | Comme « Enregistrer » (Ctrl+S) ; renvoie une promesse. |
+| `dark` / `readonly` | Notes est en mode sombre / la note est en lecture seule (`setText` ne fait rien). |
+| `onTheme(fn)` | `fn(sombre)` quand le mode sombre / clair ou le thème change ; renvoie une fonction pour arrêter. |
+| `colors()` | Couleurs actuelles du thème : `{ dark, bg, side, surface, surface2, surface3, line, line2, text, muted, faint, accent, accentInk, accentSoft, accentText, danger, ok, sel, codeBg, font, mono }`. |
+| `openAsText()` | Montre le fichier en texte brut (éditeur de code) jusqu'à ce que la note soit fermée ; un bouton « Ouvrir avec … » en bas permet de revenir. |
+
+- **Le premier éditeur enregistré** pour un type de fichier gagne. Les `.txt`, `.md` et documents Office ont
+  déjà leur éditeur : ils sont refusés.
+- `mount` peut être `async`. S'il plante (erreur ou promesse rejetée), l'erreur est affichée et le fichier
+  s'ouvre en texte brut, sans rien perdre. Pareil quand l'extension s'arrête pendant qu'un fichier est ouvert.
+- Les touches tapées dans ta zone ne déclenchent pas les raccourcis de Notes, **sauf Ctrl+S** (enregistrer).
+  Dans une `<iframe>`, les touches restent dans le cadre : transmets toi-même Ctrl+S (`doc.save()`).
+- Une `<iframe>` vers un site `https://` est possible (exemple : l'extension draw.io). Vérifie toujours
+  `event.origin` **et** `event.source === iframe.contentWindow` avant de lire un message (`postMessage`).
+- `notes.editors.create(type)` crée un nouveau fichier de ce type, comme « Nouvelle note » (dans le projet
+  ouvert, le nom est demandé). `notes.editors.list()` : les éditeurs enregistrés.
 
 ### Fenêtres : notes.ui
 
@@ -339,6 +399,7 @@ Le code de la page peut aussi écouter l'évènement `notes-theme` de `window` (
 | --- | --- |
 | `read(chemin)` | Texte d'un fichier. |
 | `write(chemin, texte)` | Écrit un fichier (crée les dossiers). |
+| `writeBytes(chemin, données)` | Écrit un fichier binaire (image…) : `Uint8Array`, `ArrayBuffer`, tableau d'octets, base64 ou adresse `data:…;base64,…`. |
 | `copy(de, vers)` | Copie un fichier. |
 | `exists(chemin)` | `true` / `false`. |
 | `list(dossier)` | `[{ name, path, dir, ext }]`. |
@@ -478,6 +539,8 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
 - **Fenêtre transparente** : `notes.window`, réglages en liste, raccourcis, indicateur de barre d'état passager.
 - **Claude** : panneau (`notes.panels`), fenêtre web (`notes.browser`), appel d'une API en direct
   (`fetch` + flux), sélection et insertion dans la note, stockage d'une clé, `deactivate`.
+- **draw.io** : éditeur de fichiers (`notes.editors`) dans une `<iframe>` avec `postMessage`, thème suivi,
+  message hors connexion, export d'images (`notes.fs.writeBytes`).
 
 Elles sont mises à jour avec Notes : ne modifie pas leurs fichiers (ils seraient remis d'origine),
 copie plutôt le dossier sous un autre `id`.

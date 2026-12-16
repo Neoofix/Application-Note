@@ -77,7 +77,7 @@ const el = {
   btnConfirm: $("btnConfirm"), btnTheme: $("btnTheme"), btnSave: $("btnSave"), btnDelete: $("btnDelete"),
   colorPop: $("colorPop"), colorBar: $("colorBar"), size: $("size"), font: $("font"),
   tooltip: $("tooltip"), toasts: $("toasts"), modalRoot: $("modalRoot"), drop: $("drop"),
-  codeHost: $("codeHost"), codeStatus: $("codeStatus"), toolbarWrap: document.querySelector(".toolbar-wrap"), tableBar: $("tableBar"), tablePop: $("tablePop"), linkCard: $("linkCard"),
+  codeHost: $("codeHost"), customHost: $("customHost"), codeStatus: $("codeStatus"), toolbarWrap: document.querySelector(".toolbar-wrap"), tableBar: $("tableBar"), tablePop: $("tablePop"), linkCard: $("linkCard"),
   docBar: $("docBar"), docText: $("docText"), docUnlock: $("docUnlock"), docOriginal: $("docOriginal"),
   btnRun: $("btnRun"), btnMd: $("btnMd"), heading: $("heading"), backlinks: $("backlinks"),
 };
@@ -124,6 +124,8 @@ const textToBlocks = (t) => (t === "" ? [] : t.split("\n").map((l) => ({
   kind: "p", align: "left", runs: l ? [{ text: l, b: false, i: false, u: false }] : [],
 })));
 const plainMode = () => isPlainNote(active());
+/** Éditeur d'extension affiché pour la note active ({ id, label… }) ou null (voir extensions.js). */
+const customEditorShown = () => (typeof extEditorShown === "function" ? extEditorShown() : null);
 const extOf = (p) => { const m = fileName(p).match(/\.([^.]+)$/); return m ? m[1].toLowerCase() : ""; };
 
 /** Adresse tapée par l'utilisateur -> lien utilisable (ou null). */
@@ -406,7 +408,9 @@ function buildCard(n) {
 }
 function fillCard(li, n) {
   li.querySelector(".c-title").textContent = n.title.trim() || "Sans titre";
-  li.querySelector(".c-prev").textContent = plain(n.blocks).slice(0, 140) || "Aucun contenu";
+  // fichier ouvert par l'éditeur d'une extension (diagramme…) : son nom plutôt que le texte brut (XML…)
+  const ed = isPlainNote(n) && typeof extEditorByExt === "function" ? extEditorByExt(noteExt(n)) : null;
+  li.querySelector(".c-prev").textContent = ed ? ed.label : plain(n.blocks).slice(0, 140) || "Aucun contenu";
   li.querySelector(".c-date").textContent = relTime(n.updated);
   const foot = li.querySelector(".c-foot");
   let badge = foot.querySelector(".c-file");
@@ -478,14 +482,20 @@ function showEditor(show) {
   if (!show) {
     el.chip.hidden = true;
     setSave(null);
-    el.codeHost.hidden = el.codeStatus.hidden = true;
-    el.sheet.classList.remove("code");
+    if (typeof extEditorClose === "function") extEditorClose();
+    el.codeHost.hidden = el.codeStatus.hidden = el.customHost.hidden = true;
+    el.sheet.classList.remove("code", "custom");
     el.page.classList.remove("code");
   }
 }
 function renderMeta() {
   const n = active();
   if (!n) return;
+  const custom = customEditorShown();
+  if (custom) {
+    el.meta.textContent = `Modifiée ${relTime(n.updated)} · ${custom.label}`;
+    return;
+  }
   if (isPlainNote(n)) {
     const lines = n.blocks.reduce((t, b) => t + (b.runs || []).map((r) => r.text).join("").split("\n").length, 0) || 1;
     el.meta.textContent = `Modifiée ${relTime(n.updated)} · ${noteLang(n).name} · ${lines} ligne${lines > 1 ? "s" : ""}`;
@@ -531,11 +541,15 @@ function checkEmpty() {
 function applyMode() {
   const n = active();
   const p = isPlainNote(n);
+  // fichier ouvert dans l'éditeur d'une extension (notes.editors) : il prend toute la place
+  const custom = p && !!customEditorShown();
   el.editor.hidden = p;
-  el.codeHost.hidden = !p;
-  el.codeStatus.hidden = !p;
+  el.codeHost.hidden = !p || custom;
+  el.codeStatus.hidden = !p || custom;
+  el.customHost.hidden = !custom;
   el.toolbarWrap.hidden = p;
   el.sheet.classList.toggle("code", p);
+  el.sheet.classList.toggle("custom", custom);
   el.page.classList.toggle("code", p);
   // Markdown : moins d'options (pas de couleurs, tailles, polices, souligné ni alignement)
   const md = isMdNote(n);
@@ -546,18 +560,20 @@ function applyMode() {
   el.btnMd.dataset.tip = md
     ? (MD_EXTS.includes(noteExt(n)) ? "Fichier Markdown (.md)" : "Écrite en Markdown — clic pour revenir au format de Notes (couleurs, tailles, polices…)")
     : "Écrire cette note en Markdown (moins d'options : gras, italique, titres, listes, liens, tableaux, code)";
-  const runnable = p && n && isRunnable(n);
+  const runnable = p && !custom && n && isRunnable(n);
   el.btnRun.hidden = !runnable;
   if (typeof syncConsole === "function") syncConsole(!!runnable);
   if (runnable) el.btnRun.dataset.tip = `Exécuter ${noteLang(n).name} (F5)`;
 }
 function renderNote(n, animate = true) {
   el.title.value = n.title;
+  // éditeur d'une extension pour ce type de fichier (ex. .drawio) ? Sinon, il est fermé.
+  const custom = typeof extEditorOpen === "function" && extEditorOpen(n, blocksText(n.blocks));
   applyMode();
   if (typeof emitExt === "function") emitExt("open", { id: n.id, title: n.title, path: n.path || null, ext: noteExt(n) });
   if (isPlainNote(n)) {
     el.editor.replaceChildren();
-    code.setText(blocksText(n.blocks), noteLang(n));
+    if (!custom) code.setText(blocksText(n.blocks), noteLang(n));
   } else el.editor.replaceChildren(blocksToDom(n.blocks || []));
   el.editor.contentEditable = n.readonly ? "false" : "true";
   el.toolbarWrap.classList.toggle("disabled", !!n.readonly);
@@ -630,19 +646,30 @@ function markDirty() {
   state.dirty = true;
   setSave("pending");
   clearTimeout(state.timer);
-  state.timer = setTimeout(flush, 450);
+  state.timer = setTimeout(() => flush({ editor: false }), 450);
 }
 
 function collect() {
   const n = active();
   if (!n) return null;
   n.title = el.title.value;
-  n.blocks = isPlainNote(n) ? textToBlocks(code.getText()) : domToBlocks(el.editor);
+  const custom = typeof extEditorText === "function" ? extEditorText(n) : null;
+  n.blocks = isPlainNote(n) ? textToBlocks(custom ?? code.getText()) : domToBlocks(el.editor);
   n.updated = Date.now();
   return n;
 }
 
-function flush() {
+/**
+ * Enregistre la note si elle a changé. L'éditeur d'une extension (notes.editors) peut d'abord
+ * envoyer ses dernières modifications (sa fonction flush), sauf avec { editor: false }
+ * (sauvegarde automatique, fenêtre qui perd le focus).
+ */
+function flush(opts) {
+  const wait = !(opts && opts.editor === false) && typeof extEditorFlush === "function" ? extEditorFlush() : null;
+  if (wait) return wait.then(() => flushNow());
+  return flushNow();
+}
+function flushNow() {
   clearTimeout(state.timer);
   if (!state.dirty) return state.queue;
   state.dirty = false;
@@ -684,9 +711,18 @@ async function newNote() {
   if (t.project) return projectNewFile(t);
   await createNote(t.ext === "txt" ? null : t.ext);
 }
+/** Nouveau fichier d'un type ajouté par une extension (notes.editors) : il reçoit son contenu de départ. */
+async function applyStarter(n) {
+  const text = typeof extEditorStarter === "function" ? extEditorStarter(noteExt(n)) : null;
+  if (!text || blocksText(n.blocks).trim() !== "") return n;
+  n.blocks = textToBlocks(text);
+  await invoke("update_note", { id: n.id, title: n.title, blocks: n.blocks });
+  return n;
+}
 async function createNote(ext) {
   try {
     const n = await invoke("create_note", { ext });
+    await applyStarter(n);
     if (state.settings.tab !== "notes") setTab("notes");
     state.notes.unshift(n);
     el.search.value = "";
@@ -769,9 +805,18 @@ async function receiveNote(n, fromDialog) {
   }
 }
 
-async function saveToDesktop() {
-  const n = active();
+async function saveToDesktop(opts) {
+  let n = active();
   if (!n) return;
+  // l'éditeur d'une extension envoie d'abord ses dernières modifications
+  if (!(opts && opts.editorFlushed) && typeof extEditorFlush === "function") {
+    const wait = extEditorFlush();
+    if (wait) {
+      await wait;
+      if (state.activeId !== n.id) return;
+      n = active();
+    }
+  }
   clearTimeout(state.timer);
   state.dirty = false;
   collect();
@@ -1961,7 +2006,17 @@ function renderCodeStatus() {
   $("csLang").querySelector(".cs-dot").style.background = `hsl(${langHue(lang.name)} 70% 60%)`;
   $("csLang").dataset.tip = n.path ? "Le langage dépend de l'extension du fichier" : "Changer de langage";
   $("csFile").textContent = n.path ? `.${extOf(n.path) || "sans extension"} · texte brut` : `.${n.ext} · pas encore enregistré`;
+  // fichier montré en texte alors qu'une extension sait l'ouvrir (ex. diagramme) : bouton pour y revenir
+  const ed = typeof extEditorAvailable === "function" ? extEditorAvailable(n) : null;
+  const b = $("csCustom");
+  b.hidden = !ed;
+  if (ed) {
+    b.innerHTML = `${svg("external")}<span></span>`;
+    b.querySelector("span").textContent = `Ouvrir avec « ${ed.label} »`;
+    b.dataset.tip = `Ouvrir ce fichier dans l'éditeur de l'extension « ${ed.ext.name} »`;
+  }
 }
+$("csCustom").addEventListener("click", () => { if (typeof extEditorReopen === "function") extEditorReopen(); });
 
 /* --- Changer le type d'une note pas encore enregistrée (texte, Markdown, Word, Python…) --- */
 const hasFormatting = (blocks) => (blocks || []).some((b) => b.kind !== "p" || b.align !== "left"
@@ -1991,6 +2046,7 @@ async function setNoteType(ext) {
   }
   try {
     const fresh = await invoke("set_note_ext", { id: n.id, ext });
+    await applyStarter(fresh);
     upsert(fresh);
     renderNote(fresh);
     updateCard(fresh.id);
@@ -2355,13 +2411,13 @@ document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const k = e.key.toLowerCase();
   if (e.shiftKey && k === "f" && typeof focusProjectSearch === "function") { e.preventDefault(); focusProjectSearch(); return; }
-  if (k === "g" && isPlainNote(active()) && !el.sheet.hidden) { e.preventDefault(); goToLine(); return; }
+  if (k === "g" && isPlainNote(active()) && !customEditorShown() && !el.sheet.hidden) { e.preventDefault(); goToLine(); return; }
   if (k === "n") { e.preventDefault(); newNote(); }
   else if (k === "o") { e.preventDefault(); openFile(); }
   else if (k === "s") { e.preventDefault(); saveToDesktop(); }
   else if (k === "k") { e.preventDefault(); if (state.activeId && !el.sheet.hidden) linkDialog(); }
   else if (k === ",") { e.preventDefault(); openSettings(); }
-  else if ((k === "f" || k === "h") && isPlainNote(active()) && !el.sheet.hidden && !e.defaultPrevented) { e.preventDefault(); code.openFind(k === "h"); }
+  else if ((k === "f" || k === "h") && isPlainNote(active()) && !customEditorShown() && !el.sheet.hidden && !e.defaultPrevented) { e.preventDefault(); code.openFind(k === "h"); }
   else if (["b", "i", "u"].includes(k) && (document.activeElement !== el.editor || plainMode() || (k === "u" && isMdNote(active())))) {
     e.preventDefault(); // pas de mise en forme dans le titre, la recherche ou un fichier brut
   }
@@ -2397,7 +2453,7 @@ el.chip.addEventListener("click", () => {
   const n = active();
   if (n && n.path) invoke("show_in_folder", { path: n.path }).catch((e) => toast(String(e), "error"));
 });
-window.addEventListener("blur", () => flush());
+window.addEventListener("blur", () => flush({ editor: false }));
 setInterval(() => {
   // rafraîchit les « il y a 5 min »
   el.notes.querySelectorAll(".card").forEach((li) => {

@@ -2,7 +2,8 @@
 
 /* ================== Types de fichiers ==================
    Fenêtre « Nouvelle note » : on choisit le type (texte, Markdown, Word, Python…)
-   avec une barre de recherche. Les plus utilisés sont en haut. */
+   avec une barre de recherche. Les plus utilisés sont en haut. Les extensions peuvent ajouter
+   des types (notes.editors : newFile), rangés juste après les plus utilisés. */
 
 const TYPES = [
   // ext, nom, description, mots pour la recherche
@@ -46,7 +47,12 @@ const typeOf = (ext) => TYPES.find((t) => t.ext === ext);
 /** Pastille colorée d'un type (comme les langages dans l'éditeur de code). */
 function typeBadge(t) {
   const colors = { docx: "#2b7cd3", xlsx: "#21a366", pptx: "#d35230", rtf: "#6a7bd8", txt: "var(--accent)", md: "#9aa0a6" };
-  const c = colors[t.ext] || `hsl(${langHue(NotesCode.byExt(t.ext).name)} 70% 60%)`;
+  const c = colors[t.ext] || t.color || `hsl(${langHue(NotesCode.byExt(t.ext).name)} 70% 60%)`;
+  // type ajouté par une extension (notes.editors) : son icône (<svg…> ou nom d'icône de Notes)
+  if (t.icon) {
+    const ic = /^\s*<svg[\s>]/i.test(t.icon) ? t.icon : typeof extSvg === "function" ? extSvg(t.icon) : "";
+    if (ic) return `<span class="ty-badge ty-ic" style="--c:${c}">${ic}</span>`;
+  }
   const label = { docx: "W", xlsx: "X", pptx: "P", rtf: "R", txt: "T", md: "M↓" }[t.ext] || t.ext.slice(0, 3).toUpperCase();
   return `<span class="ty-badge" style="--c:${c}">${esc(label)}</span>`;
 }

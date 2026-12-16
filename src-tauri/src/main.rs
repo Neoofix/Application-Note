@@ -599,6 +599,15 @@ fn fs_write_text(path: String, text: String) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|e| format!("Impossible d'écrire {path} : {e}"))
 }
 
+/// Fichier binaire (image exportée par une extension…) : notes.fs.writeBytes.
+#[tauri::command]
+fn fs_write_bytes(path: String, bytes: Vec<u8>) -> Result<(), String> {
+    if let Some(p) = Path::new(&path).parent() {
+        std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, bytes).map_err(|e| format!("Impossible d'écrire {path} : {e}"))
+}
+
 #[tauri::command]
 fn fs_copy(from: String, to: String) -> Result<(), String> {
     if let Some(p) = Path::new(&to).parent() {
@@ -1118,6 +1127,7 @@ fn main() {
             ext_guide,
             fs_read_text,
             fs_write_text,
+            fs_write_bytes,
             fs_copy,
             fs_exists,
             code_tools,

@@ -290,7 +290,7 @@ function remember(info) {
 /** Lance la note active ; `fenetre` : dans une vraie fenêtre de console Windows. */
 async function runCode(fenetre = false) {
   const n = active();
-  if (!n || !isPlainNote(n) || el.sheet.hidden) return;
+  if (!n || !isPlainNote(n) || el.sheet.hidden || customEditorShown()) return;
   if (!isRunnable(n)) { toast(`Notes ne sait pas lancer les fichiers ${noteLang(n).name}.`, "info"); return; }
   if (con.installing) { toast("Attends la fin de l'installation en cours.", "info"); return; }
   await flush();

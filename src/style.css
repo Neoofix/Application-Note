@@ -600,6 +600,15 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .sheet.code .title { font-size: 22px; }
 .sheet.code .meta { margin: 4px 0 12px; }
 #codeHost { position: relative; flex: 1; min-height: 0; border: 1px solid var(--line-2); border-radius: 14px; overflow: hidden; background: var(--code-bg); animation: fadeUp .3s var(--ease) both; }
+/* Éditeur d'une extension (notes.editors : diagrammes…) : toute la zone sous le titre */
+#customHost { position: relative; flex: 1; min-height: 0; border: 1px solid var(--line-2); border-radius: 14px; overflow: hidden; background: var(--surface); animation: fadeUp .3s var(--ease) both; }
+#customHost[hidden] { display: none; }
+.custom-editor { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.sheet.custom { padding-bottom: 18px; }
+.cs-custom { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--line-2); border-radius: 7px; background: transparent; color: var(--accent-text); font: inherit; cursor: pointer; }
+.cs-custom:hover { background: var(--accent-soft); }
+.cs-custom[hidden] { display: none; }
+.cs-custom .ic { width: 13px; height: 13px; }
 .code-scroll { display: flex; height: 100%; overflow: auto; }
 .code-scroll::-webkit-scrollbar { width: 12px; height: 12px; }
 .code-scroll::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
@@ -803,6 +812,7 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .tp-grid .tp-item { flex-direction: column; justify-content: center; height: 82px; gap: 5px; text-align: center; border: 1px solid var(--line); }
 .tp-grid .tp-item .tp-desc { display: none; }
 .tp-grid .ty-badge { width: 34px; height: 28px; font-size: 12px; border-radius: 8px; }
+.ty-badge.ty-ic > svg { width: 74%; height: 74%; }
 .tp-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
 .tp-item { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 10px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); text-align: left; }
 .tp-item:hover { background: var(--surface-2); }
@@ -1399,6 +1409,7 @@ html.notes-translucide .side-panel { background: color-mix(in srgb, var(--side) 
 /* Dans la zone principale (déjà teintée) : un simple voile, sinon les couches s'additionnent
    et l'éditeur de code ou la console redeviendraient opaques. */
 html.notes-translucide #codeHost,
+html.notes-translucide #customHost,
 html.notes-translucide .console { background: color-mix(in srgb, var(--code-bg) 40%, transparent); }
 html.notes-translucide .code-status,
 html.notes-translucide .note-status { background: color-mix(in srgb, var(--side) 50%, transparent); }

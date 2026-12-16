@@ -481,7 +481,7 @@ async function appendEntries(parent, entries, depth) {
   await Promise.all(pending);
 }
 function fileIcon(ext) {
-  const t = typeOf(ext);
+  const t = typeOf(ext) || (typeof extEditorType === "function" ? extEditorType(ext) : null);
   if (BINARY_EXT.has(ext)) return `<span class="fi bin">${svg("box")}</span>`;
   if (!t && !NotesCode.byExt(ext).id) return `<span class="fi">${svg("fileText")}</span>`;
   if (t && (t.ext === "txt" || t.ext === "md")) return `<span class="fi note">${svg("fileText")}</span>`;
@@ -897,6 +897,7 @@ async function projectNewFile(t) {
   try {
     const dir = t.dir || state.settings.project;
     const n = await invoke("project_new_file", { dir, name: t.name, ext: t.ext });
+    await applyStarter(n);
     proj.open.add(normPath(dir));
     saveOpen();
     if (state.settings.tab !== "projet") setTab("projet");
@@ -904,6 +905,7 @@ async function projectNewFile(t) {
     await openNoteQuiet(n);
     selectRow(rowOf(n.path));
     loadGraph();
+    if (customEditorShown()) return;
     if (isPlainNote(n)) code.focus(); else el.editor.focus();
   } catch (e) { toast(String(e), "error"); }
 }
