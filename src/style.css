@@ -1428,7 +1428,68 @@ html.light .ext-ic.mono { color: hsl(var(--h) 60% 38%); }
 .tour-dots i { width: 6px; height: 6px; border-radius: 6px; background: var(--line-2); transition: width .2s var(--ease), background .2s var(--ease); }
 .tour-dots i.on { width: 18px; background: var(--accent); }
 .tour-actions { display: flex; align-items: center; gap: 8px; }
+/* tutoriel : pendant une étape à faire, on clique à travers le voile (visite.js bloque hors de la zone éclairée) */
+.tour.interactive { pointer-events: none; }
+.tour.interactive .tour-card { pointer-events: auto; }
+.tour.interactive .tour-hole { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent), 0 0 0 9999px rgba(6, 6, 9, .55); animation: tourPulse 1.8s var(--ease) infinite; }
+@keyframes tourPulse { 50% { box-shadow: 0 0 0 2px var(--accent), 0 0 0 10px color-mix(in srgb, var(--accent) 12%, transparent), 0 0 0 9999px rgba(6, 6, 9, .55); } }
+.tour-todo { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; padding: 9px 11px; border-radius: 11px; background: var(--accent-soft); color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.45; }
+.tour-ok { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--accent); color: transparent; }
+.tour-ok svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.tour-todo.done { background: color-mix(in srgb, #22a35a 18%, transparent); }
+.tour-todo.done .tour-ok { background: #22a35a; border-color: #22a35a; color: #fff; }
+.tour-act[hidden] { display: none; }
+/* fenêtre « Découvrir Notes » */
+.discover { width: min(460px, 100%); text-align: center; }
+.discover .dc-ic { display: grid; place-items: center; width: 52px; height: 52px; margin: 0 auto 10px; border-radius: 16px; background: var(--accent-soft); color: var(--accent-text); }
+.discover .dc-ic svg.ic { width: 26px; height: 26px; }
+.discover p { margin-bottom: 14px; }
+.dc-list { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.dc-opt { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 14px; border-radius: 13px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); cursor: pointer; transition: border-color .15s var(--ease), transform .15s var(--ease); }
+.dc-opt:hover, .dc-opt:focus-visible { border-color: var(--accent); transform: translateY(-1px); outline: 0; }
+.dc-opt svg.ic { flex: none; width: 22px; height: 22px; color: var(--accent-text); }
+.dc-opt span { display: flex; flex-direction: column; gap: 2px; }
+.dc-opt b { font-size: 14.5px; }
+.dc-opt small { color: var(--muted); font-size: 12.5px; }
+.discover .d-actions { justify-content: center; }
+.s-discover { display: flex; gap: 8px; flex-wrap: wrap; }
 .tour-gap { flex: 1; }
+
+/* ================== Cloud et NAS (cloud.js) ================== */
+.cloud-dialog { width: min(640px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
+.cloud-dialog h3 { display: flex; align-items: center; gap: 9px; }
+.cloud-dialog h3 svg.ic { width: 22px; height: 22px; color: var(--accent-text); }
+.cloud-dialog .cl-body { overflow-y: auto; margin: 0 -6px; padding: 0 6px; min-height: 120px; }
+.cloud { display: flex; flex-direction: column; gap: 8px; }
+.cl-intro { margin: 0 0 4px; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+.cl-loading { display: flex; align-items: center; gap: 8px; padding: 18px 4px; font-size: 13px; }
+.cl-loading svg.ic { width: 16px; height: 16px; animation: spin 1s linear infinite; }
+.cl-sec { margin-top: 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.cl-list { display: flex; flex-direction: column; gap: 6px; }
+.cl-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.cl-item.off { background: transparent; border-style: dashed; }
+.cl-item .btn { flex: none; height: 32px; padding: 0 12px; font-size: 13px; }
+.cl-item .icon-btn { flex: none; }
+.cl-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cl-text b { font-size: 14px; }
+.cl-text small { color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.cl-item:not(.off) .cl-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-badge { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.cl-badge svg.ic { width: 18px; height: 18px; }
+.cl-none { padding: 12px; border-radius: 12px; border: 1px dashed var(--line-2); font-size: 13px; line-height: 1.5; }
+.cl-nas { display: flex; align-items: center; gap: 10px; }
+.cl-addr {
+  flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--surface-2);
+  color: var(--text); font-size: 13.5px; outline: 0;
+}
+.cl-addr:focus { border-color: var(--accent); background: var(--surface); }
+.cl-nas .btn { flex: none; height: 38px; }
+.cl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cl-chip { cursor: pointer; border-style: solid; }
+.cl-chip:hover { background: var(--surface-2); color: var(--text); }
+.cl-help { font-size: 12px; line-height: 1.5; }
+.cl-foot { display: flex; justify-content: flex-end; }
+.s-body .cloud { margin-top: 4px; }
 
 /* ================== Fenêtre transparente (extension « Fenêtre transparente », notes.window) ==================
    La fenêtre de Notes est créée transparente (tauri.conf.json) : sans cette classe, le fond opaque

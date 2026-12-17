@@ -1,6 +1,7 @@
 // Pas de console noire en version finale sous Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cloud;
 mod ext;
 mod md;
 mod office;
@@ -150,11 +151,33 @@ fn project_create(name: String, parent: Option<String>) -> Result<String, String
     project::create_project(parent.as_deref().map(Path::new), &name).map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Dossiers cloud (OneDrive, Google Drive, Dropbox, iCloud, Synology Drive…) et lecteurs réseau trouvés.
 #[tauri::command]
-async fn pick_folder(app: AppHandle, title: String) -> Option<String> {
-    app.dialog()
-        .file()
-        .set_title(title)
+async fn cloud_places() -> Vec<cloud::Place> {
+    cloud::places()
+}
+
+/// Connexion au dossier partagé d'un NAS (Synology, UGREEN…) : Windows demande le mot de passe.
+#[tauri::command]
+async fn cloud_connect_nas(window: WebviewWindow, address: String) -> Result<String, String> {
+    #[cfg(windows)]
+    let owner = window.hwnd().map(|h| h.0 as *mut core::ffi::c_void).unwrap_or(std::ptr::null_mut());
+    #[cfg(not(windows))]
+    let owner = {
+        let _ = &window;
+        std::ptr::null_mut()
+    };
+    cloud::connect_nas(owner, &address).map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn pick_folder(app: AppHandle, title: String, start: Option<String>) -> Option<String> {
+    let mut dialog = app.dialog().file().set_title(title);
+    // dossier de départ (cloud, NAS…) : `\\nas` montre les dossiers partagés du NAS
+    if let Some(dir) = start.filter(|d| !d.is_empty()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog
         .blocking_pick_folder()
         .and_then(|f| f.into_path().ok())
         .map(|p| p.to_string_lossy().into_owned())
@@ -1198,6 +1221,8 @@ fn main() {
             show_in_folder,
             pick_save_dir,
             pick_save_path,
+            cloud_places,
+            cloud_connect_nas,
             open_url,
             window_effect,
             open_web_window,

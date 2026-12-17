@@ -2132,6 +2132,7 @@ function openSettings(tab = "general") {
       <button class="s-tab" data-tab="general">${svg("sliders")}<span>Général</span></button>
       <button class="s-tab" data-tab="look">${svg("palette")}<span>Apparence</span></button>
       <button class="s-tab" data-tab="files">${svg("folder")}<span>Fichiers</span></button>
+      <button class="s-tab" data-tab="cloud">${svg("cloud")}<span>Cloud et NAS</span></button>
       <button class="s-tab" data-tab="code">${svg("code")}<span>Programmation</span></button>
       <button class="s-tab" data-tab="ext">${svg("puzzle")}<span>Extensions</span></button>
       <button class="s-tab" data-tab="updates">${svg("refresh")}<span>Mises à jour</span><span class="s-dot" hidden></span></button>
@@ -2143,6 +2144,8 @@ function openSettings(tab = "general") {
 
       <section data-panel="general">
         <h2>Général</h2>
+        <div class="s-row" id="sDiscover"><div><b>Découvrir Notes</b><small>Le tutoriel interactif crée un projet de démo et te fait tout essayer ; la visite rapide montre les boutons en une minute.</small></div>
+          <div class="s-discover"><button class="btn primary" data-discover="tuto">${svg("sparkle")}<span>Tutoriel</span></button><button class="btn" data-discover="tour">${svg("play")}<span>Visite rapide</span></button></div></div>
         <div class="s-row"><div><b>Confirmations et messages</b><small>Demander avant de supprimer et afficher les petites notifications.</small></div>${switchHtml("confirmations")}</div>
         <div class="s-row"><div><b>Correcteur d'orthographe</b><small>Souligne les fautes pendant que tu écris.</small></div>${switchHtml("spellcheck")}</div>
         <div class="s-row"><div><b>Nouvelles notes en Markdown</b><small>Les notes .txt sont écrites en Markdown (# titre, **gras**, - liste…) au lieu du format de Notes. Moins d'options, mais lisible partout. Chaque note peut changer avec le bouton M↓.</small></div>${switchHtml("markdown")}</div>
@@ -2177,6 +2180,11 @@ function openSettings(tab = "general") {
         <div class="s-info">${svg("info")}<span>Notes ouvre <b>tous les fichiers texte</b>, comme le Bloc-notes : .txt, .md, .json, .log, .csv, .ini, .py… Glisse-les dans la fenêtre, utilise « Ouvrir » ou fais clic droit › Ouvrir avec › Notes. Seuls les .txt gardent la mise en forme ; les autres fichiers restent du texte brut.</span></div>
       </section>
 
+      <section data-panel="cloud">
+        <h2>Cloud et NAS</h2>
+        <div id="sCloud"></div>
+      </section>
+
       <section data-panel="code">
         <h2>Programmation</h2>
         <div class="s-row"><div><b>Suggestions pendant la frappe</b><small>Propose les mots-clés, les noms déjà écrits et des modèles (for, if, def…). Tab ou Entrée pour accepter.</small></div>${switchHtml("autocomplete")}</div>
@@ -2202,7 +2210,7 @@ function openSettings(tab = "general") {
           <p>Une application de notes simple et jolie, par <b>Neoofix</b>.</p>
           <div class="discord">Discord · Neoofix</div>
           <p class="about-small">Un bug, une idée ? Écris-moi sur Discord.</p>
-          <button class="btn about-tour">${svg("sparkle")}<span>Revoir la visite guidée</span></button>
+          <button class="btn about-tour" data-discover="tuto">${svg("sparkle")}<span>Tutoriel interactif</span></button>
         </div>
       </section>
     </div>
@@ -2214,11 +2222,15 @@ function openSettings(tab = "general") {
     d.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== t; });
     if (t === "updates" && upd.status === "idle") checkUpdate(true);
     if (t === "files") refreshDefaultBox();
+    if (t === "cloud" && typeof renderCloud === "function") renderCloud(d.querySelector("#sCloud"), () => close());
     if (t === "code" && typeof refreshTools === "function") refreshTools();
     if (t === "ext" && typeof renderExtensions === "function") renderExtensions();
   };
   d.querySelectorAll(".s-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-  d.querySelector(".about-tour").addEventListener("click", () => { settingsPanel?.close?.(); setTimeout(startTour, 250); });
+  d.querySelectorAll("[data-discover]").forEach((b) => b.addEventListener("click", () => {
+    settingsPanel?.close?.();
+    setTimeout(b.dataset.discover === "tuto" ? startTutorial : startTour, 250);
+  }));
 
   // interrupteurs
   d.querySelectorAll(".switch").forEach((sw) => {
@@ -2509,7 +2521,7 @@ async function start() {
     await new Promise((r) => setTimeout(r, 450));
     if (boot.welcome) await showWelcome();
     // visite guidée : tout premier lancement, ou première ouverture d'une nouvelle version
-    if (boot.tour && typeof startTour === "function") await startTour({ update: boot.tour === "update" });
+    if (boot.tour && typeof startDiscovery === "function") await startDiscovery({ update: boot.tour === "update" });
     if (boot.defaultApp === false && state.settings.askDefault) await askDefaultApp();
   })();
   if (state.settings.autoUpdate) setTimeout(() => checkUpdate(false), 5000);
