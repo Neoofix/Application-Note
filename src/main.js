@@ -2167,6 +2167,7 @@ function openSettings(tab = "general") {
         <div class="s-row"><div><b>Largeur de la page</b></div>
           <div class="seg" data-key="pageWidth"><button data-v="normal">Normale</button><button data-v="large">Large</button><button data-v="full">Pleine</button></div></div>
         <div class="s-preview" id="sPreview"><b>Aperçu</b> — Voici à quoi ressemble ton texte, avec <a>un lien</a>.</div>
+        <div id="sLayout"></div>
       </section>
 
       <section data-panel="files">
@@ -2227,6 +2228,7 @@ function openSettings(tab = "general") {
     d.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== t; });
     if (t === "updates" && upd.status === "idle") checkUpdate(true);
     if (t === "files") refreshDefaultBox();
+    if (t === "look" && typeof renderLayoutSettings === "function") renderLayoutSettings(d.querySelector("#sLayout"));
     if (t === "cloud" && typeof renderCloud === "function") renderCloud(d.querySelector("#sCloud"), () => close());
     if (t === "code" && typeof refreshTools === "function") refreshTools();
     if (t === "ext" && typeof renderExtensions === "function") renderExtensions();
@@ -2534,7 +2536,8 @@ async function start() {
   if (typeof loadExtensions === "function") await loadExtensions();
   if (typeof initProjects === "function") initProjects();
   renderList(true);
-  const first = boot.opened ?? ((state.notes.find((n) => !inAnyProject(n)) || state.notes[0] || {}).id);
+  // sans fichier passé au lancement : la note de l'onglet actif au dernier lancement (onglets.js)
+  const first = boot.opened ?? ((typeof tabsStartNote === "function" && tabsStartNote()) || (state.notes.find((n) => !inAnyProject(n)) || state.notes[0] || {}).id);
   if (first) await selectNote(first, false);
   else showEditor(false);
   invoke("app_ready");

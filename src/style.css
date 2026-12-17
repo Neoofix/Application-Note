@@ -1639,6 +1639,120 @@ html.notes-translucide .focus-bar { --surface-2: var(--o-surface-2); --surface-3
 .dsc-copy.done { color: var(--accent); }
 .dsc-text { margin: 8px 0 0; max-height: 120px; overflow: auto; font: 12px/1.45 Consolas, monospace; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
 @media (max-width: 720px) { .ex-cols { grid-template-columns: 1fr; } }
+/* ================== Onglets des notes (onglets.js) ================== */
+.tabs-bar { display: flex; align-items: flex-end; height: 38px; flex: none; min-width: 0; padding: 0 10px; border-bottom: 1px solid var(--line); }
+.tabs-bar[hidden] { display: none; }
+.tabs-strip { display: flex; align-items: flex-end; gap: 2px; flex: 1; min-width: 0; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tabs-strip::-webkit-scrollbar { display: none; }
+.tab {
+  position: relative; display: flex; align-items: center; gap: 7px; flex: none; height: 32px; min-width: 0; max-width: 220px;
+  padding: 0 5px 0 10px; border-radius: 9px 9px 0 0; color: var(--muted); font-size: 12.5px; cursor: pointer; user-select: none;
+  transition: background .15s var(--ease), color .15s var(--ease);
+}
+.tab:hover { background: var(--surface-2); color: var(--text); }
+.tab.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.tab.on::before { content: ""; position: absolute; left: 9px; right: 9px; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); }
+.tab-ic { display: grid; place-items: center; flex: none; }
+.tab-ic .ty-badge { width: 22px; height: 18px; border-radius: 5px; font-size: 8.5px; }
+.tab-ic .fi svg.ic { width: 14px; height: 14px; }
+.tab-name { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.tab-dot.ring { background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.tab-x { display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); opacity: 0; transition: opacity .12s var(--ease), background .12s var(--ease); }
+.tab-x svg.ic { width: 13px; height: 13px; }
+.tab:hover .tab-x, .tab.on .tab-x, .tab-x.pin { opacity: 1; }
+.tab-x:hover { background: var(--surface-3); color: var(--text); }
+.tab-x.pin { color: var(--accent-text); }
+.tab.pinned .tab-name { max-width: 110px; }
+.tab.dragging { opacity: .7; background: var(--surface-3); z-index: 2; }
+body.tabs-dragging, body.tabs-dragging * { cursor: grabbing !important; }
+
+/* ================== Disposition de la fenêtre (disposition.js) ==================
+   La grille de .app est écrite par disposition.js (ordre et largeur des colonnes). */
+.app.lay .sidebar { position: relative; }
+.app.lay.side-hidden .sidebar { display: none; }
+.app.lay.side-right .sidebar { border-right: 0; border-left: 1px solid var(--line); }
+.lay-grip { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 4; }
+.lay-grip-side { right: -4px; }
+.app.side-right .lay-grip-side { right: auto; left: -4px; }
+.lay-grip:hover, .lay-grip.active { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+body.lay-resizing { user-select: none; cursor: ew-resize; }
+body.lay-resizing iframe { pointer-events: none; }
+.lay-handle { flex: none; width: 22px; height: 26px; color: var(--faint); cursor: grab; }
+.lay-handle svg.ic { width: 14px; height: 14px; }
+.brand .lay-handle { opacity: 0; transition: opacity .15s var(--ease); }
+.brand:hover .lay-handle, .lay-handle:focus-visible, .lay-handle[aria-expanded="true"] { opacity: 1; }
+.lay-side-btn { flex: none; margin-left: -8px; }
+.lay-side-btn.on { color: var(--muted); }
+.lay-fold.flip svg.ic { transform: scaleX(-1); }
+.con-head { cursor: default; }
+.con-head .lay-handle { margin-left: -8px; }
+
+/* éditeur + console : l'un sous l'autre, ou côte à côte (console à droite) */
+.lay-work { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.lay-work.con-right { flex-direction: row; }
+.lay-work.con-right > .page { min-width: 0; }
+.lay-work.con-right > .console { height: auto !important; min-height: 0; width: var(--lay-con-w, 440px); border-top: 0; border-left: 1px solid var(--line-2); }
+.lay-work.con-right > .console .con-grip { top: 0; bottom: 0; left: -4px; width: 8px; height: auto; cursor: ew-resize; }
+.console .con-grip:hover { background: linear-gradient(180deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+.lay-work.con-right > .console .con-grip:hover { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+/* console repliée : seulement son en-tête */
+.console.lay-min { height: auto !important; min-height: 0; }
+.console.lay-min > .con-out, .console.lay-min > .con-in { display: none; }
+.lay-work.con-right > .console.lay-min { width: 46px; }
+.lay-work.con-right > .console.lay-min .con-head { flex-direction: column; height: 100%; padding: 8px 0; gap: 6px; border-bottom: 0; }
+.lay-work.con-right > .console.lay-min .con-head > :not(.con-title):not(.lay-handle):not(.lay-fold) { display: none; }
+.lay-work.con-right > .console.lay-min .con-title { writing-mode: vertical-rl; }
+.lay-work.con-right > .console .con-head { min-width: 0; overflow: hidden; }
+/* console étroite (fenêtre petite, console à droite) : en-tête plus serré */
+.lay-work > .console { container-type: inline-size; }
+@container (max-width: 460px) {
+  .con-head { gap: 3px; padding-left: 10px; }
+  .con-head .con-state { display: none; }
+}
+@container (max-width: 360px) {
+  .con-head #conWin, .con-head #conCopy { display: none; }
+}
+
+/* panneau des extensions à gauche, ou replié */
+.app.panel-left .side-panel { border-left: 0; border-right: 1px solid var(--line-2); }
+.app.panel-left .side-panel-grip { left: auto; right: -4px; }
+.side-panel-head .lay-handle { margin-left: -10px; }
+.app.lay .side-panel.lay-min { width: 46px; cursor: pointer; }
+.side-panel.lay-min .side-panel-bodies, .side-panel.lay-min .side-panel-title, .side-panel.lay-min .side-panel-close { display: none; }
+.side-panel.lay-min .side-panel-head { flex-direction: column; height: auto; padding: 10px 0; gap: 8px; border-bottom: 0; }
+.side-panel.lay-min .side-panel-head .lay-handle { margin: 0; }
+
+/* déplacer une zone : repères et aperçu */
+body.lay-dragging, body.lay-dragging * { cursor: grabbing !important; user-select: none; }
+body.lay-dragging iframe { pointer-events: none; }
+.lay-dock { position: fixed; inset: 0; z-index: 80; pointer-events: none; }
+.lay-preview {
+  position: fixed; border: 2px solid var(--accent); border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  transition: left .14s var(--ease), top .14s var(--ease), width .14s var(--ease), height .14s var(--ease);
+}
+.lay-hint {
+  position: fixed; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 7px; padding: 7px 12px;
+  border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--muted);
+  font-size: 12.5px; font-weight: 600; box-shadow: var(--shadow); white-space: nowrap;
+}
+.lay-hint svg.ic { width: 16px; height: 16px; }
+.lay-hint.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.lay-ghost {
+  position: fixed; display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px;
+  background: var(--surface-3); color: var(--text); font-size: 12px; box-shadow: var(--shadow); white-space: nowrap;
+}
+.lay-ghost svg.ic { width: 13px; height: 13px; color: var(--accent-text); }
+html.notes-translucide :is(.lay-hint, .lay-ghost) { --surface-2: var(--o-surface-2); --surface-3: var(--o-surface-3); }
+#sLayout h4 { margin-top: 22px; }
+#sLayout .s-info svg.ic { vertical-align: -3px; }
+
+/* petite fenêtre : la grille reste dans la fenêtre */
+@media (max-width: 900px) {
+  .tab { max-width: 180px; }
+  .tab-name { max-width: 110px; }
+}
 
 /* ================== Fenêtre transparente (extension « Fenêtre transparente », notes.window) ==================
    La fenêtre de Notes est créée transparente (tauri.conf.json) : sans cette classe, le fond opaque
