@@ -2302,6 +2302,7 @@ function openSettings(tab = "general") {
   updBox = d.querySelector("#sUpd");
   settingsPanel = { showTab, close, dialog: d };
   if (typeof bindExtensionsPanel === "function") bindExtensionsPanel(d);
+  if (typeof focusSettings === "function") focusSettings(d);
   renderUpdate();
   showTab(tab);
   el.modalRoot.appendChild(back);

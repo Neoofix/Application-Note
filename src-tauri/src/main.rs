@@ -890,6 +890,15 @@ fn window_effect(window: tauri::WebviewWindow, effect: String, dark: Option<bool
     windows::set_effect(&window, windows::Effect::parse(&effect)?, dark.unwrap_or(true))
 }
 
+/// Plein écran de la fenêtre principale (mode focus de l'interface, F11).
+#[tauri::command]
+fn set_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Seule la fenêtre principale peut passer en plein écran.".into());
+    }
+    window.set_fullscreen(on).map_err(|e| e.to_string())
+}
+
 /// Fenêtre web séparée (`notes.browser.open` des extensions, ex. claude.ai) : https seulement,
 /// sans aucun accès aux commandes de Notes (voir `web.rs`). Asynchrone : créer une fenêtre
 /// depuis une commande synchrone bloque sous Windows.
@@ -1001,7 +1010,8 @@ fn open_and_notify(app: &AppHandle, path: &Path) {
 
 /// Note la taille et la position de la fenêtre (enregistrées à la fermeture).
 fn remember_window(window: &tauri::Window, save: bool) {
-    if window.label() != "main" || window.is_minimized().unwrap_or(true) {
+    // en plein écran (mode focus), on garde la taille d'avant
+    if window.label() != "main" || window.is_minimized().unwrap_or(true) || window.is_fullscreen().unwrap_or(false) {
         return;
     }
     let Some(db) = window.try_state::<Db>() else { return };
@@ -1225,6 +1235,7 @@ fn main() {
             cloud_connect_nas,
             open_url,
             window_effect,
+            set_fullscreen,
             open_web_window,
             close_web_window,
             default_app_status,
