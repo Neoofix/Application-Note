@@ -1,5 +1,8 @@
 //! Mises à jour : lit la dernière release publiée sur GitHub,
 //! télécharge l'installeur et le lance.
+//! Programme bêta (réglage `beta`) : les préversions publiées (« pre-release ») comptent aussi.
+//! Les brouillons ne sont jamais lisibles par l'appli (il faudrait un jeton GitHub, qui ne doit
+//! jamais être mis dans Notes).
 
 use std::fs;
 use std::io::{Read, Write};
@@ -22,11 +25,20 @@ pub struct UpdateInfo {
     pub page: String,
     pub url: Option<String>,
     pub size: u64,
+    /// La version proposée est une préversion (programme bêta).
+    pub prerelease: bool,
+    /// La version installée est plus récente que la dernière version proposée
+    /// (préversion installée puis sortie du programme bêta) : on propose seulement de revenir.
+    pub newer_installed: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Debug)]
 struct Release {
     tag_name: String,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    draft: bool,
     #[serde(default)]
     body: Option<String>,
     html_url: String,
@@ -36,7 +48,7 @@ struct Release {
     assets: Vec<Asset>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Debug)]
 struct Asset {
     name: String,
     browser_download_url: String,
@@ -51,7 +63,7 @@ pub struct Progress {
 
 /// `timeout` : durée maximale de toute la requête (None pour un téléchargement : on surveille
 /// seulement la connexion et chaque lecture, une connexion lente n'est pas coupée).
-fn agent(timeout: Option<u64>) -> ureq::Agent {
+pub(crate) fn agent(timeout: Option<u64>) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     ureq::Agent::config_builder()
         // TLS de Windows (SChannel) et certificats du système
@@ -104,10 +116,30 @@ pub fn per_machine() -> bool {
         .any(|dir| !dir.is_empty() && exe.starts_with(&dir.to_lowercase()))
 }
 
-pub fn check(current: &str) -> Result<UpdateInfo, String> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+/// Clé de tri d'une version : numéros, puis une version finale passe devant une préversion
+/// du même numéro (1.7.0 > 1.7.0-beta.2 > 1.7.0-beta.1).
+fn version_key(tag: &str) -> Option<((u64, u64, u64), bool, Vec<u64>)> {
+    let core = parse_version(tag)?;
+    let t = tag.trim().trim_start_matches(['v', 'V']);
+    let suffix = t.split_once('-').map(|(_, s)| s.split('+').next().unwrap_or("")).unwrap_or("");
+    let nums = suffix.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).filter_map(|x| x.parse().ok()).collect();
+    Some((core, suffix.is_empty(), nums))
+}
+
+/// Release à proposer : la plus haute version publiée (jamais un brouillon), préversions
+/// comprises seulement pour le programme bêta. Les tags illisibles sont ignorés.
+fn pick(releases: &[Release], beta: bool) -> Option<&Release> {
+    releases
+        .iter()
+        .filter(|r| !r.draft && (beta || !r.prerelease))
+        .filter_map(|r| version_key(&r.tag_name).map(|k| (k, r)))
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, r)| r)
+}
+
+fn get_json(url: &str) -> Result<String, String> {
     let mut res = match agent(Some(20))
-        .get(&url)
+        .get(url)
         .header("User-Agent", "Notes-app")
         .header("Accept", "application/vnd.github+json")
         .call()
@@ -119,9 +151,23 @@ pub fn check(current: &str) -> Result<UpdateInfo, String> {
         }
         Err(e) => return Err(net_error(&e, "Impossible de vérifier les mises à jour")),
     };
-    let body = res.body_mut().read_to_string().map_err(|e| format!("Réponse de GitHub incomplète ({e}) : réessaie."))?;
-    let rel: Release = serde_json::from_str(&body).map_err(|e| format!("Réponse de GitHub illisible : {e}"))?;
+    res.body_mut().read_to_string().map_err(|e| format!("Réponse de GitHub incomplète ({e}) : réessaie."))
+}
 
+/// Vérifie s'il y a une nouvelle version (`beta` : préversions comprises).
+pub fn check(current: &str, beta: bool) -> Result<UpdateInfo, String> {
+    let rel = if beta {
+        let body = get_json(&format!("https://api.github.com/repos/{REPO}/releases?per_page=20"))?;
+        let list: Vec<Release> = serde_json::from_str(&body).map_err(|e| format!("Réponse de GitHub illisible : {e}"))?;
+        pick(&list, true).cloned().ok_or("Aucune version publiée n'a été trouvée sur GitHub (ni version finale, ni préversion).")?
+    } else {
+        let body = get_json(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?;
+        serde_json::from_str::<Release>(&body).map_err(|e| format!("Réponse de GitHub illisible : {e}"))?
+    };
+    Ok(info_for(rel, current))
+}
+
+fn info_for(rel: Release, current: &str) -> UpdateInfo {
     // installation automatique sous Windows seulement : ailleurs (macOS, Linux), l'interface
     // propose « Télécharger sur GitHub » (page de la release)
     let wanted = if per_machine() { ".msi" } else { "-setup.exe" };
@@ -132,23 +178,24 @@ pub fn check(current: &str) -> Result<UpdateInfo, String> {
         .find(|a| a.name.to_lowercase().ends_with(wanted))
         .or_else(|| rel.assets.iter().filter(|_| cfg!(windows)).find(|a| a.name.to_lowercase().ends_with("-setup.exe")));
 
-    let available = match (parse_version(&rel.tag_name), parse_version(current)) {
-        (Some(l), Some(c)) => l > c,
-        _ => false,
-    };
+    let (latest, installed) = (version_key(&rel.tag_name), version_key(current));
+    let available = matches!((&latest, &installed), (Some(l), Some(c)) if l > c);
+    let newer_installed = matches!((&latest, &installed), (Some(l), Some(c)) if l < c);
     if let Some(a) = asset {
         *EXPECTED.lock().unwrap_or_else(|e| e.into_inner()) = Some((a.browser_download_url.clone(), a.size));
     }
-    Ok(UpdateInfo {
+    UpdateInfo {
         current: current.to_string(),
         latest: rel.tag_name.trim_start_matches(['v', 'V']).to_string(),
         available,
+        prerelease: rel.prerelease,
+        newer_installed,
+        url: asset.map(|a| a.browser_download_url.clone()),
+        size: asset.map_or(0, |a| a.size),
         notes: rel.body.unwrap_or_default(),
         date: rel.published_at,
         page: rel.html_url,
-        url: asset.map(|a| a.browser_download_url.clone()),
-        size: asset.map_or(0, |a| a.size),
-    })
+    }
 }
 
 /// Télécharge l'installeur dans le dossier temporaire ; `progress` reçoit (fait, total).
@@ -261,6 +308,52 @@ mod tests {
         assert_eq!(parse_version("1.10.0-beta"), Some((1, 10, 0)));
         assert!(parse_version("v1.10.0") > parse_version("1.9.9"));
         assert_eq!(parse_version("abc"), None);
+    }
+
+    fn rel(tag: &str, prerelease: bool, draft: bool) -> Release {
+        Release { tag_name: tag.into(), prerelease, draft, body: None, html_url: String::new(), published_at: None, assets: Vec::new() }
+    }
+
+    #[test]
+    fn choix_de_la_version() {
+        let list = vec![
+            rel("v1.6.0", false, false),
+            rel("v1.7.0-beta.1", true, false),
+            rel("v1.7.0-beta.2", true, false),
+            rel("v1.8.0", false, true), // brouillon : jamais
+            rel("nimporte", false, false),
+            rel("v1.5.9", false, false),
+        ];
+        assert_eq!(pick(&list, false).unwrap().tag_name, "v1.6.0");
+        assert_eq!(pick(&list, true).unwrap().tag_name, "v1.7.0-beta.2");
+        // la version finale passe devant ses préversions
+        let mut l2 = list.clone();
+        l2.push(rel("v1.7.0", false, false));
+        assert_eq!(pick(&l2, true).unwrap().tag_name, "v1.7.0");
+        assert_eq!(pick(&l2, false).unwrap().tag_name, "v1.7.0");
+        assert!(pick(&[rel("abc", false, false), rel("v2.0.0", true, true)], true).is_none());
+        // ordre des clés
+        assert!(version_key("1.7.0-beta.10") > version_key("1.7.0-beta.9"));
+        assert!(version_key("1.7.0") > version_key("1.7.0-rc.1"));
+        // préversions numériques (seules acceptées par l'installeur MSI)
+        assert!(version_key("1.7.0-2") > version_key("1.7.0-1"));
+        assert!(version_key("1.7.0") > version_key("1.7.0-2"));
+        assert!(version_key("1.7.0-1") > version_key("1.6.9"));
+        assert!(version_key("v1.10.0") > version_key("1.9.9"));
+    }
+
+    #[test]
+    fn preversion_installee_puis_sortie_du_programme() {
+        // installée : préversion 1.7.0-beta.2 ; dernière stable : 1.6.0 → rien à installer, mais on le signale
+        let i = info_for(rel("v1.6.0", false, false), "1.7.0-beta.2");
+        assert!(!i.available && i.newer_installed && !i.prerelease);
+        let i = info_for(rel("v1.7.0-beta.2", true, false), "1.6.0");
+        assert!(i.available && !i.newer_installed && i.prerelease);
+        assert_eq!(i.latest, "1.7.0-beta.2");
+        let i = info_for(rel("v1.7.0", false, false), "1.7.0-beta.2");
+        assert!(i.available);
+        let i = info_for(rel("v1.6.0", false, false), "1.6.0");
+        assert!(!i.available && !i.newer_installed);
     }
 
     #[test]

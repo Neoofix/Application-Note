@@ -1,6 +1,7 @@
 // Pas de console noire en version finale sous Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bug;
 mod cloud;
 mod ext;
 mod md;
@@ -915,10 +916,63 @@ fn make_default_app() -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn check_update() -> Result<update::UpdateInfo, String> {
-    tauri::async_runtime::spawn_blocking(|| update::check(env!("CARGO_PKG_VERSION")))
+async fn check_update(db: State<'_, Db>, beta: Option<bool>) -> Result<update::UpdateInfo, String> {
+    // l'interface donne le réglage tout de suite (il est enregistré un peu après)
+    let beta = beta.unwrap_or_else(|| lock(&db).data.settings.beta);
+    tauri::async_runtime::spawn_blocking(move || update::check(env!("CARGO_PKG_VERSION"), beta))
         .await
         .map_err(|e| e.to_string())?
+}
+
+fn crash_log(app: &AppHandle) -> String {
+    let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
+    bug::log_tail(&dir.join("plantages.log"))
+}
+
+/// « Signaler un bug » : envoi possible ? + fin du journal des plantages (chemins masqués).
+#[tauri::command]
+fn bug_report_status(app: AppHandle) -> bug::Status {
+    bug::Status { webhook: bug::webhook().is_some(), log: crash_log(&app) }
+}
+
+/// Le formulaire « Signaler un bug » est visible : les fichiers déposés lui sont envoyés.
+#[tauri::command]
+fn bug_drop_mode(mode: State<bug::DropMode>, on: bool) {
+    mode.set(on);
+}
+
+/// Capture d'écran déposée sur le formulaire : lue en `data:image/…;base64,…`.
+#[tauri::command]
+fn bug_read_image(path: String) -> Result<String, String> {
+    bug::read_image(Path::new(&path))
+}
+
+/// Texte complet du rapport (bouton « Copier le rapport »).
+#[tauri::command]
+fn bug_report_text(report: bug::Report) -> String {
+    bug::report_text(&report, env!("CARGO_PKG_VERSION"))
+}
+
+#[tauri::command]
+async fn send_bug_report(app: AppHandle, report: bug::Report) -> Result<(), String> {
+    let log = if report.log { crash_log(&app) } else { String::new() };
+    tauri::async_runtime::spawn_blocking(move || bug::send(&report, env!("CARGO_PKG_VERSION"), &log))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Enregistre le rapport en .zip (texte, captures, journal) là où l'utilisateur le choisit.
+#[tauri::command]
+async fn save_bug_report(app: AppHandle, report: bug::Report) -> Result<Option<String>, String> {
+    let log = if report.log { crash_log(&app) } else { String::new() };
+    let mut dialog = app.dialog().file().set_title("Enregistrer le rapport").set_file_name("Rapport Notes.zip").add_filter("Archive .zip", &["zip"]);
+    if let Some(d) = dirs::desktop_dir() {
+        dialog = dialog.set_directory(d);
+    }
+    let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    bug::save_zip(&path, &report, env!("CARGO_PKG_VERSION"), &log)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -1106,6 +1160,7 @@ fn main() {
             app.manage(startup);
             app.manage(run::Runner::default());
             app.manage(DropTarget::default());
+            app.manage(bug::DropMode::default());
 
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
@@ -1132,6 +1187,12 @@ fn main() {
             }
             // glisser-déposer de fichiers .txt dans la fenêtre
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                // formulaire « Signaler un bug » affiché : les images déposées vont aux captures
+                if window.app_handle().try_state::<bug::DropMode>().is_some_and(|m| m.on()) {
+                    let list: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                    let _ = window.app_handle().emit("bug-dropped", list);
+                    return;
+                }
                 // déposés sur l'arbre d'un projet : copiés dans le dossier visé
                 let target = window.app_handle().try_state::<DropTarget>().and_then(|t| t.0.lock().ok()?.take());
                 if let Some(dir) = target.filter(|d| Path::new(d).is_dir()) {
@@ -1230,6 +1291,12 @@ fn main() {
             default_app_status,
             make_default_app,
             check_update,
+            bug_report_status,
+            bug_report_text,
+            bug_drop_mode,
+            bug_read_image,
+            send_bug_report,
+            save_bug_report,
             install_update
         ])
         .build(tauri::generate_context!())

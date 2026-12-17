@@ -74,6 +74,8 @@ pub struct Settings {
     pub ask_default: bool,
     /// « Enregistrer » demande où créer le fichier d'une nouvelle note.
     pub ask_save_path: bool,
+    /// Programme bêta : les préversions publiées sont proposées comme mises à jour.
+    pub beta: bool,
     /// Chercher une mise à jour au démarrage.
     pub auto_update: bool,
     /// Les nouvelles notes .txt sont écrites en Markdown.
@@ -107,6 +109,7 @@ impl Default for Settings {
             save_dir: None,
             ask_default: true,
             ask_save_path: true,
+            beta: false,
             auto_update: true,
             markdown: false,
             autocomplete: true,
