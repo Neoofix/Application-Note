@@ -12,11 +12,15 @@ const GS_SETTINGS = [
   ["general", "Confirmations et messages", "cloche notifications"],
   ["general", "Correcteur d'orthographe", "orthographe fautes"],
   ["general", "Nouvelles notes en Markdown", "md"],
+  ["general", "Refermer les notes verrouillées", "verrou mot de passe chiffrement minutes"],
+  ["general", "Garder Notes dans la zone de notification", "rappels icône barre des tâches tray"],
   ["look", "Thème", "sombre clair mode nuit"],
   ["look", "Couleur principale", "accent couleur boutons"],
   ["look", "Taille du texte", "police taille"],
   ["look", "Police par défaut", "font"],
   ["look", "Largeur de la page", "page large pleine"],
+  ["look", "Onglets des notes", "tabs ctrl+tab"],
+  ["look", "Disposition par défaut", "zones barre latérale console panneau déplacer rétablir"],
   ["look", "Mode focus", "concentration plein écran f11"],
   ["look", "Passer en mode focus", "concentration f11 essayer"],
   ["look", "Plein écran", "mode focus"],
@@ -35,9 +39,11 @@ const GS_SETTINGS = [
   ["code", "Compilateurs et interpréteurs", "outils python java gcc node"],
   ["ext", "Extensions", "modules plugins thèmes"],
   ["updates", "Rechercher au démarrage", "mises à jour version"],
+  ["updates", "Programme bêta", "préversion testeur beta"],
+  ["bug", "Signaler un bug", "report problème idée discord capture"],
   ["about", "À propos", "version discord"],
 ];
-const GS_TABS = { general: "Général", look: "Apparence", files: "Fichiers", cloud: "Cloud et NAS", code: "Programmation", ext: "Extensions", updates: "Mises à jour", about: "À propos" };
+const GS_TABS = { general: "Général", look: "Apparence", files: "Fichiers", cloud: "Cloud et NAS", code: "Programmation", ext: "Extensions", updates: "Mises à jour", bug: "Signaler un bug", about: "À propos" };
 const GS_CACHE = "notes.recherche.reglages";
 
 /** Réglages : liste ci-dessus + lignes vraiment vues dans les Paramètres (extensions, nouveaux réglages…). */
@@ -125,7 +131,7 @@ function gsNotes(terms, limit) {
   const hits = [];
   for (const n of notes) {
     const title = n.title.trim() || "Sans titre";
-    const body = plain(n.blocks);
+    const body = n.sealed ? "" : plain(n.blocks); // note verrouillée : jamais son contenu
     if (!gsHas(title + " " + body + " " + (n.path ? fileName(n.path) : ""), terms)) continue;
     const inTitle = gsHas(title, terms);
     hits.push({ n, score: (fold(title).startsWith(terms[0]) ? 0 : inTitle ? 1 : 2), snip: inTitle ? "" : gsSnippet(body, terms) });
