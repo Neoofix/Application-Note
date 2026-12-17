@@ -1667,8 +1667,7 @@ html.notes-translucide .focus-bar { --surface-2: var(--o-surface-2); --surface-3
 .tab.dragging { opacity: .7; background: var(--surface-3); z-index: 2; }
 body.tabs-dragging, body.tabs-dragging * { cursor: grabbing !important; }
 
-/* ================== Disposition de la fenêtre (disposition.js) ==================
-   La grille de .app est écrite par disposition.js (ordre et largeur des colonnes). */
+/* ================== Disposition de la fenêtre (disposition.js) ===========   La grille de .app est écrite par disposition.js (ordre et largeur des colonnes). */
 .app.lay .sidebar { position: relative; }
 .app.lay.side-hidden .sidebar { display: none; }
 .app.lay.side-right .sidebar { border-right: 0; border-left: 1px solid var(--line); }
@@ -1753,6 +1752,61 @@ html.notes-translucide :is(.lay-hint, .lay-ghost) { --surface-2: var(--o-surface
   .tab { max-width: 180px; }
   .tab-name { max-width: 110px; }
 }
+=======
+/* ================== Rappels et notes verrouillées (rappels.js, chiffre.js) ================== */
+.c-remind, .c-lock { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-text); font-weight: 600; font-size: 10.5px; }
+.c-remind svg.ic, .c-lock svg.ic { width: 12px; height: 12px; stroke-width: 2.2; }
+.c-lock { order: -1; }
+.card.sealed .c-prev { font-style: italic; color: var(--faint); }
+.remind-dialog, .reminders-dialog, .lock-dialog { width: min(480px, 100%); }
+.rm-note { margin: -6px 0 12px; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-quick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.rm-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); text-align: left; transition: border-color .15s var(--ease), background .15s var(--ease); }
+.rm-chip:hover, .rm-chip:focus-visible { border-color: var(--accent); background: var(--accent-soft); outline: 0; }
+.rm-chip b { font-weight: 600; font-size: 13px; }
+.rm-chip small { color: var(--muted); font-size: 11.5px; }
+.remind-dialog .field input[type="datetime-local"] { color-scheme: light dark; }
+.remind-dialog .select.boxed { display: flex; width: 100%; height: 40px; }
+.remind-dialog .select.boxed select { width: 100%; }
+.rm-list { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow: auto; margin: 4px 0 8px; }
+.rm-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 11px; background: var(--surface-2); }
+.rm-when { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 150px; font-size: 12.5px; }
+.rm-when svg.ic { width: 15px; height: 15px; color: var(--accent-text); }
+.rm-when small { color: var(--muted); }
+.rm-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rm-empty { display: flex; align-items: center; gap: 10px; padding: 18px 12px; color: var(--muted); font-size: 13px; }
+.rm-foot { margin: 6px 0 0; color: var(--faint); font-size: 12px; }
+.toast.reminder { align-items: flex-start; }
+.toast.reminder .t-text { display: flex; flex-direction: column; gap: 2px; min-width: 150px; }
+.toast.reminder .t-text small { color: var(--muted); font-size: 12px; }
+.toast.reminder .t-close { width: 26px; height: 26px; }
+.toast.reminder .t-act { white-space: nowrap; }
+.lk-intro { color: var(--muted); font-size: 13px; line-height: 1.45; margin: -4px 0 2px; }
+.lk-meter { display: grid; grid-template-columns: repeat(4, 1fr) auto; align-items: center; gap: 5px; margin-top: 8px; }
+.lk-meter span { height: 5px; border-radius: 3px; background: var(--surface-3); transition: background .2s var(--ease); }
+.lk-meter em { font-style: normal; font-size: 11.5px; color: var(--muted); margin-left: 6px; }
+.lk-meter[data-level="0"] span:nth-child(-n+1), .lk-meter[data-level="1"] span:nth-child(-n+1) { background: var(--danger); }
+.lk-meter[data-level="2"] span:nth-child(-n+2) { background: #e0a030; }
+.lk-meter[data-level="3"] span:nth-child(-n+3), .lk-meter[data-level="4"] span:nth-child(-n+4) { background: var(--ok); }
+.lk-warn { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 11px 12px; border-radius: 11px; background: var(--danger-soft); color: var(--text); font-size: 12.5px; line-height: 1.45; }
+.lk-warn svg.ic { width: 17px; height: 17px; flex: none; color: var(--danger); margin-top: 1px; }
+.lk-err { min-height: 18px; margin-top: 8px; color: var(--danger); font-size: 12.5px; }
+.lock-panel { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 56px 20px 40px; }
+.lock-panel[hidden] { display: none; }
+.lp-ic { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; background: var(--accent-soft); color: var(--accent-text); margin-bottom: 6px; }
+.lp-ic svg.ic { width: 30px; height: 30px; }
+.lock-panel h3 { margin: 0; font-family: var(--display); font-size: 20px; }
+.lock-panel p { margin: 0; color: var(--muted); }
+.lp-form { display: flex; gap: 8px; margin-top: 14px; width: min(380px, 100%); }
+.lp-pw { flex: 1; height: 40px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); font-size: 14px; outline: 0; }
+.lp-pw:focus { border-color: var(--accent); background: var(--surface); }
+.lp-err { min-height: 18px; color: var(--danger); font-size: 12.5px; }
+.lp-help { max-width: 420px; color: var(--faint); font-size: 12px; line-height: 1.45; }
+.sheet.sealed .backlinks { display: none; }
+.seal-bar { display: flex; align-items: center; gap: 9px; margin: 4px 0 10px; padding: 7px 8px 7px 12px; border-radius: 11px; background: var(--accent-soft); color: var(--text); font-size: 12.5px; }
+.seal-bar[hidden] { display: none; }
+.seal-bar svg.ic { width: 15px; height: 15px; flex: none; color: var(--accent-text); }
+.seal-bar .sb-text { flex: 1; }
 
 /* ================== Fenêtre transparente (extension « Fenêtre transparente », notes.window) ==================
    La fenêtre de Notes est créée transparente (tauri.conf.json) : sans cette classe, le fond opaque

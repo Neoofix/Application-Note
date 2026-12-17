@@ -2,12 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bug;
+mod chiffre;
 mod cloud;
 mod export;
 mod ext;
 mod md;
 mod office;
 mod project;
+mod rappels;
 mod run;
 mod store;
 mod txt;
@@ -35,8 +37,8 @@ struct Startup {
     welcome: Mutex<bool>,
     /// Visite guidée à montrer : "first" (tout premier lancement) ou "update" (nouvelle version).
     tour: Mutex<Option<&'static str>>,
-    /// L'interface a appelé `boot` : un fichier ouvert depuis le Finder (macOS) peut lui être envoyé.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// L'interface a appelé `boot` : un fichier ouvert depuis le Finder (macOS) peut lui être envoyé,
+    /// et les rappels manqués pendant que Notes était fermée lui sont montrés.
     booted: Mutex<bool>,
 }
 
@@ -691,6 +693,234 @@ fn install_tool(app: AppHandle, id: String) -> Result<(), String> {
 fn get_note(db: State<Db>, id: u64) -> Result<Note, String> {
     let mut store = lock(&db);
     let note = store.refresh_from_disk(id)?;
+    store.touch(id);
+    persist(&store)?;
+    Ok(note)
+}
+
+/* ------------------------------ rappels ------------------------------ */
+
+/// Met un rappel sur une note (`at` en ms ; None = retirer). `repeat` : "day" ou "week".
+#[tauri::command]
+fn set_reminder(db: State<Db>, id: u64, at: Option<i64>, repeat: Option<String>) -> Result<Note, String> {
+    let remind = at.map(|at| rappels::Reminder::new(at, repeat)).transpose()?;
+    let mut store = lock(&db);
+    let note = store.set_reminder(id, remind)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+/// La zone de notification est-elle prise en charge (Windows, macOS) ?
+#[tauri::command]
+fn tray_supported() -> bool {
+    cfg!(any(windows, target_os = "macos"))
+}
+
+/// Toutes les 20 secondes : rappels arrivés à l'heure, notes verrouillées à refermer.
+fn watch(app: AppHandle) {
+    // on attend l'interface : un rappel manqué pendant que Notes était fermée lui est aussi montré
+    for _ in 0..60 {
+        if *app.state::<Startup>().booted.lock().unwrap_or_else(|e| e.into_inner()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    loop {
+        let now = store::now_ms();
+        let (fired, relocked) = {
+            let db = app.state::<Db>();
+            let mut store = lock(&db);
+            let fired = rappels::due(&mut store.data.notes, now);
+            if !fired.is_empty() {
+                let _ = store.save();
+            }
+            (fired, store.relock_idle(now))
+        };
+        for id in relocked {
+            let _ = app.emit_to("main", "note-relocked", id);
+        }
+        if !fired.is_empty() {
+            remind(&app, &fired);
+        }
+        std::thread::sleep(Duration::from_secs(20));
+    }
+}
+
+/// Notification du système + message dans Notes ; la fenêtre réduite clignote dans la barre des tâches.
+fn remind(app: &AppHandle, fired: &[rappels::Fired]) {
+    use tauri_plugin_notification::NotificationExt;
+    for f in fired {
+        let body = if f.missed { "Rappel manqué pendant que Notes était fermée." } else { "Rappel de Notes" };
+        let _ = app.notification().builder().title(&f.title).body(body).show();
+    }
+    let _ = app.emit_to("main", "reminders", fired);
+    if let Some(w) = app.get_webview_window("main") {
+        if w.is_visible().unwrap_or(false) && (!w.is_focused().unwrap_or(false) || w.is_minimized().unwrap_or(false)) {
+            let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+        }
+    }
+}
+
+/// Fenêtre principale remise au premier plan (icône de la zone de notification…).
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+const TRAY: &str = "notes";
+
+/// Cache la fenêtre principale si Notes doit rester dans la zone de notification.
+#[cfg(any(windows, target_os = "macos"))]
+fn hide_to_tray(app: &AppHandle) -> bool {
+    let on = app.try_state::<Db>().is_some_and(|db| lock(&db).data.settings.tray);
+    if !on || app.tray_by_id(TRAY).is_none() {
+        return false;
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    true
+}
+
+/// Fenêtre cachée dans la zone de notification : les notes verrouillées ouvertes se referment
+/// (l'interface le fait elle-même après avoir enregistré ; ceci au cas où elle ne répondrait pas).
+#[cfg(any(windows, target_os = "macos"))]
+fn relock_later(app: AppHandle) {
+    let _ = std::thread::Builder::new().name("reverrouillage".into()).spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        let Some(db) = app.try_state::<Db>() else { return };
+        let ids = lock(&db).relock_all();
+        for id in ids {
+            let _ = app.emit_to("main", "note-relocked", id);
+        }
+    });
+}
+
+/// Fermeture de la fenêtre demandée par l'interface (après avoir enregistré) : vrai = Notes reste
+/// ouverte dans la zone de notification (fenêtre cachée), l'interface annule alors la fermeture.
+#[tauri::command]
+fn close_to_tray(app: AppHandle) -> bool {
+    #[cfg(any(windows, target_os = "macos"))]
+    return hide_to_tray(&app);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+/// Icône de Notes dans la zone de notification (réglage « Garder Notes dans la zone de
+/// notification ») : clic = ouvrir, menu = Ouvrir / Quitter. Windows et macOS seulement.
+#[cfg(any(windows, target_os = "macos"))]
+fn set_tray(app: &AppHandle, on: bool) {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    if !on {
+        let _ = app.remove_tray_by_id(TRAY);
+        return;
+    }
+    if app.tray_by_id(TRAY).is_some() {
+        return;
+    }
+    let (Ok(open), Ok(quit)) = (
+        MenuItem::with_id(app, "ouvrir", "Ouvrir Notes", true, None::<&str>),
+        MenuItem::with_id(app, "quitter", "Quitter Notes", true, None::<&str>),
+    ) else {
+        return;
+    };
+    let Ok(menu) = Menu::with_items(app, &[&open, &quit]) else { return };
+    let mut b = TrayIconBuilder::with_id(TRAY)
+        .tooltip("Notes")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "ouvrir" => show_main(app),
+            "quitter" => {
+                let _ = lock(&app.state::<Db>()).save();
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        b = b.icon(icon.clone());
+    }
+    let _ = b.build(app);
+}
+
+/* -------------------------- notes verrouillées -------------------------- */
+
+#[derive(Serialize)]
+struct Sealed {
+    note: Note,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
+}
+
+/// Verrouille une note avec un mot de passe (Argon2id + AES-256-GCM, voir chiffre.rs).
+/// La clé est tirée hors du verrou des données (une demi-seconde environ).
+#[tauri::command]
+async fn seal_note(app: AppHandle, id: u64, password: String) -> Result<Sealed, String> {
+    let db = app.state::<Db>();
+    lock(&db).check_sealable(id)?;
+    let key = chiffre::new_key(&password, chiffre::COST)?;
+    let mut store = lock(&db);
+    let (note, warning) = store.seal(id, &key)?;
+    persist(&store)?;
+    // l'ancienne copie de secours contenait la note en clair
+    store.save_backup().map_err(|e| format!("Impossible de réécrire la copie de secours : {e}"))?;
+    Ok(Sealed { note, warning })
+}
+
+/// Ouvre une note verrouillée pour cette session (la clé reste en mémoire, dans Notes).
+#[tauri::command]
+async fn open_sealed_note(app: AppHandle, id: u64, password: String) -> Result<Note, String> {
+    let db = app.state::<Db>();
+    let bytes = lock(&db).sealed_bytes(id)?;
+    let (key, content) = chiffre::open(&password, &bytes)?;
+    let mut store = lock(&db);
+    let note = store.open_sealed(id, key, &content)?;
+    persist(&store)?;
+    Ok(note)
+}
+
+/// Referme une note verrouillée ouverte (ou toutes, sans `id`).
+#[tauri::command]
+fn close_sealed_note(db: State<Db>, id: Option<u64>) -> Vec<u64> {
+    let mut store = lock(&db);
+    match id {
+        Some(id) => {
+            store.relock(id);
+            vec![id]
+        }
+        None => store.relock_all(),
+    }
+}
+
+/// On se sert de la note ouverte : le reverrouillage automatique est repoussé.
+#[tauri::command]
+fn touch_note(db: State<Db>, id: u64) {
+    lock(&db).touch(id);
+}
+
+/// Retire le verrou (mot de passe demandé) : la note et son fichier redeviennent lisibles.
+#[tauri::command]
+async fn unseal_note(app: AppHandle, id: u64, password: String) -> Result<Note, String> {
+    let db = app.state::<Db>();
+    let bytes = lock(&db).sealed_bytes(id)?;
+    let (_, content) = chiffre::open(&password, &bytes)?;
+    let mut store = lock(&db);
+    let note = store.unseal(id, content)?;
     persist(&store)?;
     Ok(note)
 }
@@ -853,7 +1083,7 @@ fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>, pa
     persist(&store)?;
     let office = office::Format::of(std::path::Path::new(&path)).is_some();
     // relue par l'interface : document Office tout neuf, ou titre changé par le nom choisi
-    let note = ((office || chosen) && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).cloned()).flatten();
+    let note = ((office || chosen) && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).map(|n| store.view(n))).flatten();
     Ok(Saved { path: Some(path), unlinked: false, note, conflict: store.conflict.take() })
 }
 
@@ -876,6 +1106,8 @@ async fn open_file_dialog(app: AppHandle) -> Result<Option<Note>, String> {
 #[tauri::command]
 fn set_settings(db: State<Db>, window: WebviewWindow, settings: Settings) -> Result<(), String> {
     let _ = window.set_theme(Some(if settings.dark { Theme::Dark } else { Theme::Light }));
+    #[cfg(any(windows, target_os = "macos"))]
+    set_tray(window.app_handle(), settings.tray);
     let mut store = lock(&db);
     store.data.settings = settings;
     persist(&store)
@@ -892,6 +1124,7 @@ async fn pick_save_path(app: AppHandle, db: State<'_, Db>, id: u64, title: Optio
         "docx" | "docm" => "Document Word".to_string(),
         "xlsx" | "xlsm" => "Classeur Excel".to_string(),
         "pptx" | "pptm" => "Présentation PowerPoint".to_string(),
+        "notes-verrou" => "Note verrouillée".to_string(),
         e => format!("Fichier .{e}"),
     };
     let mut dialog = app.dialog().file().set_title("Enregistrer la note").set_file_name(&name).add_filter(format!("{label} (*.{ext})"), &[ext.as_str()]);
@@ -1171,6 +1404,8 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // rappels : notifications envoyées depuis Rust (aucune permission donnée à l'interface)
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
             run::set_tools_dir(dir.join("outils"));
@@ -1180,6 +1415,8 @@ fn main() {
             let launches = store.data.launches;
             let dark = store.data.settings.dark;
             let saved_window = store.data.window;
+            #[cfg(any(windows, target_os = "macos"))]
+            let tray = store.data.settings.tray;
 
             let startup = Startup::default();
             *startup.welcome.lock().unwrap() = launches == 1 || launches % 10 == 0;
@@ -1206,6 +1443,11 @@ fn main() {
             app.manage(run::Runner::default());
             app.manage(DropTarget::default());
             app.manage(bug::DropMode::default());
+            #[cfg(any(windows, target_os = "macos"))]
+            set_tray(app.handle(), tray);
+            // rappels et reverrouillage automatique des notes verrouillées
+            let handle = app.handle().clone();
+            let _ = std::thread::Builder::new().name("rappels".into()).spawn(move || watch(handle));
 
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
@@ -1226,9 +1468,24 @@ fn main() {
             if window.label() != "main" {
                 return;
             }
-            // la fenêtre principale fermée : la fenêtre web (claude.ai…) se ferme aussi
+            // réglage « zone de notification » : Notes reste ouverte, cachée (rappels). L'interface
+            // enregistre d'abord la note, referme les notes verrouillées et annule aussi la fermeture
+            // (`close_to_tray`) ; ici, la même chose au cas où l'interface ne répondrait pas.
+            #[cfg(any(windows, target_os = "macos"))]
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if hide_to_tray(window.app_handle()) {
+                    api.prevent_close();
+                    relock_later(window.app_handle().clone());
+                    return;
+                }
+            }
+            // la fenêtre principale fermée : la fenêtre web (claude.ai…) se ferme aussi,
+            // et les clés des notes verrouillées ouvertes sont oubliées
             if matches!(event, WindowEvent::Destroyed) {
                 web::close(window.app_handle());
+                if let Some(db) = window.try_state::<Db>() {
+                    lock(&db).relock_all();
+                }
             }
             // glisser-déposer de fichiers .txt dans la fenêtre
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
@@ -1310,6 +1567,14 @@ fn main() {
             install_tool,
             portable_tool,
             get_note,
+            set_reminder,
+            tray_supported,
+            close_to_tray,
+            seal_note,
+            open_sealed_note,
+            close_sealed_note,
+            touch_note,
+            unseal_note,
             update_note,
             delete_note,
             restore_note,
@@ -1354,10 +1619,15 @@ fn main() {
             // macOS : un fichier ouvert depuis le Finder (double-clic, « Ouvrir avec ») arrive ici,
             // pas en argument de la ligne de commande comme sous Windows
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = event {
-                for path in urls.iter().filter_map(|u| u.to_file_path().ok()) {
-                    open_from_finder(app, &path);
+            match event {
+                tauri::RunEvent::Opened { urls } => {
+                    for path in urls.iter().filter_map(|u| u.to_file_path().ok()) {
+                        open_from_finder(app, &path);
+                    }
                 }
+                // clic sur l'icône du Dock quand la fenêtre est cachée (zone de notification)
+                tauri::RunEvent::Reopen { .. } => show_main(app),
+                _ => {}
             }
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);

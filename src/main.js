@@ -110,7 +110,8 @@ const plain = (blocks) => (blocks || []).map(blockText).join(" ").replace(/​/g
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 /** Documents ouverts dans l'éditeur avec mise en forme (Word, Excel, PowerPoint, RTF). */
 const OFFICE = { docx: "Word", docm: "Word", xlsx: "Excel", xlsm: "Excel", pptx: "PowerPoint", pptm: "PowerPoint", rtf: "RTF" };
-const noteExt = (n) => (n.path ? extOf(n.path) : n.ext || "txt");
+// note verrouillée : le type de son contenu (le fichier, lui, est un .notes-verrou)
+const noteExt = (n) => (n.sealed ? n.ext || "txt" : n.path ? extOf(n.path) : n.ext || "txt");
 const officeKind = (n) => (n ? OFFICE[noteExt(n)] || null : null);
 const MD_EXTS = ["md", "markdown"];
 /** Note écrite en Markdown (.md, ou .txt passé en Markdown). */
@@ -437,7 +438,8 @@ function visibleNotes() {
   const list = sortNotes(state.notes.filter((n) => !inAnyProject(n)));
   const q = fold(state.settings.tab === "notes" ? el.search.value.trim() : "");
   if (!q) return list;
-  return list.filter((n) => fold(n.title + " " + plain(n.blocks)).includes(q));
+  // note verrouillée : seul son titre est cherché, jamais son contenu
+  return list.filter((n) => fold(n.title + " " + (n.sealed ? "" : plain(n.blocks))).includes(q));
 }
 function renderList(animate = false) {
   const list = visibleNotes();
@@ -2564,7 +2566,11 @@ async function start() {
   listen("tauri://drag-leave", () => el.drop.classList.remove("show"));
   listen("tauri://drag-drop", () => el.drop.classList.remove("show"));
   try {
-    window.__TAURI__.window.getCurrentWindow().onCloseRequested(async () => { await flush(); });
+    // beforeWindowClose (rappels.js) : notes verrouillées refermées, et vrai = Notes reste dans la zone de notification
+    window.__TAURI__.window.getCurrentWindow().onCloseRequested(async (e) => {
+      await flush();
+      if (typeof beforeWindowClose === "function" && (await beforeWindowClose())) e.preventDefault();
+    });
   } catch { /* ignoré */ }
 }
 
