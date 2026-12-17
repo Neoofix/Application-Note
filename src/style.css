@@ -1609,6 +1609,36 @@ html.notes-translucide .focus-bar { --surface-2: var(--o-surface-2); --surface-3
 }
 .bug-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .bug-small { margin: 8px 0 0; font-size: 12px; color: var(--faint); }
+/* ================== Partage et export (export.js) ================== */
+.dialog.ex-dialog { width: min(900px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; }
+.ex-cols { display: grid; grid-template-columns: minmax(230px, 300px) 1fr; gap: 18px; margin-top: 4px; }
+.ex-formats { margin-top: 10px; }
+.ex-side { min-width: 0; display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.ex-side [hidden] { display: none !important; }
+.ex-pdf .d-check { margin-top: 6px; }
+.dialog .ex-hint, .dialog .ex-other { font-size: 12px; line-height: 1.5; margin-top: 8px; }
+.ex-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ex-preview-t { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.ex-preview iframe { width: 100%; height: 340px; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; }
+.ex-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.ex-copy-t { font-size: 13px; color: var(--muted); margin-right: 2px; }
+.ex-copy .btn { display: inline-flex; align-items: center; gap: 6px; }
+.ex-copy .btn .ic { width: 15px; height: 15px; }
+.ex-copy .ex-proj { margin-left: auto; }
+.dialog.ex-proj-dialog { width: min(520px, 100%); }
+.ex-proj-opts { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.ex-proj-opts[hidden], .ex-proj-opts [hidden] { display: none; }
+.ex-proj-opts .d-check { margin-top: 12px; }
+.dialog.discord-dialog { width: min(680px, 100%); }
+.dsc-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; max-height: 58vh; overflow-y: auto; padding-right: 4px; }
+.dsc-msg { border: 1px solid var(--line-2); border-radius: 12px; padding: 10px 12px; }
+.dsc-head { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.dsc-count { color: var(--muted); font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums; }
+.dsc-copy { display: inline-flex; align-items: center; gap: 6px; height: 30px; }
+.dsc-copy .ic { width: 14px; height: 14px; }
+.dsc-copy.done { color: var(--accent); }
+.dsc-text { margin: 8px 0 0; max-height: 120px; overflow: auto; font: 12px/1.45 Consolas, monospace; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 720px) { .ex-cols { grid-template-columns: 1fr; } }
 
 /* ================== Fenêtre transparente (extension « Fenêtre transparente », notes.window) ==================
    La fenêtre de Notes est créée transparente (tauri.conf.json) : sans cette classe, le fond opaque

@@ -656,7 +656,7 @@ fn is_text_like(p: &Path) -> bool {
 }
 
 /// Dossiers de compilation, sautés par la recherche et le graphe (mais affichés dans l'arbre).
-const BUILD_DIRS: &[&str] = &["bin", "obj", "dist", "build", "out", "packages", "bower_components", "vendor"];
+pub(crate) const BUILD_DIRS: &[&str] = &["bin", "obj", "dist", "build", "out", "packages", "bower_components", "vendor"];
 /// Fichiers générés, très longs et sans intérêt pour la recherche.
 const SKIPPED_FILES: &[&str] = &["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "composer.lock", "poetry.lock"];
 
@@ -680,7 +680,7 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 }
 
 /// Le dossier est celui d'un projet de code (les dossiers bin, obj, dist… y sont générés).
-fn has_build_marker(dir: &Path) -> bool {
+pub(crate) fn has_build_marker(dir: &Path) -> bool {
     ["package.json", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "go.mod", "composer.json", "Makefile", "CMakeLists.txt"]
         .iter()
         .any(|f| dir.join(f).is_file())

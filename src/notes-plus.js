@@ -288,7 +288,7 @@ function noteActions(n, fromCard) {
       { icon: "replace", label: "Remplacer", key: "Ctrl+H", disabled: !isActive || !!n.readonly, fn: () => openFind(true) },
     ] : []),
     null,
-    ...(rich ? [{ icon: "upload", label: "Exporter (.md, .html, .txt…)", fn: () => exportNote(n.id) }] : []),
+    ...(rich ? [{ icon: "upload", label: "Exporter et partager (PDF, Word, Discord…)", fn: () => exportNote(n.id) }] : []),
     { icon: "printer", label: "Imprimer ou PDF", key: fromCard ? "" : "Ctrl+P", fn: () => printNote(n.id) },
     ...(n.path ? [{ icon: "folderOpen", label: "Afficher dans l'explorateur", fn: () => invoke("show_in_folder", { path: n.path }).catch((e) => toast(String(e), "error")) }] : []),
     ...(fromCard ? [null, { icon: "trash", label: "Mettre à la corbeille", key: "Suppr", kind: "danger", fn: () => deleteById(n.id) }]
@@ -901,51 +901,16 @@ const printRoot = document.createElement("div");
 printRoot.id = "printRoot";
 printRoot.setAttribute("aria-hidden", "true");
 document.body.appendChild(printRoot);
+/** Ctrl+P : impression soignée (en-tête, numéros de page, sommaire) avec les réglages de la fenêtre « Exporter » (export.js). */
 async function printNote(id = state.activeId) {
   if (!id) return;
   const n = await noteById(id);
   if (!n) return;
-  closeMenu();
-  printRoot.innerHTML = `<style>@media print{${PAGE_CSS.replace(/body\{[^}]*\}/, "")}}</style><h1 class="titre"></h1><div class="note">${noteBodyHtml(n)}</div>`;
-  printRoot.querySelector(".titre").textContent = n.title.trim() || "Sans titre";
-  const old = document.title;
-  document.title = n.title.trim() || "Note"; // nom proposé pour le PDF
-  document.documentElement.classList.add("printing");
-  try { window.print(); } finally {
-    setTimeout(() => {
-      document.documentElement.classList.remove("printing");
-      document.title = old;
-      printRoot.replaceChildren();
-    }, 500);
-  }
+  printNotePretty(n);
 }
-const EXPORTS = [
-  ["md", "Markdown (.md)", "Lisible partout : Obsidian, GitHub, Discord…"],
-  ["html", "Page web (.html)", "Garde la mise en forme ; s'ouvre dans un navigateur ou dans Word"],
-  ["txt", "Texte de Notes (.txt)", "Avec les marqueurs de mise en forme de Notes"],
-  ["brut", "Texte brut (.txt)", "Sans aucune mise en forme"],
-  ["pdf", "PDF ou papier", "Fenêtre d'impression : choisis « Microsoft Print to PDF »"],
-];
-async function exportNote(id = state.activeId) {
-  if (!id) return;
-  const n = await noteById(id);
-  if (!n || !isRich(n)) return;
-  const last = localStorage.getItem("notes.export") || (isMdNote(n) ? "md" : "html");
-  const res = await modal({
-    className: "export-dialog",
-    html: `<h3>Exporter « ${esc(n.title.trim() || "Sans titre")} »</h3><p>Crée une copie de la note dans un autre format. La note elle-même ne change pas.</p>
-      <div class="np-choices" role="radiogroup">${EXPORTS.map(([k, label, help]) => `<label class="np-choice"><input type="radio" name="npfmt" value="${k}"${k === last ? " checked" : ""}><span><b>${esc(label)}</b><small>${esc(help)}</small></span></label>`).join("")}</div>`,
-    focus: "input:checked",
-    actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Exporter…", kind: "primary", value: true, primary: true }],
-  });
-  if (!res.value) return;
-  const fmt = (res.dialog.querySelector("input[name=npfmt]:checked") || {}).value || "md";
-  localStorage.setItem("notes.export", fmt);
-  if (fmt === "pdf") { setTimeout(() => printNote(n.id), 260); return; }
-  try {
-    const path = await invoke("export_note", { title: n.title, blocks: n.blocks || [], format: fmt, html: fmt === "html" ? noteHtml(n) : null });
-    if (path) toast(`Exporté : ${fileName(path)}`, "ok", { label: "Afficher", fn: () => invoke("show_in_folder", { path }) });
-  } catch (e) { toast(String(e), "error"); }
+/** Fenêtre « Exporter » : formats, PDF soigné avec aperçu, copier pour Discord / en Markdown / en HTML (export.js). */
+function exportNote(id = state.activeId) {
+  return openExport(id);
 }
 
 /* ================== Aide des raccourcis (F1) ================== */
