@@ -168,7 +168,7 @@ fn clean_name(name: &str) -> Result<String, String> {
 }
 
 /// Dossier (encore libre) d'un nouveau projet.
-fn new_project_dir(parent: Option<&Path>, name: &str) -> Result<PathBuf, String> {
+pub(crate) fn new_project_dir(parent: Option<&Path>, name: &str) -> Result<PathBuf, String> {
     let parent = match parent {
         Some(p) => p.to_path_buf(),
         None => dirs::document_dir().or_else(dirs::home_dir).ok_or("Impossible de trouver le dossier Documents.")?.join("Projets Notes"),
@@ -767,6 +767,25 @@ fn search_with(root: &Path, query: &str, stale: &dyn Fn() -> bool) -> Vec<Hit> {
     hits
 }
 
+/// Note visée par un lien interne : `Note#Titre`, `Note^bloc`, `Note\\` (tableau) -> `Note`.
+/// Peut garder un chemin (`dossier/Note`).
+pub fn wiki_note(target: &str) -> &str {
+    target.split(['#', '^']).next().unwrap_or("").trim().trim_end_matches('\\').trim()
+}
+
+/// Nom (en minuscules, sans `.md`) de la note visée par un lien, et ses dossiers éventuels.
+fn wiki_key(target: &str) -> (String, Vec<String>) {
+    let target = wiki_note(target).replace('\\', "/");
+    let mut parts: Vec<String> = target.split('/').filter(|p| !p.is_empty() && *p != ".").map(str::to_lowercase).collect();
+    let last = parts.pop().unwrap_or_default();
+    let name = ["md", "markdown", "txt"]
+        .iter()
+        .find_map(|e| last.strip_suffix(&format!(".{e}")))
+        .unwrap_or(&last)
+        .to_string();
+    (name, parts)
+}
+
 /// Cibles des liens `[[Nom]]` / `[[Nom|texte]]` / `[[Nom#titre]]` d'un texte.
 pub fn wiki_links(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -776,7 +795,7 @@ pub fn wiki_links(text: &str) -> Vec<String> {
         let Some(end) = after.find("]]") else { break };
         let inner = &after[..end];
         if !inner.contains('\n') && !inner.contains('[') {
-            let target = inner.split(['|', '#']).next().unwrap_or("").trim();
+            let target = wiki_note(inner.split('|').next().unwrap_or(""));
             if !target.is_empty() {
                 out.push(target.to_string());
             }
@@ -826,7 +845,7 @@ pub fn graph(root: &Path) -> Graph {
     for (i, p) in files.iter().enumerate() {
         let Some(text) = read_small(p) else { continue };
         for target in wiki_links(&text) {
-            let key = Path::new(&target).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let key = wiki_key(&target).0;
             let j = match by_name.get(&key) {
                 Some(&j) => j,
                 None => {
@@ -844,11 +863,26 @@ pub fn graph(root: &Path) -> Graph {
 }
 
 /// Fichier d'une note `[[Nom]]` dans le projet (même nom, sans tenir compte des majuscules).
+/// Liens d'Obsidian : `[[Note#Titre]]`, `[[Note^bloc]]`, `[[dossier/Note]]`, `[[image.png]]`.
 pub fn find_note(root: &Path, name: &str) -> Option<PathBuf> {
-    let key = Path::new(name).file_stem().map(|s| s.to_string_lossy().to_lowercase())?;
+    let (key, dirs) = wiki_key(name);
+    if key.is_empty() {
+        return None;
+    }
     let mut files = Vec::new();
     walk(root, 0, &mut files);
-    let mut found: Vec<PathBuf> = files.into_iter().filter(|p| stem_lower(p) == key).collect();
+    let file_lower = |p: &Path| p.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mut found: Vec<PathBuf> = files.into_iter().filter(|p| stem_lower(p) == key || file_lower(p) == key).collect();
+    // « dossier/Note » : d'abord la note rangée dans ce dossier
+    if !dirs.is_empty() {
+        let in_dirs = |p: &PathBuf| {
+            let rel = p.parent().and_then(|d| d.strip_prefix(root).ok()).map(|d| d.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>()).unwrap_or_default();
+            rel.ends_with(&dirs)
+        };
+        if found.iter().any(in_dirs) {
+            found.retain(in_dirs);
+        }
+    }
     // les notes d'abord, puis le reste (code, documents…)
     found.sort_by_key(|p| match ext_of(p).as_str() {
         "md" | "markdown" => 0,
@@ -914,6 +948,30 @@ mod tests {
         assert!(absentes.is_empty(), "{nom} : liens vers des notes absentes {absentes:?}");
         assert!(!g.links.is_empty() && find_note(&root, "Accueil").is_some(), "{nom}");
         root
+    }
+
+    #[test]
+    fn liens_obsidian() {
+        let root = std::env::temp_dir().join(format!("notes-liens-obsidian-{}-{}", std::process::id(), store::now_ms()));
+        for f in ["Accueil.md", "Projets/Plan.md", "Archives/Plan.md", "Notes/Version 1.2.md", "images/photo.png"] {
+            let p = root.join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, "x").unwrap();
+        }
+        assert_eq!(find_note(&root, "Accueil#Titre").unwrap(), root.join("Accueil.md"));
+        assert_eq!(find_note(&root, "accueil^bloc-1").unwrap(), root.join("Accueil.md"));
+        assert_eq!(find_note(&root, "Archives/Plan").unwrap(), root.join("Archives/Plan.md"));
+        assert_eq!(find_note(&root, "Projets/Plan.md#Étapes").unwrap(), root.join("Projets/Plan.md"));
+        assert_eq!(find_note(&root, "Version 1.2").unwrap(), root.join("Notes/Version 1.2.md"));
+        assert_eq!(find_note(&root, "photo.png").unwrap(), root.join("images/photo.png"));
+        assert!(find_note(&root, "#Titre").is_none());
+        assert_eq!(wiki_links("[[A#t]] [[B^x|y]] [[C\\|z]] [[#local]] [[d/E]]"), vec!["A", "B", "C", "d/E"]);
+        fs::write(root.join("Accueil.md"), "[[Projets/Plan#Étapes]] [[Version 1.2^b]]").unwrap();
+        let g = graph(&root);
+        let names: Vec<&str> = g.links.iter().map(|&(_, j)| g.nodes[j].name.as_str()).collect();
+        assert!(names.contains(&"Plan") && names.contains(&"Version 1.2"), "{names:?}");
+        assert!(g.nodes.iter().all(|n| !n.path.is_empty()));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

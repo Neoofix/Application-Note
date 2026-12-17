@@ -1332,7 +1332,9 @@ fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
         note.synced = mtime_ms(&target);
         return Ok(());
     } else if is_md_path(&target) || (note.md && is_rich(&target)) {
-        md::to_md(&note.blocks).into_bytes()
+        // fins de ligne du fichier gardées (Unix dans un coffre Obsidian)
+        let old = fs::read(&target).ok().and_then(|b| decode_text(&b).ok()).unwrap_or_default();
+        md::to_md_like(&note.blocks, &old).into_bytes()
     } else if is_rich(&target) {
         txt::to_txt(&note.blocks).into_bytes()
     } else {

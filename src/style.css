@@ -1806,7 +1806,6 @@ html.notes-translucide :is(.lay-hint, .lay-ghost) { --surface-2: var(--o-surface
 .seal-bar[hidden] { display: none; }
 .seal-bar svg.ic { width: 15px; height: 15px; flex: none; color: var(--accent-text); }
 .seal-bar .sb-text { flex: 1; }
-=======
 /* ================== Images et tâches (images.js, taches.js) ================== */
 /* image : bloc non modifiable, cadre à la taille voulue, poignée en bas à droite */
 .editor .img-block { margin: .5em 0; line-height: 0; user-select: none; cursor: default; }
@@ -1877,6 +1876,66 @@ html.notes-translucide :is(.lay-hint, .lay-ghost) { --surface-2: var(--o-surface
 .tk-empty { display: flex; flex-direction: column; gap: 6px; margin: 24px 16px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .tk-empty b { color: var(--text); font-weight: 600; }
 .tk-empty svg.ic { width: 14px; height: 14px; vertical-align: -2px; }
+=======
+/* ================== Obsidian (obsidian.js) ==================
+   Import des coffres et affichage des notes d'Obsidian. Couleur du texte seulement : jamais
+   de fond sur le texte (#tags, ==texte== et %%commentaires%% ne sont pas surlignés). */
+.obsidian-dialog { width: min(700px, 100%); }
+.obsidian-dialog h3 svg.ic { color: #8b6cef; }
+.ob-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 4px; }
+.ob-choices > div { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); }
+.ob-choices b { display: flex; align-items: center; gap: 7px; font-size: 13.5px; }
+.ob-choices b svg.ic { width: 16px; height: 16px; color: var(--accent-text); }
+.ob-choices small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.ob-item { align-items: flex-start; flex-wrap: wrap; }
+.ob-item .cl-text small { white-space: normal; }
+.ob-item .ob-path { color: var(--faint); overflow-wrap: anywhere; }
+.ob-known { margin-left: 8px; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--line-2); }
+.ob-btns { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-left: 44px; }
+.ob-btns .btn svg.ic { width: 15px; height: 15px; }
+.ob-btns .btn[hidden] { display: none; }
+.obsidian.busy .ob-item:not(.copying) .btn, .obsidian.busy .ob-foot .btn, .ob-item.copying .ob-open, .ob-item.copying .ob-copy { opacity: .45; pointer-events: none; }
+.ob-progress { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.ob-progress[hidden] { display: none; }
+.ob-bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.ob-bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .2s var(--ease); }
+.ob-file { white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }
+.ob-foot { justify-content: space-between; }
+.ob-offer { width: min(460px, 100%); text-align: center; }
+.ob-offer .dc-ic { display: grid; place-items: center; width: 52px; height: 52px; margin: 0 auto 10px; border-radius: 16px; background: color-mix(in srgb, #8b6cef 16%, transparent); color: #8b6cef; }
+.ob-offer .dc-ic svg.ic { width: 26px; height: 26px; }
+.ob-offer .d-actions { justify-content: center; }
+@media (max-width: 620px) { .ob-choices { grid-template-columns: 1fr; } .ob-btns { padding-left: 0; } }
+
+/* en-tête YAML (propriétés) : discret, non modifiable */
+.editor .locked.ob-front {
+  margin: 0; padding: 0 10px; border: 0; border-left: 2px solid var(--line-2); border-radius: 0;
+  font-family: var(--mono); font-size: .8em; line-height: 1.6; color: var(--faint); white-space: pre-wrap;
+}
+.editor .locked.ob-front:first-child { padding-top: 4px; }
+.editor .locked.ob-front:not(:has(+ .ob-front)) { margin-bottom: 10px; padding-bottom: 4px; }
+/* formules $$ et commentaires %% sur plusieurs lignes : écrits tels quels */
+.editor [data-src="md:math"], .editor [data-src="md:comment"] { font-family: var(--mono); font-size: .88em; line-height: 1.55; white-space: pre-wrap; color: var(--muted); }
+.editor [data-src="md:comment"] { color: var(--faint); }
+/* rappels > [!note] */
+.editor :is(.ob-callout, .ob-callout-body) { --co: var(--accent-text); }
+.editor [data-src="md:quote"].ob-callout, .editor [data-src="md:quote"].ob-callout-body { border-left-color: var(--co); font-style: normal; color: var(--text); }
+.editor [data-src="md:quote"].ob-callout { font-weight: 600; color: var(--co); padding-top: 4px; }
+.editor [data-callout="tip"], .editor [data-callout="hint"], .editor [data-callout="important"], .editor [data-callout="success"], .editor [data-callout="check"], .editor [data-callout="done"] { --co: #2fb380; }
+.editor [data-callout="warning"], .editor [data-callout="caution"], .editor [data-callout="attention"], .editor [data-callout="question"], .editor [data-callout="help"], .editor [data-callout="faq"] { --co: #e8913a; }
+.editor [data-callout="danger"], .editor [data-callout="error"], .editor [data-callout="failure"], .editor [data-callout="fail"], .editor [data-callout="missing"], .editor [data-callout="bug"] { --co: #e5534b; }
+.editor [data-callout="example"] { --co: #9775fa; }
+.editor [data-callout="quote"], .editor [data-callout="cite"] { --co: var(--muted); }
+.editor [data-callout="note"], .editor [data-callout="info"], .editor [data-callout="todo"], .editor [data-callout="abstract"], .editor [data-callout="summary"], .editor [data-callout="tldr"] { --co: #4dabf7; }
+/* sous-listes (retrait gardé dans le fichier) */
+.editor li[data-depth="1"] { margin-left: 1.6em; } .editor li[data-depth="2"] { margin-left: 3.2em; }
+.editor li[data-depth="3"] { margin-left: 4.8em; } .editor li[data-depth="4"] { margin-left: 6.4em; }
+.editor li[data-depth="5"], .editor li[data-depth="6"], .editor li[data-depth="7"], .editor li[data-depth="8"] { margin-left: 8em; }
+/* #tags (Ctrl+clic = rechercher), %%commentaires%% et $formules$ en ligne */
+::highlight(ob-tag) { color: var(--accent-text); }
+::highlight(ob-dim) { color: var(--faint); }
+/* lien [[Note#Titre]] : le titre visé est entouré un instant (contour, sans fond) */
+.editor .ob-flash { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 3px; border-radius: 4px; transition: outline-color 1s; }
 
 /* ================== Fenêtre transparente (extension « Fenêtre transparente », notes.window) ==================
    La fenêtre de Notes est créée transparente (tauri.conf.json) : sans cette classe, le fond opaque
