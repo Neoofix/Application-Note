@@ -72,8 +72,8 @@ pub fn clean(blocks: &mut [Block]) {
         if b.src.as_deref().is_some_and(|s| !s.starts_with("md:")) {
             b.src = None;
         }
-        b.lock = b.src.as_deref() == Some("md:hr");
-        let code = b.src.as_deref().is_some_and(|s| s.starts_with("md:code"));
+        b.lock = matches!(b.src.as_deref(), Some("md:hr" | "md:front"));
+        let code = is_raw_src(b.src.as_deref());
         let h = block_heading(b);
         for r in &mut b.runs {
             clean_run(r, h);
@@ -93,28 +93,223 @@ pub fn clean(blocks: &mut [Block]) {
     }
 }
 
+/* ------------------- Obsidian : passages gardés tels quels ------------------- */
+
+/// Blocs écrits tels quels (texte brut d'une ligne) : bloc de code, en-tête YAML
+/// d'Obsidian (`md:front`), formule `$$` sur plusieurs lignes (`md:math`),
+/// commentaire `%%` sur plusieurs lignes (`md:comment`).
+fn is_raw_src(src: Option<&str>) -> bool {
+    src.is_some_and(|s| s.starts_with("md:code") || matches!(s, "md:front" | "md:math" | "md:comment"))
+}
+
+/// Longueur d'un passage à garder tel quel au début de `s` : formule `$…$` / `$$…$$`,
+/// commentaire `%%…%%` d'Obsidian, adresse web `https://…` (sans la ponctuation finale).
+/// Rien n'y est interprété (`\`, `*`, `_`…), à la lecture comme à l'écriture.
+fn verbatim_len(s: &str) -> Option<usize> {
+    if let Some(rest) = s.strip_prefix("$$") {
+        return rest.find("$$").filter(|&p| p > 0).map(|p| p + 4);
+    }
+    if let Some(rest) = s.strip_prefix('$') {
+        // « $x$ » : pas d'espace juste après « $ » ni juste avant le « $ » de fin,
+        // et pas de chiffre juste après (« 5 $ et 6 $ » n'est pas une formule)
+        if rest.chars().next().is_none_or(char::is_whitespace) {
+            return None;
+        }
+        let mut prev = '$';
+        for (i, c) in rest.char_indices() {
+            if c == '$' && i > 0 && prev != '\\' && !prev.is_whitespace() && !rest[i + 1..].starts_with(|n: char| n.is_ascii_digit()) {
+                return Some(i + 2);
+            }
+            prev = c;
+        }
+        return None;
+    }
+    if let Some(rest) = s.strip_prefix("%%") {
+        return rest.find("%%").map(|p| p + 4);
+    }
+    let scheme = if s.starts_with("https://") { 8 } else if s.starts_with("http://") { 7 } else { return None };
+    let end = s.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '[' | ']' | '|' | '\\' | '`' | '"')).unwrap_or(s.len());
+    let mut url = &s[..end];
+    // ponctuation finale (fin de phrase, marqueurs de gras…) et « ) » sans « ( »
+    loop {
+        let trimmed = url.trim_end_matches(['?', '!', '.', ',', ':', ';', '*', '_', '~', '\'']);
+        let trimmed = if trimmed.ends_with(')') && trimmed.matches('(').count() < trimmed.matches(')').count() { &trimmed[..trimmed.len() - 1] } else { trimmed };
+        if trimmed.len() == url.len() {
+            break;
+        }
+        url = trimmed;
+    }
+    (url.len() > scheme).then_some(url.len())
+}
+
+/// Ligne qui ouvre un bloc selon les lignes suivantes (code, formule, commentaire) :
+/// le texte écrit ne doit jamais commencer ainsi.
+fn opens_block(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with("```") || t.starts_with("$$") || t.starts_with("%%")
+}
+
+/// Retire les « \\ » inutiles d'une ligne écrite (« 2 \\* 3 » -> « 2 * 3 ») : une note
+/// d'Obsidian relue puis enregistrée reste ainsi identique. Un « \\ » n'est retiré que
+/// si la ligne est relue exactement pareil sans lui, même sans n'importe quel autre
+/// (« \\*vrai\\* » garde ses deux « \\ », qui vont ensemble).
+fn minimize(line: String) -> String {
+    let escapes: Vec<usize> = line.as_bytes().windows(2).enumerate().filter(|(_, w)| w[0] == b'\\' && w[1].is_ascii_punctuation()).map(|(i, _)| i).collect();
+    // « \\\\ » : un seul échappement, pas deux
+    let escapes: Vec<usize> = escapes.iter().copied().filter(|&p| p == 0 || !escapes.contains(&(p - 1)) || line.as_bytes()[p - 1] != b'\\').collect();
+    if escapes.is_empty() || escapes.len() > 64 {
+        return line;
+    }
+    let reference = from_md(&line);
+    let without = |set: &[usize]| -> String {
+        let mut out = String::with_capacity(line.len());
+        for (i, c) in line.char_indices() {
+            if !set.contains(&i) {
+                out.push(c);
+            }
+        }
+        out
+    };
+    let same = |cand: &str| !opens_block(cand) && from_md(cand) == reference;
+    let alone: Vec<usize> = escapes.into_iter().filter(|&p| same(&without(&[p]))).collect();
+    let free: Vec<usize> = if alone.len() > 12 {
+        alone.clone()
+    } else {
+        alone.iter().copied().filter(|&p| alone.iter().all(|&q| q == p || same(&without(&[p, q])))).collect()
+    };
+    let all = without(&free);
+    if same(&all) {
+        return all;
+    }
+    // cas rares : on retire un par un ceux qui peuvent l'être
+    let mut kept: Vec<usize> = Vec::new();
+    for p in free {
+        kept.push(p);
+        if !same(&without(&kept)) {
+            kept.pop();
+        }
+    }
+    without(&kept)
+}
+
+/// Retrait d'un élément de liste (tabulations, espaces) <-> code de `Block.src`
+/// (`md:li:tt`, `md:li:ssss:3` avec le numéro écrit quand il ne suit pas).
+fn indent_code(indent: &str) -> String {
+    indent.chars().map(|c| if c == '\t' { 't' } else { 's' }).collect()
+}
+
+fn list_src(src: Option<&str>) -> (String, Option<u32>) {
+    let Some(rest) = src.and_then(|s| s.strip_prefix("md:li:")) else { return (String::new(), None) };
+    let (code, num) = rest.split_once(':').unwrap_or((rest, ""));
+    let indent = code.chars().filter_map(|c| match c {
+        't' => Some('\t'),
+        's' => Some(' '),
+        _ => None,
+    });
+    (indent.collect(), num.parse().ok())
+}
+
+/// Numéros des listes numérotées, par niveau de retrait.
+#[derive(Default, Clone)]
+struct Numbers(Vec<(usize, u32)>);
+
+impl Numbers {
+    /// Numéro du prochain élément (`stored` : numéro d'origine, gardé s'il saute plus loin).
+    fn next(&mut self, kind: Kind, indent: usize, stored: Option<u32>) -> u32 {
+        self.0.retain(|&(d, _)| d <= indent);
+        let cur = match self.0.last() {
+            Some(&(d, n)) if d == indent => n,
+            _ => {
+                self.0.push((indent, 0));
+                0
+            }
+        };
+        let n = match kind {
+            Kind::Ol => match stored {
+                Some(k) if k > cur => k,
+                _ => cur + 1,
+            },
+            _ => 0,
+        };
+        self.0.last_mut().expect("niveau").1 = n;
+        n
+    }
+}
+
+/// Tableau gardé tel qu'il a été écrit (colonnes alignées, `:---:`) : `md:table:` + lignes.
+/// Recopié tel quel s'il n'a pas changé ; sinon, ses alignements sont repris.
+fn table_lines(b: &Block, sep: Option<&str>) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (ri, row) in b.rows.iter().enumerate() {
+        lines.push(format!("| {} |", row.iter().map(|c| cell_text(c)).collect::<Vec<_>>().join(" | ")));
+        if ri == 0 {
+            match sep {
+                Some(s) => lines.push(s.to_string()),
+                None => lines.push(format!("|{}", " --- |".repeat(row.len()))),
+            }
+        }
+    }
+    lines
+}
+
+fn write_table(b: &Block, lines: &mut Vec<String>) {
+    if let Some(raw) = b.src.as_deref().and_then(|s| s.strip_prefix("md:table:")) {
+        let raw_lines: Vec<&str> = raw.split('\n').collect();
+        let before = from_md(raw);
+        if let [t] = before.as_slice() {
+            if t.kind == Kind::Table && t.header == b.header && table_lines(t, None) == table_lines(b, None) {
+                lines.extend(raw_lines.iter().map(|l| l.to_string()));
+                return;
+            }
+        }
+        // tableau modifié : les alignements (`:---:`) restent s'il a autant de colonnes
+        let cols = b.rows.first().map_or(0, Vec::len);
+        if let Some(sep) = raw_lines.get(1).filter(|l| txt::split_table_row(l).is_some_and(|c| c.len() == cols && txt::is_separator(&c))) {
+            lines.extend(table_lines(b, Some(sep)));
+            return;
+        }
+    }
+    lines.extend(table_lines(b, None));
+}
+
 /* ------------------------------ écriture ------------------------------ */
 
 /// Échappe ce qui serait lu comme de la mise en forme.
 /// `in_link` : texte d'un lien `[…](…)`, où tous les crochets sont échappés.
+/// Formules, commentaires `%%` et adresses web sont écrits tels quels (`verbatim_len`).
 fn escape(out: &mut String, text: &str, in_cell: bool, in_link: bool) {
-    let chars: Vec<char> = text.chars().collect();
-    for (i, &c) in chars.iter().enumerate() {
-        let prev = i.checked_sub(1).map(|p| chars[p]);
-        let next = chars.get(i + 1).copied();
+    let mut i = 0;
+    let mut prev: Option<char> = None;
+    while i < text.len() {
+        let rest = &text[i..];
+        let c = rest.chars().next().expect("caractère");
+        if let Some(n) = verbatim_len(rest) {
+            let span = &rest[..n];
+            // dans un tableau, « | » sépare les cellules ; dans un lien, « ] » le ferme
+            if !(in_cell && span.contains('|')) && !(in_link && span.contains(['[', ']'])) {
+                out.push_str(span);
+                prev = span.chars().next_back();
+                i += n;
+                continue;
+            }
+        }
+        let next = rest[c.len_utf8()..].chars().next();
         match c {
-            '*' | '`' | '\\' => {
+            '*' | '`' | '\\' | '$' => {
                 out.push('\\');
                 out.push(c);
             }
+            '%' if next == Some('%') => out.push_str("\\%"),
             '_' if !(prev.is_some_and(char::is_alphanumeric) && next.is_some_and(char::is_alphanumeric)) => out.push_str("\\_"),
             // « [ » en fin de morceau : le morceau suivant peut commencer par « [ » ou « ( »
-            '[' if in_link || next.is_none() || next == Some('[') || chars[i + 1..].contains(&']') => out.push_str("\\["),
+            '[' if in_link || next.is_none() || next == Some('[') || rest[1..].contains(']') => out.push_str("\\["),
             ']' if in_link => out.push_str("\\]"),
             '<' if next.is_some_and(|n| n.is_ascii_alphabetic() || n == '/') => out.push_str("\\<"),
             '|' if in_cell => out.push_str("\\|"),
             _ => out.push(c),
         }
+        prev = Some(c);
+        i += c.len_utf8();
     }
 }
 
@@ -160,6 +355,8 @@ fn write_body(r: &Run, in_cell: bool) -> String {
         escape(&mut body, &r.text, in_cell, r.link.is_some());
     }
     match r.link.as_deref().filter(|l| !l.starts_with("wiki:")) {
+        // adresse affichée telle quelle : « <https://…> »
+        Some(l) if !in_cell && r.text == l && !l.contains(['<', '>', ' ']) && txt::normalize_link(l).as_deref() == Some(l) => format!("<{l}>"),
         Some(l) => {
             let l = l.replace(' ', "%20").replace(')', "%29");
             let mut out = String::new();
@@ -248,7 +445,7 @@ fn cell_text(cell: &[Run]) -> String {
 /// Blocs -> Markdown (lignes séparées par CRLF, comme les .txt).
 pub fn to_md(blocks: &[Block]) -> String {
     let mut lines: Vec<String> = Vec::new();
-    let mut n = 0;
+    let mut nums = Numbers::default();
     let mut fence: Option<String> = None;
     for b in blocks {
         let src = b.src.as_deref().unwrap_or("");
@@ -269,18 +466,19 @@ pub fn to_md(blocks: &[Block]) -> String {
         if fence.take().is_some() {
             lines.push("```".into());
         }
+        if !matches!(b.kind, Kind::Ul | Kind::Ol) {
+            nums = Numbers::default();
+        }
+        // en-tête YAML, formules et commentaires d'Obsidian : lignes écrites telles quelles
+        if is_raw_src(Some(src)) {
+            lines.push(b.runs.iter().map(|r| r.text.as_str()).collect());
+            continue;
+        }
         if b.kind == Kind::Table {
-            n = 0;
-            for (ri, row) in b.rows.iter().enumerate() {
-                lines.push(format!("| {} |", row.iter().map(|c| cell_text(c)).collect::<Vec<_>>().join(" | ")));
-                if ri == 0 {
-                    lines.push(format!("|{}", " --- |".repeat(row.len())));
-                }
-            }
+            write_table(b, &mut lines);
             continue;
         }
         if src == "md:hr" {
-            n = 0;
             lines.push("---".into());
             continue;
         }
@@ -288,12 +486,18 @@ pub fn to_md(blocks: &[Block]) -> String {
         let mut body = write_runs(&b.runs, false, h.is_some());
         let mut line = String::new();
         if src == "md:quote" {
-            line.push_str("> ");
+            line.push_str(if body.is_empty() { ">" } else { "> " });
         }
         match b.kind {
-            Kind::Ul => {
-                n = 0;
-                line.push_str("- ");
+            Kind::Ul | Kind::Ol => {
+                let (indent, stored) = list_src(b.src.as_deref());
+                let n = nums.next(b.kind, indent.len(), stored);
+                line.push_str(&indent);
+                if b.kind == Kind::Ul {
+                    line.push_str("- ");
+                } else {
+                    line.push_str(&format!("{n}. "));
+                }
                 // case à cocher « [ ] » / « [x] » gardée telle quelle
                 for t in ["\\[ ]", "\\[x]", "\\[X]"] {
                     if let Some(rest) = body.strip_prefix(t) {
@@ -301,12 +505,7 @@ pub fn to_md(blocks: &[Block]) -> String {
                     }
                 }
             }
-            Kind::Ol => {
-                n += 1;
-                line.push_str(&format!("{n}. "));
-            }
             _ => {
-                n = 0;
                 if let Some(l) = h {
                     line.push_str(&"#".repeat(l));
                     line.push(' ');
@@ -323,7 +522,7 @@ pub fn to_md(blocks: &[Block]) -> String {
             }
         }
         line.push_str(&body);
-        lines.push(line);
+        lines.push(minimize(line));
     }
     if fence.is_some() {
         lines.push("```".into());
@@ -335,6 +534,23 @@ pub fn to_md(blocks: &[Block]) -> String {
     out
 }
 
+/// Comme `to_md`, avec les fins de ligne du fichier d'origine (`old`) : Unix (`\n`)
+/// pour un coffre Obsidian, et pas de retour à la ligne final s'il n'y en avait pas.
+pub fn to_md_like(blocks: &[Block], old: &str) -> String {
+    let out = to_md(blocks);
+    if old.is_empty() {
+        return out;
+    }
+    let mut out = if old.contains("\r\n") || !old.contains('\n') { out } else { out.replace("\r\n", "\n") };
+    if !old.ends_with('\n') {
+        let trimmed = out.strip_suffix("\r\n").or_else(|| out.strip_suffix('\n')).map(str::len);
+        if let Some(len) = trimmed {
+            out.truncate(len);
+        }
+    }
+    out
+}
+
 /* ------------------------------- lecture ------------------------------- */
 
 fn closes_later(s: &str, delim: &str) -> bool {
@@ -342,7 +558,23 @@ fn closes_later(s: &str, delim: &str) -> bool {
 }
 
 /// Texte d'une ligne Markdown -> morceaux de texte formatés.
+/// Un `*` / `_` qui ouvre sans jamais fermer reste du texte (« _init » n'est pas en italique).
 pub fn parse_inline(s: &str) -> Vec<Run> {
+    let mut literal: Vec<usize> = Vec::new();
+    loop {
+        let (runs, open) = parse_inline_with(s, &literal);
+        match open {
+            Some(p) if literal.len() < 32 && !literal.contains(&p) => literal.push(p),
+            _ => return runs,
+        }
+    }
+}
+
+/// `literal` : positions des marqueurs `*` / `_` à lire comme du texte.
+/// Renvoie aussi la position d'un marqueur resté ouvert.
+fn parse_inline_with(s: &str, literal: &[usize]) -> (Vec<Run>, Option<usize>) {
+    let mut open_b: Option<usize> = None;
+    let mut open_i: Option<usize> = None;
     let mut runs: Vec<Run> = Vec::new();
     let mut st = Run::default();
     let mut buf = String::new();
@@ -382,6 +614,11 @@ pub fn parse_inline(s: &str) -> Vec<Run> {
                 i += ticks * 2 + end;
                 continue;
             }
+        } else if let Some(n) = verbatim_len(rest) {
+            // formule, commentaire %% d'Obsidian, adresse web : gardés tels quels
+            buf.push_str(&rest[..n]);
+            i += n;
+            continue;
         } else if rest.starts_with("[[") && txt::parse_wiki(rest, &st).is_some() {
             if let Some((len, run)) = txt::parse_wiki(rest, &st) {
                 flush(&mut buf, &st, &mut runs);
@@ -424,7 +661,7 @@ pub fn parse_inline(s: &str) -> Vec<Run> {
             let delim = &rest[..n];
             let after = rest[n..].chars().next();
             let intraword = c == '_' && prev.is_some_and(char::is_alphanumeric) && after.is_some_and(char::is_alphanumeric);
-            if !intraword {
+            if !intraword && !literal.contains(&i) {
                 let opening = after.is_some_and(|a| !a.is_whitespace());
                 let closing = prev.is_some_and(|p| !p.is_whitespace());
                 let (want_b, want_i) = (n >= 2, n % 2 == 1);
@@ -434,9 +671,11 @@ pub fn parse_inline(s: &str) -> Vec<Run> {
                     flush(&mut buf, &st, &mut runs);
                     if want_b {
                         st.b = !is_close;
+                        open_b = (!is_close).then_some(i);
                     }
                     if want_i {
                         st.i = !is_close;
+                        open_i = (!is_close).then_some(i);
                     }
                     i += n;
                     continue;
@@ -450,7 +689,7 @@ pub fn parse_inline(s: &str) -> Vec<Run> {
         i += c.len_utf8();
     }
     flush(&mut buf, &st, &mut runs);
-    runs
+    (runs, open_b.max(open_i))
 }
 
 /// `[texte](adresse)` -> (longueur, texte, adresse).
@@ -511,6 +750,25 @@ fn list_item(line: &str) -> Option<(Kind, &str)> {
     None
 }
 
+fn raw_block(line: &str, src: &str) -> Block {
+    Block {
+        runs: if line.is_empty() { vec![] } else { vec![Run { text: line.to_string(), ..Default::default() }] },
+        src: Some(src.into()),
+        lock: src == "md:front",
+        ..Default::default()
+    }
+}
+
+/// Fin d'un tableau : ses lignes d'origine sont gardées si Notes l'écrirait autrement.
+fn end_table(blocks: &mut [Block], raw: &mut Vec<&str>) {
+    let tb = blocks.last_mut().expect("tableau en cours");
+    txt::square(tb);
+    if table_lines(tb, None) != *raw {
+        tb.src = Some(format!("md:table:{}", raw.join("\n")));
+    }
+    raw.clear();
+}
+
 /// Markdown -> blocs (une ligne = un bloc, comme dans l'éditeur).
 pub fn from_md(text: &str) -> Vec<Block> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -523,8 +781,20 @@ pub fn from_md(text: &str) -> Vec<Block> {
     }
     let mut blocks: Vec<Block> = Vec::new();
     let mut fence: Option<String> = None;
-    let mut in_table = false;
+    // bloc gardé tel quel (formule $$, commentaire %%) et ce qui le ferme
+    let mut raw: Option<(&str, &str)> = None;
+    let mut table_raw: Vec<&str> = Vec::new();
+    let mut nums = Numbers::default();
     let mut i = 0;
+    // en-tête YAML d'Obsidian (« --- » … « --- ») : gardé tel quel, non modifiable
+    if lines[0].trim_end() == "---" {
+        if let Some(end) = lines.iter().skip(1).position(|l| matches!(l.trim_end(), "---" | "...")) {
+            for l in &lines[..end + 2] {
+                blocks.push(raw_block(l, "md:front"));
+            }
+            i = end + 2;
+        }
+    }
     while i < lines.len() {
         let line = lines[i];
         i += 1;
@@ -535,12 +805,19 @@ pub fn from_md(text: &str) -> Vec<Block> {
                 continue;
             }
             let src = if lang.is_empty() { "md:code".to_string() } else { format!("md:code:{lang}") };
-            blocks.push(Block {
-                runs: if line.is_empty() { vec![] } else { vec![Run { text: line.to_string(), ..Default::default() }] },
-                src: Some(src),
-                ..Default::default()
-            });
+            blocks.push(raw_block(line, &src));
             continue;
+        }
+        if let Some((src, close)) = raw {
+            blocks.push(raw_block(line, src));
+            if line.contains(close) {
+                raw = None;
+            }
+            continue;
+        }
+        let row = txt::split_table_row(line);
+        if !table_raw.is_empty() && row.is_none() {
+            end_table(&mut blocks, &mut table_raw);
         }
         if let Some(info) = t.strip_prefix("```") {
             let lang: String = info.trim().chars().take_while(|c| c.is_ascii_alphanumeric()).take(20).collect::<String>().to_ascii_lowercase();
@@ -551,23 +828,32 @@ pub fn from_md(text: &str) -> Vec<Block> {
             fence = Some(lang);
             continue;
         }
-        if let Some(cells) = txt::split_table_row(line) {
-            if in_table {
-                let tb = blocks.last_mut().expect("tableau en cours");
-                if tb.rows.len() == 1 && !tb.header && txt::is_separator(&cells) {
-                    tb.header = true;
-                } else {
-                    tb.rows.push(cells.iter().map(|c| parse_inline(&c.replace("\\|", "|"))).collect());
-                }
-            } else {
-                blocks.push(Block { kind: Kind::Table, rows: vec![cells.iter().map(|c| parse_inline(&c.replace("\\|", "|"))).collect()], ..Default::default() });
-                in_table = true;
+        nums = if row.is_none() && list_item(t).is_some() { nums } else { Numbers::default() };
+        // formule $$ et commentaire %% d'Obsidian sur plusieurs lignes : gardés tels quels
+        for (open, src) in [("$$", "md:math"), ("%%", "md:comment")] {
+            if t.strip_prefix(open).is_some_and(|r| !r.contains(open)) && lines[i..].iter().any(|l| l.contains(open)) {
+                raw = Some((src, open));
             }
+        }
+        if let Some((src, _)) = raw {
+            blocks.push(raw_block(line, src));
             continue;
         }
-        if in_table {
-            txt::square(blocks.last_mut().expect("tableau en cours"));
-            in_table = false;
+        if let Some(cells) = row {
+            let cells: Vec<Vec<Run>> = cells.iter().map(|c| parse_inline(&c.replace("\\|", "|"))).collect();
+            if !table_raw.is_empty() {
+                let tb = blocks.last_mut().expect("tableau en cours");
+                let sep = txt::split_table_row(line).is_some_and(|c| txt::is_separator(&c));
+                if tb.rows.len() == 1 && !tb.header && sep {
+                    tb.header = true;
+                } else {
+                    tb.rows.push(cells);
+                }
+            } else {
+                blocks.push(Block { kind: Kind::Table, rows: vec![cells], ..Default::default() });
+            }
+            table_raw.push(line);
+            continue;
         }
         let trimmed = line.trim();
         if trimmed.len() >= 3 && (trimmed.chars().all(|c| c == '-') || trimmed.chars().all(|c| c == '*') || trimmed.chars().all(|c| c == '_')) {
@@ -595,14 +881,25 @@ pub fn from_md(text: &str) -> Vec<Block> {
             continue;
         }
         if let Some((kind, rest)) = list_item(t) {
+            // retrait (sous-liste) et numéro d'origine gardés dans `src`
+            let indent = &line[..line.len() - t.len()];
+            let number = (kind == Kind::Ol).then(|| t.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<u32>().ok()).flatten();
+            let expected = nums.clone().next(kind, indent.len(), None);
+            nums.next(kind, indent.len(), number);
+            let keep_num = number.filter(|&n| n != expected);
+            let src = match keep_num {
+                Some(n) => Some(format!("md:li:{}:{n}", indent_code(indent))),
+                None if !indent.is_empty() => Some(format!("md:li:{}", indent_code(indent))),
+                None => None,
+            };
             // case à cocher : texte « [ ] » gardé tel quel
-            blocks.push(Block { kind, runs: parse_inline(rest), ..Default::default() });
+            blocks.push(Block { kind, runs: parse_inline(rest), src, ..Default::default() });
             continue;
         }
         blocks.push(Block { runs: parse_inline(line), ..Default::default() });
     }
-    if in_table {
-        txt::square(blocks.last_mut().expect("tableau en cours"));
+    if !table_raw.is_empty() {
+        end_table(&mut blocks, &mut table_raw);
     }
     blocks
 }
@@ -687,7 +984,8 @@ mod tests {
             Block { kind: Kind::Ul, runs: vec![r("[ ] tâche")], ..Default::default() },
         ];
         let md = to_md(&blocks);
-        assert_eq!(md, "\\# pas un titre \\* ni \\[ceci] \\_x\\_\r\n2\\. pas une liste\r\n- [ ] tâche\r\n");
+        // seuls les « \\ » utiles restent
+        assert_eq!(md, "\\# pas un titre * ni [ceci] \\_x\\_\r\n2\\. pas une liste\r\n- [ ] tâche\r\n");
         let back = from_md(&md);
         assert_eq!(txt::plain_text(&back), "# pas un titre * ni [ceci] _x_\n2. pas une liste\n[ ] tâche");
         assert_eq!(back[0].kind, Kind::P);
@@ -725,7 +1023,7 @@ mod tests {
         assert_eq!(from_md(&to_md(&blocks)), blocks);
         // titre qui finit par « # »
         let blocks = vec![Block { runs: vec![Run { b: true, size: Some(26), ..r("C#") }], ..Default::default() }];
-        assert_eq!(to_md(&blocks), "## C\\#\r\n");
+        assert_eq!(to_md(&blocks), "## C#\r\n");
         assert_eq!(from_md(&to_md(&blocks)), blocks);
         assert_eq!(from_md("## Titre ##")[0].runs[0].text, "Titre");
     }
@@ -817,5 +1115,151 @@ mod aller_retour_au_hasard {
             }
         }
         assert_eq!(fails, 0);
+    }
+}
+
+#[cfg(test)]
+/// Un petit coffre Obsidian réaliste : chaque note relue puis réécrite doit rester
+/// identique, octet pour octet (en-tête YAML, rappels, commentaires, #tags, ==texte==,
+/// liens [[Note#Titre]], notes de bas de page, LaTeX, sous-listes, tableaux alignés, fins de ligne Unix).
+mod coffre_obsidian {
+    use super::*;
+
+    pub const COFFRE: [(&str, &str); 10] = [
+        (
+            "Accueil.md",
+            "---\ntags:\n  - accueil\n  - index\naliases: [Début, Sommaire]\ncreated: 2026-12-01T09:30\n---\n# Bienvenue dans le coffre\n\nCe coffre regroupe mes #notes et mes #projets/2026.\n\n> [!note] À lire d'abord\n> Les liens comme [[Projets/Plan de lancement|le plan]] ouvrent la bonne note.\n>\n> Voir aussi [[Méthode#Principes]] et [[Lectures^citation-1]].\n\n## Raccourcis\n\n- [[Journal/2026-12-16]]\n- [[Recettes/Pâte à crêpes]]\n\t- [[Recettes/Sauce tomate|sauce]]\n\t- Penser aux ==courses== du week-end\n- [[Mathématiques]]\n\n%% À faire : ranger les vieilles notes %%\n",
+        ),
+        (
+            "Méthode.md",
+            "---\ntype: méthode\nstatus: en cours\n---\n\n# Méthode\n\n## Principes\n\n1. Une idée par note.\n2. Relier plutôt que classer : [[Accueil]].\n3. Écrire avec ses mots[^1].\n\n> [!tip]- Astuce repliée\n> Tape `[[` pour chercher une note, et `#` pour un tag.\n\n> [!warning] Attention\n> Ne pas mettre de `|` dans un nom de note.\n\n[^1]: Voir *How to Take Smart Notes*, chapitre 2.\n",
+        ),
+        (
+            "Mathématiques.md",
+            "---\ncours: maths\n---\n# Mathématiques\n\nLa formule d'Euler $e^{i\\pi} + 1 = 0$ et l'aire $A = \\pi r^2$.\nUne somme : $\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}$, et 3 $ à 5 $ ne sont pas des formules.\n\n$$\n\\int_0^1 x^2 \\, dx = \\frac{1}{3}\n$$\n\n$$\n\\begin{aligned}\na &= b_1 + c_2 \\\\\n  &= \\{x \\mid x > 0\\}\n\\end{aligned}\n$$\n\nEn ligne : $$E = mc^2$$ aussi.\n\n%%\nCommentaire sur plusieurs lignes :\n*rien* ici n'est _affiché_ dans Obsidian.\n%%\n",
+        ),
+        (
+            "Lectures.md",
+            "# Lectures\n\n| Titre | Auteur | Note |\n|:------|:------:|-----:|\n| Dune | Herbert | 5 |\n| [[Fondation]] | Asimov | 4 |\n\n> « Il faut imaginer Sisyphe heureux. » ^citation-1\n\n- Liste de lecture #livres/à-lire\n    - *L'Étranger* (Camus)\n    - **La Peste**, à relire\n        - chapitre 1 \n- Fini : 12 livres en 2026",
+        ),
+        (
+            "Journal/2026-12-16.md",
+            "---\ndate: 2026-12-16\nhumeur: 😊\n---\n# Mercredi 16 décembre\n\n## Matin\n\nRéunion avec l'équipe à 9 h 30, voir [[Projets/Plan de lancement#Étapes]].\nCalcul rapide : 2 * 3 = 6 et 10 % de remise, snake_case et nom_de_fichier_v2_ restent tels quels.\n\n## Soir\n\n- Sport : 30 min\n- Lecture : [[Lectures#Lectures|mes lectures]]\n\nhttps://obsidian.md/help et https://fr.wikipedia.org/wiki/Markdown_(langage) à lire.\n",
+        ),
+        (
+            "Projets/Plan de lancement.md",
+            "---\nprojet: lancement\néchéance: 2027-01-15\nresponsables:\n  - Alice\n  - Bob\n---\n# Plan de lancement\n\n> [!info] Résumé\n> Lancer la version 2 avant la fin de janvier.\n> > Citation imbriquée\n\n## Étapes\n\n1. Préparer la maquette\n2. Tester avec 5 personnes\n    1. Recruter\n    2. Observer\n3. Publier\n\n## Suivi\n\n| Étape | État |\n| --- | --- |\n| Maquette | ✅ |\n| Tests | ⏳ |\n\n```dataview\nTABLE échéance FROM #projets\n```\n\nDernière mise à jour : 16/12. ^suivi\n",
+        ),
+        (
+            "Recettes/Pâte à crêpes.md",
+            "---\ntags: [recette, dessert]\nportions: 4\n---\n# Pâte à crêpes\n\n## Ingrédients\n\n- 250 g de farine\n- 4 œufs\n- 50 cl de lait\n\n## Préparation\n\n1. Mélanger la farine et les œufs.\n2. Ajouter le lait *petit à petit*.\n3. Laisser reposer 1 h.\n\n> [!quote] Grand-mère\n> « La première crêpe est toujours ratée. »\n\nAvec la [[Recettes/Sauce tomate]] ? Non ! ==Jamais== 😄",
+        ),
+        (
+            "Recettes/Sauce tomate.md",
+            "# Sauce tomate\n\n#recette #salé\n\n- 1 kg de tomates\n- 2 gousses d'ail\n- Huile d'olive (3 c. à s.)\n\n5. Commencer au numéro 5\n6. puis 6\n\n1. Nouvelle liste\n\n3. Liste lâche qui reprend à 3\n\nTemps : ~45 min. Coût : 4,50 €.\n",
+        ),
+        (
+            "Brouillons/Idées.md",
+            "%% brouillon %%\n# Idées en vrac\n\n- Une appli qui relie les notes [[Accueil|comme ici]]\n- Un \\*vrai\\* astérisque et un \\_tiret bas\\_ échappés\n- Un lien [Obsidian](https://obsidian.md) et <https://notes.example.org>\n- Le tag #idée/appli et l'ancre [[#Idées en vrac]]\n\n---\n\nTexte après la ligne. Footnote en ligne^[une note directe].\n",
+        ),
+        (
+            "Fondation.md",
+            "---\n---\n# Fondation\n\nNote presque vide, avec un en-tête YAML vide.\n\n> [!example]+ Exemple dépliable\n> Contenu\n",
+        ),
+    ];
+
+    #[test]
+    fn coffre_relu_et_reecrit_sans_difference() {
+        assert!(COFFRE.len() >= 8);
+        for (name, text) in COFFRE {
+            let blocks = from_md(text);
+            assert_eq!(to_md_like(&blocks, text), text, "{name} : réécrit différemment");
+            // comme dans l'appli : blocs passés par l'interface (JSON), nettoyés, réécrits
+            let mut again: Vec<Block> = serde_json::from_str(&serde_json::to_string(&blocks).unwrap()).unwrap();
+            clean(&mut again);
+            assert_eq!(to_md_like(&again, text), text, "{name} : après nettoyage");
+            // et en CRLF, comme une note créée par Notes
+            let crlf = text.replace('\n', "\r\n");
+            assert_eq!(to_md_like(&from_md(&crlf), &crlf), crlf, "{name} : CRLF");
+        }
+    }
+
+    #[test]
+    fn elements_obsidian_reconnus() {
+        let b = from_md(COFFRE[0].1);
+        // en-tête YAML : lignes non modifiables, gardées telles quelles
+        assert_eq!(b.iter().take_while(|b| b.src.as_deref() == Some("md:front")).count(), 7);
+        assert!(b[0].lock && b[6].lock);
+        // rappel : citation dont le texte commence par [!note]
+        assert!(b.iter().any(|x| x.src.as_deref() == Some("md:quote") && txt::plain_text(std::slice::from_ref(x)) == "[!note] À lire d'abord"));
+        // ==texte== : du texte, sans surlignage
+        assert!(b.iter().any(|x| x.runs.iter().any(|r| r.text.contains("==courses==") && r.color.is_none())));
+        // sous-liste : retrait gardé
+        assert!(b.iter().any(|x| x.kind == Kind::Ul && x.src.as_deref() == Some("md:li:t")));
+        // liens vers un titre, un bloc, un dossier
+        let links: Vec<&str> = b.iter().flat_map(|x| x.runs.iter()).filter_map(|r| r.link.as_deref()).collect();
+        for l in ["wiki:Projets/Plan de lancement", "wiki:Méthode#Principes", "wiki:Lectures^citation-1"] {
+            assert!(links.contains(&l), "{l} absent de {links:?}");
+        }
+        // commentaire %% en ligne : texte gardé
+        assert!(b.iter().any(|x| txt::plain_text(std::slice::from_ref(x)) == "%% À faire : ranger les vieilles notes %%"));
+        // LaTeX : rien n'est interprété ($…$, $$ sur plusieurs lignes)
+        let m = from_md(COFFRE[2].1);
+        assert!(m.iter().any(|x| x.runs.iter().any(|r| r.text.contains("$\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}$") && !r.i)));
+        assert_eq!(m.iter().filter(|x| x.src.as_deref() == Some("md:math")).count(), 3 + 6);
+        assert_eq!(m.iter().filter(|x| x.src.as_deref() == Some("md:comment")).count(), 4);
+        // tableau aligné : lignes d'origine gardées
+        let l = from_md(COFFRE[3].1);
+        assert!(l.iter().any(|x| x.kind == Kind::Table && x.src.as_deref().is_some_and(|s| s.starts_with("md:table:"))));
+    }
+
+    /// Pour l'essai de l'interface : `NOTES_COFFRE_JSON=fichier.json cargo test coffre_vers_json -- --ignored`
+    /// écrit `{ nom: { text, blocks } }` pour chaque note du coffre.
+    #[test]
+    #[ignore]
+    fn coffre_vers_json() {
+        let Ok(path) = std::env::var("NOTES_COFFRE_JSON") else { return };
+        let map: serde_json::Map<String, serde_json::Value> =
+            COFFRE.iter().map(|(n, t)| (n.to_string(), serde_json::json!({ "text": t, "blocks": from_md(t) }))).collect();
+        std::fs::write(path, serde_json::to_string(&map).unwrap()).unwrap();
+    }
+
+    /// Blocs relus par l'interface (`domToBlocks` après affichage) : `NOTES_COFFRE_UI=fichier.json
+    /// cargo test coffre_depuis_l_interface -- --ignored` ; chaque note doit être réécrite à l'identique.
+    #[test]
+    #[ignore]
+    fn coffre_depuis_l_interface() {
+        let Ok(path) = std::env::var("NOTES_COFFRE_UI") else { return };
+        let ui: std::collections::HashMap<String, Vec<Block>> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(ui.len(), COFFRE.len());
+        for (name, text) in COFFRE {
+            let mut blocks = ui[name].clone();
+            clean(&mut blocks);
+            assert_eq!(to_md_like(&blocks, text), text, "{name} : différent après l'interface");
+        }
+    }
+
+    #[test]
+    fn modifier_une_note_obsidian() {
+        // une ligne modifiée : le reste du fichier ne bouge pas
+        let text = COFFRE[1].1;
+        let mut b = from_md(text);
+        let i = b.iter().position(|x| txt::plain_text(std::slice::from_ref(x)) == "Une idée par note.").unwrap();
+        b[i].runs[0].text = "Une seule idée par note.".into();
+        assert_eq!(to_md_like(&b, text), text.replace("1. Une idée par note.", "1. Une seule idée par note."));
+        // tableau aligné modifié : alignements gardés
+        let text = COFFRE[3].1;
+        let mut b = from_md(text);
+        let t = b.iter_mut().find(|x| x.kind == Kind::Table).unwrap();
+        t.rows[1][2] = vec![Run { text: "4".into(), ..Default::default() }];
+        let out = to_md_like(&b, text);
+        assert!(out.contains("| Titre | Auteur | Note |\n|:------|:------:|-----:|\n| Dune | Herbert | 4 |\n"), "{out}");
+        // nouvel élément de sous-liste (même retrait) : numérotation suivie
+        let text = "1. a\n\t1. b\n2. c\n";
+        let mut b = from_md(text);
+        let mut extra = b[1].clone();
+        extra.runs[0].text = "b2".into();
+        b.insert(2, extra);
+        assert_eq!(to_md_like(&b, text), "1. a\n\t1. b\n\t2. b2\n2. c\n");
     }
 }

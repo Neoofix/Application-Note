@@ -424,12 +424,13 @@ async function renderProjectEmpty() {
     <button class="btn primary" data-act="new">${svg("folderPlus")}<span>Nouveau projet</span></button>
     <button class="btn" data-act="open">${svg("folderOpen")}<span>Ouvrir un dossier</span></button>
     <button class="btn" data-act="cloud">${svg("cloud")}<span>Cloud et NAS</span></button>
+    <button class="btn" data-act="obsidian">${svg("obsidian")}<span>Importer depuis Obsidian</span></button>
     ${recents.length ? `<div class="pe-sec">Récents</div>${recents.map((r, i) => `
       <div class="pe-row${r.missing ? " missing" : ""}" data-i="${i}">
         <button class="pe-recent" data-tip="${esc(r.path)}${r.missing ? "\n(dossier introuvable)" : ""}">${svg("folder")}<span class="pe-text"><span class="pe-name">${esc(fileName(r.path) || r.path)}</span><small>${r.missing ? "Introuvable · " : ""}${esc(parentOf(r.path))}</small></span></button>
         <button class="pe-x" data-tip="Retirer de la liste (le dossier reste sur le disque)">${svg("x")}</button>
       </div>`).join("")}` : ""}`;
-  proj.empty.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => (b.dataset.act === "new" ? newProject() : b.dataset.act === "cloud" ? openCloud() : openFolder())));
+  proj.empty.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => (b.dataset.act === "new" ? newProject() : b.dataset.act === "cloud" ? openCloud() : b.dataset.act === "obsidian" ? openObsidianImport() : openFolder())));
   proj.empty.querySelectorAll(".pe-row").forEach((row) => {
     const r = recents[+row.dataset.i];
     row.querySelector(".pe-recent").addEventListener("click", () => openProject(r.path));
@@ -973,6 +974,7 @@ proj.name.addEventListener("click", async (e) => {
     ["folderPlus", "Nouveau projet…", () => newProject()],
     ["folderOpen", "Ouvrir un dossier…", openFolder],
     ["cloud", "Cloud et NAS…", openCloud],
+    ["obsidian", "Importer depuis Obsidian…", () => openObsidianImport()],
     null,
     ["edit", "Renommer le projet…", () => renameProject(root)],
     ["folderOpen", "Ouvrir dans l'Explorateur", () => invoke("open_external", { path: root }).catch((er) => toast(String(er), "error"))],

@@ -4,6 +4,7 @@
 mod cloud;
 mod ext;
 mod md;
+mod obsidian;
 mod office;
 mod project;
 mod run;
@@ -149,6 +150,33 @@ fn project_list(path: String) -> Result<Vec<project::Entry>, String> {
 #[tauri::command]
 fn project_create(name: String, parent: Option<String>) -> Result<String, String> {
     project::create_project(parent.as_deref().map(Path::new), &name).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Coffres Obsidian de cet ordinateur (d'après les réglages d'Obsidian).
+#[tauri::command]
+async fn obsidian_vaults() -> Vec<obsidian::Vault> {
+    tauri::async_runtime::spawn_blocking(obsidian::vaults).await.unwrap_or_default()
+}
+
+/// Dossier choisi à la main : coffre Obsidian ?
+#[tauri::command]
+async fn obsidian_inspect(path: String) -> Result<obsidian::Vault, String> {
+    tauri::async_runtime::spawn_blocking(move || obsidian::inspect(Path::new(&path))).await.map_err(|e| e.to_string())?
+}
+
+/// Copie complète d'un coffre dans Documents › Projets Notes (progression : évènement `obsidian-copy`).
+#[tauri::command]
+async fn obsidian_copy(app: AppHandle, path: String) -> Result<obsidian::Copied, String> {
+    tauri::async_runtime::spawn_blocking(move || obsidian::copy_vault(Path::new(&path), None, &mut |p| {
+        let _ = app.emit("obsidian-copy", p);
+    }))
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn obsidian_cancel() {
+    obsidian::CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Dossiers cloud (OneDrive, Google Drive, Dropbox, iCloud, Synology Drive…) et lecteurs réseau trouvés.
@@ -1164,6 +1192,10 @@ fn main() {
             project_search,
             project_graph,
             project_find_note,
+            obsidian_vaults,
+            obsidian_inspect,
+            obsidian_copy,
+            obsidian_cancel,
             project_info,
             project_status,
             project_remove,

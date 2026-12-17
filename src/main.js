@@ -393,6 +393,8 @@ function blocksToDom(blocks) {
   }
   // toujours une ligne après un tableau, pour pouvoir écrire en dessous
   if (frag.lastChild && frag.lastChild.tagName === "TABLE") frag.appendChild(emptyLine());
+  // notes d'Obsidian : en-tête YAML, rappels, sous-listes (obsidian.js)
+  if (typeof obsidianDecorate === "function") obsidianDecorate(frag);
   return frag;
 }
 
@@ -1673,14 +1675,19 @@ document.addEventListener("mousedown", (e) => { if (!wikiPop.hidden && !wikiPop.
 async function openWiki(name) {
   await flush();
   const root = state.settings.project;
+  // liens d'Obsidian : [[Note#Titre]], [[Note^bloc]], [[dossier/Note]], [[#Titre]] (obsidian.js)
+  const w = typeof wikiTarget === "function" ? wikiTarget(name) : { note: name };
+  const reveal = () => { if (typeof revealWikiAnchor === "function") revealWikiAnchor(w); };
+  if (!w.note) { reveal(); return; }
+  name = w.note.split(/[\\/]/).pop();
   try {
     if (root) {
-      const n = await invoke("project_find_note", { root, name });
-      if (n) { receiveNote(n, true); return; }
+      const n = await invoke("project_find_note", { root, name: w.note });
+      if (n) { await receiveNote(n, true); reveal(); return; }
     }
     const f = fold(name.trim());
     const found = state.notes.find((n) => fold(n.title.trim()) === f || (n.path && fold(fileName(n.path).replace(/\.[^.]+$/, "")) === f));
-    if (found) { setTab(inProject(found) ? "projet" : "notes"); await selectNote(found.id); return; }
+    if (found) { setTab(inProject(found) ? "projet" : "notes"); await selectNote(found.id); reveal(); return; }
     const res = await modal({
       title: `Créer la note « ${name} » ?`,
       text: root ? `Elle sera créée dans le projet « ${fileName(root)} » (fichier ${name}.md).` : "Cette note n'existe pas encore.",
@@ -2177,6 +2184,8 @@ function openSettings(tab = "general") {
             <button class="btn ghost" id="sDirReset" data-tip="Revenir au Bureau">Bureau</button></div></div>
         <div class="s-row col"><div><b>Ouvrir les .txt avec Notes</b><small>Un double-clic sur un fichier .txt l'ouvrira directement dans Notes.</small></div>
           <div class="default-box" id="sDefault"></div></div>
+        <div class="s-row" id="sObsidian"><div><b>Importer depuis Obsidian</b><small>Ouvre un coffre Obsidian comme projet (mêmes fichiers) ou copie-le dans Documents › Projets Notes.</small></div>
+          <button class="btn" id="sObsidianOpen">${svg("obsidian")}<span>Importer…</span></button></div>
         <div class="s-info">${svg("info")}<span>Notes ouvre <b>tous les fichiers texte</b>, comme le Bloc-notes : .txt, .md, .json, .log, .csv, .ini, .py… Glisse-les dans la fenêtre, utilise « Ouvrir » ou fais clic droit › Ouvrir avec › Notes. Seuls les .txt gardent la mise en forme ; les autres fichiers restent du texte brut.</span></div>
       </section>
 
@@ -2227,6 +2236,7 @@ function openSettings(tab = "general") {
     if (t === "ext" && typeof renderExtensions === "function") renderExtensions();
   };
   d.querySelectorAll(".s-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  d.querySelector("#sObsidianOpen").addEventListener("click", () => { settingsPanel?.close?.(); setTimeout(openObsidianImport, 250); });
   d.querySelectorAll("[data-discover]").forEach((b) => b.addEventListener("click", () => {
     settingsPanel?.close?.();
     setTimeout(b.dataset.discover === "tuto" ? startTutorial : startTour, 250);
@@ -2522,6 +2532,8 @@ async function start() {
     if (boot.welcome) await showWelcome();
     // visite guidée : tout premier lancement, ou première ouverture d'une nouvelle version
     if (boot.tour && typeof startDiscovery === "function") await startDiscovery({ update: boot.tour === "update" });
+    // premier lancement : coffres Obsidian trouvés -> proposer de les ouvrir (obsidian.js)
+    if (boot.tour === "first" && typeof obsidianOffer === "function") await obsidianOffer();
     if (boot.defaultApp === false && state.settings.askDefault) await askDefaultApp();
   })();
   if (state.settings.autoUpdate) setTimeout(() => checkUpdate(false), 5000);
