@@ -1,6 +1,7 @@
 //! Stockage des notes (data.json dans le dossier de l'application)
 //! et lien avec les fichiers .txt sur le disque.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,8 +9,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::chiffre;
 use crate::md;
 use crate::office::{self, Format};
+use crate::rappels::Reminder;
 use crate::txt::{self, Block};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -53,6 +56,17 @@ pub struct Note {
     /// « Restaurer » le remet à sa place.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub file_trashed: bool,
+    /// Rappel : date et répétition (voir rappels.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind: Option<Reminder>,
+    /// Note verrouillée par un mot de passe : contenu chiffré (base64, voir chiffre.rs).
+    /// `blocks` reste alors toujours vide ici : rien en clair dans data.json.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<String>,
+    /// Pour l'interface seulement : note verrouillée ouverte avec son mot de passe,
+    /// contenu déchiffré dans `blocks` (jamais vrai dans data.json).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlocked: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -92,6 +106,10 @@ pub struct Settings {
     pub sort: String,
     /// Zoom du texte des notes, en % (100 = normal).
     pub zoom: u32,
+    /// Une note verrouillée ouverte se reverrouille après ce nombre de minutes sans s'en servir.
+    pub lock_minutes: u32,
+    /// Fermer la fenêtre garde Notes dans la zone de notification (rappels) : Windows et macOS.
+    pub tray: bool,
 }
 
 impl Default for Settings {
@@ -116,6 +134,8 @@ impl Default for Settings {
             extensions_off: Vec::new(),
             sort: "recent".into(),
             zoom: 100,
+            lock_minutes: 5,
+            tray: false,
         }
     }
 }
@@ -183,6 +203,15 @@ pub struct Store {
     /// Fichier modifié dans une autre application pendant qu'on l'écrivait ici :
     /// sa version a été gardée dans ce fichier (lu une fois par l'interface).
     pub conflict: Option<String>,
+    /// Notes verrouillées ouvertes avec leur mot de passe pendant cette session :
+    /// clé en mémoire seulement (jamais écrite, jamais envoyée à l'interface).
+    keys: HashMap<u64, Unlocked>,
+}
+
+struct Unlocked {
+    key: chiffre::Key,
+    /// Dernière utilisation (ms) : reverrouillage après `lock_minutes` d'inactivité.
+    last: i64,
 }
 
 pub fn now_ms() -> i64 {
@@ -315,6 +344,9 @@ fn stem_of(path: &Path) -> String {
 /// Lit un fichier : document Office / RTF, .txt avec mise en forme, Markdown ou texte brut.
 /// `md_hint` : un .txt dont on ne sait pas dire s'il est en Markdown est lu ainsi.
 pub fn read_file(path: &Path, md_hint: bool) -> io::Result<Loaded> {
+    if is_sealed_path(path) {
+        return Err(io::Error::other("cette note est verrouillée"));
+    }
     if let Some(fmt) = Format::of(path) {
         if fs::metadata(path)?.len() > office::MAX_OFFICE {
             return Err(io::Error::other("le document est trop gros"));
@@ -446,7 +478,7 @@ impl Store {
         for n in old {
             let _ = fs::remove_dir_all(dir.join("originaux").join(n.id.to_string()));
         }
-        Store { dir, data, recovered, conflict: None }
+        Store { dir, data, recovered, conflict: None, keys: HashMap::new() }
     }
 
     pub fn save(&self) -> io::Result<()> {
@@ -486,6 +518,9 @@ impl Store {
             pinned: false,
             deleted: None,
             file_trashed: false,
+            remind: None,
+            sealed: None,
+            unlocked: false,
         };
         self.data.notes.insert(0, note.clone());
         note
@@ -494,6 +529,9 @@ impl Store {
     /// Note écrite en Markdown ou avec le format de Notes. Le fichier lié est réécrit.
     pub fn set_md(&mut self, id: u64, on: bool) -> Result<Note, String> {
         let note = self.find_mut(id)?;
+        if note.sealed.is_some() {
+            return Err(SEALED_MSG.into());
+        }
         let path = note.path.clone().map(PathBuf::from);
         let ext_md = path.as_deref().map_or_else(|| note.ext.as_deref().is_some_and(is_md_ext), is_md_path);
         if ext_md && !on {
@@ -546,6 +584,7 @@ impl Store {
 
     /// Supprime définitivement (la copie de l'original Office aussi).
     pub fn delete(&mut self, id: u64) {
+        self.keys.remove(&id);
         self.data.notes.retain(|n| n.id != id);
         self.data.trash.retain(|n| n.id != id);
         let _ = fs::remove_dir_all(self.dir.join("originaux").join(id.to_string()));
@@ -555,6 +594,7 @@ impl Store {
     pub fn trash(&mut self, id: u64) -> Result<bool, String> {
         let i = self.data.notes.iter().position(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
         let mut note = self.data.notes.remove(i);
+        self.keys.remove(&id);
         note.deleted = Some(now_ms());
         note.pinned = false;
         // le fichier lié part dans la Corbeille de l'ordinateur (jamais supprimé pour de bon)
@@ -607,7 +647,8 @@ impl Store {
     pub fn set_pinned(&mut self, id: u64, on: bool) -> Result<Note, String> {
         let note = self.find_mut(id)?;
         note.pinned = on;
-        Ok(note.clone())
+        let note = note.clone();
+        Ok(self.view(&note))
     }
 
     /// Copie d'une note, pas encore enregistrée : « Enregistrer » créera un nouveau fichier.
@@ -615,6 +656,12 @@ impl Store {
     pub fn duplicate(&mut self, id: u64) -> Result<Note, String> {
         let src = self.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?.clone();
         let new_id = self.new_id();
+        if src.sealed.is_some() {
+            // la copie est ouverte si l'originale l'est (même clé : même sel)
+            if let Some(key) = self.keys.get(&id).map(|u| u.key.clone()) {
+                self.keys.insert(new_id, Unlocked { key, last: now_ms() });
+            }
+        }
         let ext = match src.path.as_deref().map(Path::new) {
             Some(p) => p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| e != "txt"),
             None => src.ext.clone(),
@@ -636,10 +683,14 @@ impl Store {
             pinned: false,
             deleted: None,
             file_trashed: false,
+            remind: None,
+            // une note verrouillée reste verrouillée (même mot de passe)
+            sealed: src.sealed.clone(),
+            unlocked: false,
         };
         let pos = self.data.notes.iter().position(|n| n.id == id).map_or(0, |p| p + 1);
         self.data.notes.insert(pos, note.clone());
-        Ok(note)
+        Ok(self.view(&note))
     }
 
     /// Fichier modifié ailleurs depuis la dernière lecture : la note est rechargée et renvoyée.
@@ -659,10 +710,23 @@ impl Store {
     /// Recharge le contenu depuis le .txt s'il a été modifié ailleurs (ex. Bloc-notes).
     pub fn refresh_from_disk(&mut self, id: u64) -> Result<Note, String> {
         let dir = self.dir.clone();
+        let mut recheck = false;
         let note = self.find_mut(id)?;
         if let Some(p) = note.path.clone() {
             let path = PathBuf::from(&p);
             match mtime_ms(&path) {
+                Some(m) if note.synced != Some(m) && (note.sealed.is_some() || is_sealed_path(&path)) => {
+                    // note verrouillée : on garde le chiffré relu, jamais de texte en clair
+                    if let Some(bytes) = fs::read(&path).ok().filter(|b| chiffre::is_sealed(b)) {
+                        let b64 = chiffre::to_b64(&bytes);
+                        if note.sealed.as_deref() != Some(b64.as_str()) {
+                            note.sealed = Some(b64);
+                            note.blocks.clear();
+                            recheck = true;
+                        }
+                        note.synced = Some(m);
+                    }
+                }
                 Some(m) if note.synced != Some(m) => {
                     if let Ok(l) = read_file(&path, note.md) {
                         note.blocks = l.blocks;
@@ -682,7 +746,17 @@ impl Store {
                 }
             }
         }
-        Ok(note.clone())
+        if recheck {
+            // fichier verrouillé remplacé ailleurs : la clé gardée ne l'ouvre peut-être plus
+            let sealed = note.sealed.clone().unwrap_or_default();
+            if let Some(u) = self.keys.get(&id) {
+                if chiffre::from_b64(&sealed).and_then(|b| chiffre::open_with(&u.key, &b)).is_err() {
+                    self.keys.remove(&id);
+                }
+            }
+        }
+        let note = self.find_mut(id)?.clone();
+        Ok(self.view(&note))
     }
 
     /// Enregistre titre + contenu ; met à jour (et renomme) le .txt lié.
@@ -690,13 +764,26 @@ impl Store {
     pub fn update(&mut self, id: u64, title: String, mut blocks: Vec<Block>) -> Result<(Option<String>, bool), String> {
         txt::sanitize_blocks(&mut blocks);
         let dir = self.dir.clone();
+        let key = self.keys.get_mut(&id).map(|u| {
+            u.last = now_ms();
+            u.key.clone()
+        });
         let note = self.find_mut(id)?;
         if note.readonly {
             // rien n'est modifié dans un document ouvert en lecture seule
             return Ok((note.path.clone(), false));
         }
+        if let Some(sealed) = note.sealed.clone() {
+            // note verrouillée : rechiffrée à chaque enregistrement, rien en clair
+            let key = key.ok_or(SEALED_MSG)?;
+            let old = chiffre::open_with(&key, &chiffre::from_b64(&sealed)?)?;
+            let bytes = chiffre::seal(&key, &chiffre::Content { blocks, md: old.md, ext: old.ext })?;
+            note.sealed = Some(chiffre::to_b64(&bytes));
+            note.blocks.clear();
+        } else {
+            note.blocks = blocks;
+        }
         note.title = title;
-        note.blocks = blocks;
         note.updated = now_ms();
         let mut unlinked = false;
         let mut conflict = None;
@@ -728,7 +815,10 @@ impl Store {
             return Ok(p);
         }
         let data_dir = self.dir.clone();
-        let ext = self.find_mut(id)?.ext.clone().unwrap_or_else(|| "txt".into());
+        let ext = {
+            let n = self.find_mut(id)?;
+            if n.sealed.is_some() { chiffre::EXT.into() } else { n.ext.clone().unwrap_or_else(|| "txt".into()) }
+        };
         let picked = chosen.is_some();
         let path = match chosen {
             // chemin choisi dans la fenêtre « Enregistrer sous »
@@ -784,7 +874,7 @@ impl Store {
     /// Dossier et nom proposés dans la fenêtre « Enregistrer sous » d'une nouvelle note.
     pub fn save_suggestion(&self, id: u64, title: Option<&str>) -> Result<(PathBuf, String, String), String> {
         let note = self.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
-        let ext = note.ext.clone().unwrap_or_else(|| "txt".into());
+        let ext = if note.sealed.is_some() { chiffre::EXT.into() } else { note.ext.clone().unwrap_or_else(|| "txt".into()) };
         let dir = self
             .data
             .settings
@@ -805,6 +895,9 @@ impl Store {
         let ext = ext.as_deref().and_then(clean_ext);
         let md_default = self.data.settings.markdown;
         let note = self.find_mut(id)?;
+        if note.sealed.is_some() {
+            return Err(SEALED_MSG.into());
+        }
         if note.path.is_some() {
             return Err("Ce fichier existe déjà : son type dépend de son extension.".into());
         }
@@ -857,6 +950,9 @@ impl Store {
             let id = n.id;
             return self.refresh_from_disk(id);
         }
+        if is_sealed_path(&path) {
+            return self.open_sealed_file(&path, &name);
+        }
         let l = read_file(&path, false).map_err(|e| format!("Impossible d'ouvrir « {name} » : {e}"))?;
         let id = self.new_id();
         let fmt = Format::of(&path);
@@ -877,9 +973,216 @@ impl Store {
             pinned: false,
             deleted: None,
             file_trashed: false,
+            remind: None,
+            sealed: None,
+            unlocked: false,
         };
         self.data.notes.insert(0, note.clone());
         Ok(note)
+    }
+
+    /* ------------------------------ rappels ------------------------------ */
+
+    /// Met (ou retire, avec None) un rappel sur une note.
+    pub fn set_reminder(&mut self, id: u64, remind: Option<Reminder>) -> Result<Note, String> {
+        let note = self.find_mut(id)?;
+        note.remind = remind;
+        let note = note.clone();
+        Ok(self.view(&note))
+    }
+
+    /* -------------------------- notes verrouillées -------------------------- */
+
+    /// Note telle qu'envoyée à l'interface : une note verrouillée ouverte avec son mot de passe
+    /// est déchiffrée ici, en mémoire seulement.
+    pub fn view(&self, note: &Note) -> Note {
+        let mut n = note.clone();
+        n.blocks = if note.sealed.is_some() { Vec::new() } else { n.blocks };
+        if let (Some(s), Some(u)) = (note.sealed.as_deref(), self.keys.get(&note.id)) {
+            if let Ok(c) = chiffre::from_b64(s).and_then(|b| chiffre::open_with(&u.key, &b)) {
+                n.blocks = c.blocks;
+                n.md = c.md;
+                // type du contenu (txt, md, py…) : l'interface choisit l'éditeur d'après lui
+                n.ext = (c.ext != "txt").then_some(c.ext);
+                n.unlocked = true;
+            }
+        }
+        n
+    }
+
+    /// Une note peut-elle être verrouillée ?
+    pub fn check_sealable(&self, id: u64) -> Result<(), String> {
+        let note = self.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
+        if note.sealed.is_some() {
+            return Err("Cette note est déjà verrouillée.".into());
+        }
+        let office = note.path.as_deref().is_some_and(|p| Format::of(Path::new(p)).is_some())
+            || note.ext.as_deref().is_some_and(|e| Format::from_ext(e).is_some())
+            || note.original.is_some();
+        if office || note.readonly {
+            return Err("Les documents Word, Excel, PowerPoint et ceux ouverts en lecture seule ne peuvent pas être verrouillés.".into());
+        }
+        Ok(())
+    }
+
+    /// Verrouille la note avec la clé tirée du mot de passe. Le contenu est chiffré ; le fichier
+    /// lié (`Nom.txt`) est remplacé par `Nom.notes-verrou` et l'ancien est supprimé pour de bon
+    /// (pas dans la Corbeille, où il resterait lisible). La note reste fermée.
+    /// Renvoie un avertissement si le fichier en clair n'a pas pu être supprimé.
+    pub fn seal(&mut self, id: u64, key: &chiffre::Key) -> Result<(Note, Option<String>), String> {
+        self.check_sealable(id)?;
+        let dir = self.dir.clone();
+        let note = self.find_mut(id)?;
+        let old = note.path.clone().map(PathBuf::from).filter(|p| p.is_file());
+        let ext = match &old {
+            Some(p) => p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_else(|| "txt".into()),
+            None => note.ext.clone().unwrap_or_else(|| "txt".into()),
+        };
+        let content = chiffre::Content { blocks: note.blocks.clone(), md: note.md, ext };
+        let bytes = chiffre::seal(key, &content)?;
+        let mut warning = None;
+        if let Some(old) = &old {
+            let folder = old.parent().ok_or("Dossier du fichier introuvable.")?;
+            let new = unique_path(folder, &stem_for(&note.title, chiffre::EXT), chiffre::EXT, None);
+            fs::write(&new, &bytes).map_err(|e| format!("Impossible d'écrire « {} » : {e}", new.display()))?;
+            if fs::remove_file(old).is_err() {
+                warning = Some(format!("La note est verrouillée, mais « {} » n'a pas pu être supprimé : supprime-le toi-même.", old.display()));
+            }
+            // les copies « modifié ailleurs » de ce fichier contiennent aussi le texte en clair
+            forget_conflicts(&dir, old);
+            note.path = Some(new.to_string_lossy().into_owned());
+            note.synced = mtime_ms(&new);
+        }
+        note.sealed = Some(chiffre::to_b64(&bytes));
+        note.blocks.clear();
+        note.ext = None;
+        note.updated = now_ms();
+        let note = note.clone();
+        self.keys.remove(&id);
+        Ok((self.view(&note), warning))
+    }
+
+    /// Contenu chiffré d'une note verrouillée (relu sur le disque s'il a changé).
+    pub fn sealed_bytes(&mut self, id: u64) -> Result<Vec<u8>, String> {
+        self.refresh_from_disk(id)?;
+        let note = self.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
+        chiffre::from_b64(note.sealed.as_deref().ok_or("Cette note n'est pas verrouillée.")?)
+    }
+
+    /// Note ouverte avec le bon mot de passe : la clé est gardée en mémoire pour la session.
+    pub fn open_sealed(&mut self, id: u64, key: chiffre::Key, content: &chiffre::Content) -> Result<Note, String> {
+        let note = self.find_mut(id)?;
+        note.md = content.md;
+        let note = note.clone();
+        self.keys.insert(id, Unlocked { key, last: now_ms() });
+        Ok(self.view(&note))
+    }
+
+    /// Retire le verrou : la note et son fichier redeviennent lisibles (`Nom.notes-verrou` → `Nom.txt`).
+    pub fn unseal(&mut self, id: u64, content: chiffre::Content) -> Result<Note, String> {
+        self.keys.remove(&id);
+        let note = self.find_mut(id)?;
+        note.sealed = None;
+        note.blocks = content.blocks;
+        note.md = content.md;
+        note.updated = now_ms();
+        let ext = clean_ext(&content.ext).unwrap_or_else(|| "txt".into());
+        match note.path.clone().map(PathBuf::from).filter(|p| p.is_file()) {
+            Some(old) => {
+                let folder = old.parent().ok_or("Dossier du fichier introuvable.")?;
+                let new = unique_path(folder, &stem_for(&note.title, &ext), &ext, None);
+                write_note_file(note, &new)?;
+                let _ = fs::remove_file(&old);
+            }
+            None => {
+                note.path = None;
+                note.synced = None;
+                note.ext = (ext != "txt").then_some(ext);
+            }
+        }
+        Ok(note.clone())
+    }
+
+    /// Referme une note verrouillée (la clé est oubliée).
+    pub fn relock(&mut self, id: u64) {
+        self.keys.remove(&id);
+    }
+
+    /// Referme toutes les notes verrouillées ouvertes. Renvoie leurs numéros.
+    pub fn relock_all(&mut self) -> Vec<u64> {
+        self.keys.drain().map(|(id, _)| id).collect()
+    }
+
+    /// On se sert de la note ouverte : le délai de reverrouillage repart de zéro.
+    pub fn touch(&mut self, id: u64) {
+        if let Some(u) = self.keys.get_mut(&id) {
+            u.last = now_ms();
+        }
+    }
+
+    /// Referme les notes ouvertes depuis plus de `lock_minutes` sans s'en servir.
+    pub fn relock_idle(&mut self, now: i64) -> Vec<u64> {
+        let limit = i64::from(self.data.settings.lock_minutes.clamp(1, 24 * 60)) * 60_000;
+        let ids: Vec<u64> = self.keys.iter().filter(|(_, u)| now - u.last >= limit).map(|(&id, _)| id).collect();
+        for id in &ids {
+            self.keys.remove(id);
+        }
+        ids
+    }
+
+    /// Réécrit la copie de secours `data.bak` avec les données actuelles
+    /// (après un verrouillage : l'ancienne copie contenait la note en clair).
+    pub fn save_backup(&self) -> io::Result<()> {
+        let json = serde_json::to_vec(&self.data).map_err(io::Error::other)?;
+        write_atomic(&self.dir.join("data.bak"), &json)
+    }
+
+    /// Ouvre un fichier `.notes-verrou` : la note est créée fermée.
+    fn open_sealed_file(&mut self, path: &Path, name: &str) -> Result<Note, String> {
+        let bytes = fs::read(path).map_err(|e| format!("Impossible d'ouvrir « {name} » : {e}"))?;
+        if !chiffre::is_sealed(&bytes) {
+            return Err(format!("« {name} » n'est pas une note verrouillée de Notes."));
+        }
+        let note = Note {
+            id: self.new_id(),
+            title: stem_of(path),
+            blocks: Vec::new(),
+            path: Some(path.to_string_lossy().into_owned()),
+            ext: None,
+            synced: mtime_ms(path),
+            updated: now_ms(),
+            readonly: false,
+            notice: None,
+            original: None,
+            md: false,
+            pinned: false,
+            deleted: None,
+            file_trashed: false,
+            remind: None,
+            sealed: Some(chiffre::to_b64(&bytes)),
+            unlocked: false,
+        };
+        self.data.notes.insert(0, note.clone());
+        Ok(note)
+    }
+}
+
+/// Message quand on veut modifier une note verrouillée fermée.
+const SEALED_MSG: &str = "Cette note est verrouillée : ouvre-la avec son mot de passe.";
+
+/// Fichier de note verrouillée (`.notes-verrou`).
+pub fn is_sealed_path(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(chiffre::EXT))
+}
+
+/// Supprime les copies `conflits/<nom> (modifié ailleurs le …)` d'un fichier.
+fn forget_conflicts(dir: &Path, file: &Path) {
+    let prefix = format!("{} (modifié ailleurs le ", stem_of(file));
+    let Ok(entries) = fs::read_dir(dir.join("conflits")) else { return };
+    for e in entries.flatten() {
+        if e.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = fs::remove_file(e.path());
+        }
     }
 }
 
@@ -975,7 +1278,10 @@ fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
         }
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let content = if let Some(fmt) = Format::of(&target) {
+    let content = if let Some(sealed) = note.sealed.as_deref() {
+        // note verrouillée : le fichier ne contient que le chiffré
+        chiffre::from_b64(sealed)?
+    } else if let Some(fmt) = Format::of(&target) {
         // document Office : ce qui n'a pas changé est recopié depuis l'original
         let base = note
             .original
@@ -1492,6 +1798,114 @@ mod tests {
         // tout premier lancement : rien à récupérer
         let s = Store::load(dir.join("neuf"));
         assert!(!s.recovered && s.data.notes.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Aucun morceau du texte secret dans les octets.
+    fn no_secret(bytes: &[u8]) {
+        for w in [&b"Mot de passe du coffre"[..], b"coffre", b"1234-ABCD"] {
+            assert!(!bytes.windows(w.len()).any(|x| x == w), "texte en clair trouvé : {}", String::from_utf8_lossy(w));
+        }
+    }
+
+    #[test]
+    fn notes_verrouillees() {
+        let dir = tmp("verrou");
+        let data = dir.join("data");
+        let mut s = Store::load(data.clone());
+        let file = dir.join("Secrets.txt");
+        fs::write(&file, "Mot de passe du coffre : 1234-ABCD\r\n").unwrap();
+        let note = s.open_file(&file).unwrap();
+        s.save().unwrap();
+        // data.bak d'un lancement suivant : contient encore la note en clair
+        let mut s = Store::load(data.clone());
+        assert!(fs::read(data.join("data.bak")).unwrap().windows(6).any(|w| w == b"coffre"));
+
+        // verrouiller
+        let key = chiffre::new_key("bon mot de passe", chiffre::COST_TEST).unwrap();
+        let (n, warning) = s.seal(note.id, &key).unwrap();
+        assert!(warning.is_none());
+        assert!(n.sealed.is_some() && n.blocks.is_empty() && !n.unlocked);
+        assert!(!file.exists(), "le .txt en clair doit disparaître");
+        let locked = dir.join("Secrets.notes-verrou");
+        assert_eq!(n.path.as_deref(), Some(locked.to_str().unwrap()));
+        assert!(chiffre::is_sealed(&fs::read(&locked).unwrap()));
+        no_secret(&fs::read(&locked).unwrap());
+        s.save().unwrap();
+        s.save_backup().unwrap();
+        no_secret(&fs::read(data.join("data.json")).unwrap());
+        no_secret(&fs::read(data.join("data.bak")).unwrap());
+        assert!(s.seal(note.id, &key).is_err(), "déjà verrouillée");
+
+        // fermée : ni modification, ni changement de format
+        assert!(s.update(note.id, "Secrets".into(), vec![para("effacé", false)]).is_err());
+        assert!(s.set_md(note.id, true).is_err());
+        assert!(s.refresh_from_disk(note.id).unwrap().blocks.is_empty());
+
+        // mauvais mot de passe refusé, bon accepté
+        let bytes = s.sealed_bytes(note.id).unwrap();
+        assert!(chiffre::open("mauvais", &bytes).is_err());
+        let (k, content) = chiffre::open("bon mot de passe", &bytes).unwrap();
+        let n = s.open_sealed(note.id, k, &content).unwrap();
+        assert!(n.unlocked);
+        assert_eq!(txt::plain_text(&n.blocks), "Mot de passe du coffre : 1234-ABCD");
+        assert_eq!(txt::plain_text(&s.refresh_from_disk(note.id).unwrap().blocks), "Mot de passe du coffre : 1234-ABCD");
+
+        // modifiée ouverte : rechiffrée à chaque enregistrement, renommée avec le titre
+        let (p, _) = s.update(note.id, "Coffre".into(), vec![para("Mot de passe du coffre : 1234-ABCD (nouveau)", true)]).unwrap();
+        let p = PathBuf::from(p.unwrap());
+        assert_eq!(p.file_name().unwrap(), "Coffre.notes-verrou");
+        no_secret(&fs::read(&p).unwrap());
+        s.save().unwrap();
+        no_secret(&fs::read(data.join("data.json")).unwrap());
+        assert!(s.data.notes[0].blocks.is_empty());
+        let copy = s.duplicate(note.id).unwrap();
+        assert!(copy.sealed.is_some() && copy.unlocked, "la copie reste verrouillée, ouverte avec la même clé");
+
+        // fichier .notes-verrou modifié à la main : refusé à l'ouverture
+        let mut bad = fs::read(&p).unwrap();
+        let last = bad.len() - 1;
+        bad[last] ^= 1;
+        assert!(chiffre::open("bon mot de passe", &bad).is_err());
+
+        // reverrouillage après inactivité, puis à la demande
+        s.data.settings.lock_minutes = 1;
+        assert!(s.relock_idle(now_ms()).is_empty());
+        let closed = s.relock_idle(now_ms() + 61_000);
+        assert!(closed.contains(&note.id));
+        assert!(!s.refresh_from_disk(note.id).unwrap().unlocked);
+        assert!(s.update(note.id, "Coffre".into(), vec![]).is_err());
+
+        // ouvrir un .notes-verrou depuis le disque : note fermée
+        let mut s2 = Store::load(dir.join("autre"));
+        let other = s2.open_file(&p).unwrap();
+        assert!(other.sealed.is_some() && other.blocks.is_empty());
+
+        // retirer le verrou : redevient un .txt lisible
+        let (_, content) = chiffre::open("bon mot de passe", &s.sealed_bytes(note.id).unwrap()).unwrap();
+        let n = s.unseal(note.id, content).unwrap();
+        assert!(n.sealed.is_none());
+        let back = PathBuf::from(n.path.unwrap());
+        assert_eq!(back.file_name().unwrap(), "Coffre.txt");
+        assert_eq!(fs::read_to_string(&back).unwrap(), "**Mot de passe du coffre : 1234-ABCD (nouveau)**\r\n");
+        assert!(!p.exists());
+
+        // documents Office : pas de verrou
+        let office = s.create(Some("docx"));
+        assert!(s.check_sealable(office.id).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rappel_garde_dans_data_json() {
+        let dir = tmp("rappel");
+        let mut s = Store::load(dir.clone());
+        let n = s.create(None);
+        let r = Reminder::new(1_800_000_000_000, Some("day".into())).unwrap();
+        assert_eq!(s.set_reminder(n.id, Some(r.clone())).unwrap().remind, Some(r.clone()));
+        s.save().unwrap();
+        let s2 = Store::load(dir.clone());
+        assert_eq!(s2.data.notes[0].remind, Some(r));
         fs::remove_dir_all(&dir).unwrap();
     }
 }
