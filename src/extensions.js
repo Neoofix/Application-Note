@@ -249,7 +249,8 @@ function extSetSetting(ext, key, value) {
 /* ---------- raccourcis clavier ---------- */
 const EXT_RESERVED_KEYS = new Set(["ctrl+n", "ctrl+o", "ctrl+s", "ctrl+b", "ctrl+i", "ctrl+u", "ctrl+k", "ctrl+f", "ctrl+h", "ctrl+g", "ctrl+d",
   "ctrl+/", "ctrl+,", "ctrl+z", "ctrl+y", "ctrl+shift+z", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+a", "ctrl+p", "ctrl+w", "ctrl+r", "ctrl+t", "ctrl+q",
-  "ctrl+shift+p", "ctrl+shift+f", "ctrl+ ", "ctrl+space", "f5", "f6", "shift+f5", "shift+f6", "f2", "f12", "ctrl+shift+i", "alt+arrowup", "alt+arrowdown", "alt+f4"]);
+  "ctrl+shift+p", "ctrl+shift+f", "ctrl+ ", "ctrl+space", "f5", "f6", "shift+f5", "shift+f6", "f2", "f12", "ctrl+shift+i", "alt+arrowup", "alt+arrowdown", "alt+f4",
+  "ctrl+shift+9", "ctrl+shift+l"]);
 const EXT_KEY_NAMES = { espace: "space", " ": "space", echap: "escape", esc: "escape", entree: "enter", "entrée": "enter", haut: "arrowup", bas: "arrowdown", gauche: "arrowleft", droite: "arrowright", up: "arrowup", down: "arrowdown", left: "arrowleft", right: "arrowright", suppr: "delete", del: "delete" };
 /** « Ctrl+Alt+P » -> « ctrl+alt+p » (null si invalide). */
 function extNormKey(k) {
@@ -530,7 +531,7 @@ function extPanelHost() {
     <button type="button" class="mini-btn side-panel-close" data-tip="Fermer le panneau">${svg("x")}</button></header>
     <div class="side-panel-bodies"></div>`;
   h.style.setProperty("--side-panel-w", extPanelClamp(+localStorage.getItem(EXT_PANEL_W) || 380) + "px");
-  h.querySelector(".side-panel-close").addEventListener("click", () => extPanels.shown && extPanels.shown.hide());
+  h.querySelector(".side-panel-close").addEventListener("click", () => extPanelShow(null));
   const grip = h.querySelector(".side-panel-grip");
   grip.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;

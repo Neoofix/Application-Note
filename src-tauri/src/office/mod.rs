@@ -99,6 +99,8 @@ pub fn read(fmt: Format, bytes: &[u8]) -> Result<Opened, String> {
 /// Écrit les blocs dans le format demandé. `base` est la copie du fichier d'origine :
 /// ce qui n'a pas changé en est recopié. Sans `base`, un document neuf est créé.
 pub fn write(fmt: Format, base: Option<&[u8]>, blocks: &[Block]) -> Result<Vec<u8>, String> {
+    // tâches et images de Notes : écrites comme du texte
+    let blocks = &crate::txt::for_office(blocks)[..];
     match fmt {
         Format::Docx => match base {
             Some(b) => docx::write(b, blocks),

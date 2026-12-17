@@ -885,6 +885,9 @@ function noteBodyHtml(n) {
     a.replaceWith(s);
   });
   box.querySelectorAll("[data-src]").forEach((x) => { if (!x.dataset.src.startsWith("md:")) x.removeAttribute("data-src"); });
+  // images et tâches (images.js, taches.js)
+  if (typeof exportImages === "function") exportImages(box, n);
+  if (typeof exportTasks === "function") exportTasks(box);
   return box.innerHTML;
 }
 function noteHtml(n) {
@@ -905,6 +908,7 @@ async function printNote(id = state.activeId) {
   const n = await noteById(id);
   if (!n) return;
   closeMenu();
+  if (typeof loadNoteImages === "function") await loadNoteImages(n);
   printRoot.innerHTML = `<style>@media print{${PAGE_CSS.replace(/body\{[^}]*\}/, "")}}</style><h1 class="titre"></h1><div class="note">${noteBodyHtml(n)}</div>`;
   printRoot.querySelector(".titre").textContent = n.title.trim() || "Sans titre";
   const old = document.title;
@@ -942,6 +946,7 @@ async function exportNote(id = state.activeId) {
   localStorage.setItem("notes.export", fmt);
   if (fmt === "pdf") { setTimeout(() => printNote(n.id), 260); return; }
   try {
+    if (fmt === "html" && typeof loadNoteImages === "function") await loadNoteImages(n);
     const path = await invoke("export_note", { title: n.title, blocks: n.blocks || [], format: fmt, html: fmt === "html" ? noteHtml(n) : null });
     if (path) toast(`Exporté : ${fileName(path)}`, "ok", { label: "Afficher", fn: () => invoke("show_in_folder", { path }) });
   } catch (e) { toast(String(e), "error"); }

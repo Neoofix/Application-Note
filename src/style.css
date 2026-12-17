@@ -1491,6 +1491,77 @@ html.light .ext-ic.mono { color: hsl(var(--h) 60% 38%); }
 .cl-foot { display: flex; justify-content: flex-end; }
 .s-body .cloud { margin-top: 4px; }
 
+/* ================== Images et tâches (images.js, taches.js) ================== */
+/* image : bloc non modifiable, cadre à la taille voulue, poignée en bas à droite */
+.editor .img-block { margin: .5em 0; line-height: 0; user-select: none; cursor: default; }
+.img-frame { position: relative; display: inline-block; max-width: 100%; border-radius: 6px; vertical-align: top; }
+.img-frame img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+.img-frame[style*="width"] img { width: 100%; }
+.img-block.selected .img-frame { outline: 2px solid var(--accent); outline-offset: 2px; }
+.img-grip {
+  position: absolute; right: -6px; bottom: -6px; width: 14px; height: 14px; border-radius: 4px;
+  background: var(--accent); border: 2px solid var(--bg); cursor: nwse-resize; opacity: 0; transition: opacity .15s var(--ease);
+}
+.img-block.selected .img-grip, .img-block:hover .img-grip { opacity: 1; }
+.editor[contenteditable="false"] .img-grip { display: none; }
+.img-block.resizing, .img-block.resizing * { cursor: nwse-resize; }
+.img-block.missing .img-frame { min-width: 220px; min-height: 64px; border: 1px dashed var(--line-2); }
+.img-block.missing .img-frame img { display: none; }
+.img-block.missing .img-frame::after {
+  content: attr(data-missing); display: block; padding: 22px 16px; line-height: 1.4; font-size: 13px; color: var(--muted);
+}
+.img-bar {
+  position: fixed; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow);
+  animation: popIn .16s var(--ease) both; user-select: none;
+}
+.img-bar[hidden] { display: none; }
+.img-bar.md .no-md { display: none; }
+.img-bar .mini-btn { width: auto; min-width: 28px; padding: 0 6px; font-size: 12px; font-weight: 600; }
+.img-bar .mini-btn.danger:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* tâche : case dessinée devant la ligne, clic dessus = cocher ; faite = barrée et atténuée */
+.editor .task { position: relative; padding-left: 30px; }
+.editor .task::before {
+  content: ""; position: absolute; left: 3px; top: calc(.86em - 9px); width: 18px; height: 18px; box-sizing: border-box;
+  border: 2px solid var(--muted); border-radius: 5px; cursor: pointer; transition: background .15s var(--ease), border-color .15s var(--ease);
+}
+.editor .task:hover::before { border-color: var(--accent); }
+.editor .task[data-task="1"]::before {
+  border-color: var(--accent); background: var(--accent) no-repeat center / 14px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+.editor .task[data-task="1"] { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.editor .task.tk-flash { animation: tkFlash 1.6s var(--ease); border-radius: 6px; }
+@keyframes tkFlash { 0%, 60% { outline: 2px solid var(--accent); outline-offset: 3px; } 100% { outline: 2px solid transparent; outline-offset: 3px; } }
+
+/* panneau « Tâches » (dans le panneau latéral des extensions) */
+.tasks-panel { padding: 6px 0 16px; }
+.tk-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 16px; }
+.tk-count { flex: 1; font-size: 12.5px; color: var(--muted); }
+.tk-group { margin: 12px 16px 4px; font-size: 11.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.tk-group.late { color: var(--danger); }
+.tk-group.today { color: var(--accent-text); }
+.tk-item { display: flex; align-items: flex-start; gap: 4px; margin: 0 8px; padding: 2px 4px; border-radius: 9px; transition: opacity .25s var(--ease); }
+.tk-item:hover { background: var(--surface-2); }
+.tk-item.done { opacity: .45; }
+.tk-item.done .tk-text { text-decoration: line-through; }
+.tk-box {
+  flex: none; width: 18px; height: 18px; margin: 9px 6px 0 6px; padding: 0; border: 2px solid var(--muted); border-radius: 5px;
+  background: transparent; cursor: pointer; transition: border-color .15s var(--ease), background .15s var(--ease);
+}
+.tk-box:hover { border-color: var(--accent); }
+.tk-item.done .tk-box { border-color: var(--accent); background: var(--accent); }
+.tk-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 4px; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.tk-text { font-size: 13.5px; line-height: 1.4; word-break: break-word; }
+.tk-meta { display: flex; gap: 8px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.tk-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-due { flex: none; margin-left: auto; }
+.tk-due.late { color: var(--danger); font-weight: 600; }
+.tk-empty { display: flex; flex-direction: column; gap: 6px; margin: 24px 16px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.tk-empty b { color: var(--text); font-weight: 600; }
+.tk-empty svg.ic { width: 14px; height: 14px; vertical-align: -2px; }
+
 /* ================== Fenêtre transparente (extension « Fenêtre transparente », notes.window) ==================
    La fenêtre de Notes est créée transparente (tauri.conf.json) : sans cette classe, le fond opaque
    du thème (--bg sur body) la couvre entièrement et rien ne change.
@@ -1522,7 +1593,7 @@ html.notes-translucide body {
 html.notes-translucide,
 html.notes-translucide body { background: transparent; }
 /* Menus, bulles, messages, fenêtres, palette, liste des suggestions… : couleurs opaques. */
-html.notes-translucide :is(.popover, .tooltip, .toasts, .backdrop, .drop, .link-card, .table-bar, .find,
+html.notes-translucide :is(.popover, .tooltip, .toasts, .backdrop, .drop, .link-card, .table-bar, .img-bar, .find,
   .tn-ghost, .tree-menu, .ac, .np-menu, .zoom-hint, .ext-menu, .code-badge, .tour-card, select, option, #printRoot) {
   --bg: var(--o-bg); --side: var(--o-side); --surface: var(--o-surface);
   --surface-2: var(--o-surface-2); --surface-3: var(--o-surface-3); --code-bg: var(--o-code-bg);

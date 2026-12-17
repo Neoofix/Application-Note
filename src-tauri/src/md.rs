@@ -99,9 +99,22 @@ pub fn clean(blocks: &mut [Block]) {
 /// `in_link` : texte d'un lien `[…](…)`, où tous les crochets sont échappés.
 fn escape(out: &mut String, text: &str, in_cell: bool, in_link: bool) {
     let chars: Vec<char> = text.chars().collect();
+    let mut skip = 0;
     for (i, &c) in chars.iter().enumerate() {
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
         let prev = i.checked_sub(1).map(|p| chars[p]);
         let next = chars.get(i + 1).copied();
+        // image au milieu du texte « ![…](images/x.png) » : recopiée telle quelle
+        if c == '!' && next == Some('[') && !in_link {
+            if let Some(n) = raw_image(&chars[i..], in_cell) {
+                out.extend(&chars[i..i + n]);
+                skip = n - 1;
+                continue;
+            }
+        }
         match c {
             '*' | '`' | '\\' => {
                 out.push('\\');
@@ -116,6 +129,19 @@ fn escape(out: &mut String, text: &str, in_cell: bool, in_link: bool) {
             _ => out.push(c),
         }
     }
+}
+
+/// `![texte](chemin local)` au début de `chars` qui serait relu tel quel : sa longueur.
+fn raw_image(chars: &[char], in_cell: bool) -> Option<usize> {
+    let rest: String = chars[1..].iter().collect();
+    let (len, _, url) = parse_link(&rest)?;
+    let n = rest[..len].chars().count() + 1;
+    let piece = &chars[..n];
+    let safe = txt::normalize_link(&url).is_none()
+        && piece.iter().filter(|&&c| c == '[').count() == 1
+        && piece.iter().filter(|&&c| c == ']').count() == 1
+        && !piece.iter().any(|&c| matches!(c, '*' | '`' | '\\' | '<' | '_') || (in_cell && c == '|'));
+    safe.then_some(n)
 }
 
 /// Marqueurs de mise en forme collés au texte (CommonMark refuse `** gras**`).
@@ -284,6 +310,11 @@ pub fn to_md(blocks: &[Block]) -> String {
             lines.push("---".into());
             continue;
         }
+        if b.kind == Kind::Img {
+            n = 0;
+            lines.push(image_md(b));
+            continue;
+        }
         let h = block_heading(b);
         let mut body = write_runs(&b.runs, false, h.is_some());
         let mut line = String::new();
@@ -304,6 +335,13 @@ pub fn to_md(blocks: &[Block]) -> String {
             Kind::Ol => {
                 n += 1;
                 line.push_str(&format!("{n}. "));
+            }
+            Kind::Task => {
+                n = 0;
+                line.push_str(if b.checked { "- [x]" } else { "- [ ]" });
+                if !body.is_empty() {
+                    line.push(' ');
+                }
             }
             _ => {
                 n = 0;
@@ -333,6 +371,104 @@ pub fn to_md(blocks: &[Block]) -> String {
         out.push_str("\r\n");
     }
     out
+}
+
+/// Extensions des images affichées par Notes.
+pub const IMAGE_EXTS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"];
+
+fn is_image_path(p: &str) -> bool {
+    let p = p.split(['?', '#']).next().unwrap_or(p);
+    p.rsplit_once('.').is_some_and(|(_, e)| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Bloc image -> `![texte|largeur](chemin)`, ou `![[chemin|largeur]]` (intégration Obsidian).
+fn image_md(b: &Block) -> String {
+    let path = b.img.as_deref().unwrap_or("");
+    let width = b.width.map(|w| format!("|{w}")).unwrap_or_default();
+    if b.src.as_deref() == Some("md:embed") {
+        return match (&b.alt, b.width) {
+            (Some(a), None) => format!("![[{path}|{a}]]"),
+            _ => format!("![[{path}{width}]]"),
+        };
+    }
+    let alt = b.alt.as_deref().unwrap_or("");
+    // chemin avec espaces ou parenthèses : entre < >
+    let target = if path.contains([' ', '(', ')', '<', '>']) { format!("<{path}>") } else { path.to_string() };
+    format!("![{alt}{width}]({target})")
+}
+
+/// « 320 » ou « 320x200 » -> largeur.
+fn md_width(s: &str) -> Option<u32> {
+    let w = s.trim().split_once('x').map(|(w, _)| w).unwrap_or(s.trim());
+    (!w.is_empty() && w.chars().all(|c| c.is_ascii_digit())).then(|| w.parse().ok()).flatten()
+}
+
+/// Ligne faite d'une seule image : `![texte](chemin)`, `![texte|320](chemin)`, `![[image.png|320]]`.
+pub fn parse_image(line: &str) -> Option<Block> {
+    let s = line.trim();
+    if let Some(inner) = s.strip_prefix("![[").and_then(|r| r.strip_suffix("]]")) {
+        if inner.contains(['[', ']']) {
+            return None;
+        }
+        let (path, spec) = match inner.split_once('|') {
+            Some((p, sp)) => (p, Some(sp)),
+            None => (inner, None),
+        };
+        if !is_image_path(path) {
+            return None; // ![[Note]] : intégration d'une note, pas une image
+        }
+        let width = spec.and_then(md_width);
+        let alt = if width.is_none() { spec.and_then(clean_alt) } else { None };
+        // une largeur hors limites ne serait pas réécrite : la ligne reste du texte
+        if spec.is_some() && width.is_none() && alt.is_none() || width.is_some() && txt::clean_width(width).is_none() {
+            return None;
+        }
+        return Some(Block { kind: Kind::Img, img: Some(txt::clean_image_path(path)?), width, alt, src: Some("md:embed".into()), ..Default::default() });
+    }
+    let rest = s.strip_prefix("![")?;
+    let close = rest.find("](")?;
+    let label = &rest[..close];
+    let target = rest[close + 2..].strip_suffix(')')?;
+    let path = match target.strip_prefix('<') {
+        Some(t) => t.strip_suffix('>')?,
+        None => target,
+    };
+    if path.is_empty() || (!target.starts_with('<') && path.contains(char::is_whitespace)) || label.contains(['[', ']']) {
+        return None;
+    }
+    let (alt, width) = match label.rsplit_once('|') {
+        Some((a, w)) => (a, Some(md_width(w)?)),
+        None => (label, None),
+    };
+    if width.is_some() && txt::clean_width(width).is_none() {
+        return None;
+    }
+    let alt_clean = clean_alt(alt);
+    // texte de remplacement qui ne serait pas réécrit à l'identique : ligne laissée en texte
+    if alt_clean.as_deref().unwrap_or("") != alt {
+        return None;
+    }
+    Some(Block { kind: Kind::Img, img: Some(txt::clean_image_path(path)?), width, alt: alt_clean, ..Default::default() })
+}
+
+fn clean_alt(a: &str) -> Option<String> {
+    let ok = !a.is_empty() && a.chars().count() <= 200 && a.trim() == a && !a.chars().any(|c| c.is_control() || matches!(c, '[' | ']' | '|'));
+    ok.then(|| a.to_string())
+}
+
+/// `[ ] texte` / `[x] texte` au début d'un élément de liste -> (cochée, texte).
+fn task_item(rest: &str) -> Option<(bool, &str)> {
+    for (m, done) in [("[ ]", false), ("[x]", true), ("[X]", true)] {
+        if let Some(r) = rest.strip_prefix(m) {
+            if r.is_empty() {
+                return Some((done, r));
+            }
+            if let Some(r) = r.strip_prefix(' ') {
+                return Some((done, r));
+            }
+        }
+    }
+    None
 }
 
 /* ------------------------------- lecture ------------------------------- */
@@ -589,13 +725,21 @@ pub fn from_md(text: &str) -> Vec<Block> {
             blocks.push(Block { runs, ..Default::default() });
             continue;
         }
+        if let Some(img) = parse_image(t) {
+            blocks.push(img);
+            continue;
+        }
         if let Some(q) = t.strip_prefix('>') {
             let q = q.strip_prefix(' ').unwrap_or(q);
             blocks.push(Block { runs: parse_inline(q), src: Some("md:quote".into()), ..Default::default() });
             continue;
         }
         if let Some((kind, rest)) = list_item(t) {
-            // case à cocher : texte « [ ] » gardé tel quel
+            // case à cocher « - [ ] » / « - [x] » : tâche
+            if let Some((checked, text)) = (kind == Kind::Ul).then(|| task_item(rest)).flatten() {
+                blocks.push(Block { kind: Kind::Task, checked, runs: parse_inline(text), ..Default::default() });
+                continue;
+            }
             blocks.push(Block { kind, runs: parse_inline(rest), ..Default::default() });
             continue;
         }
@@ -623,6 +767,9 @@ pub fn detect(text: &str) -> Option<bool> {
         // marqueurs propres au format de Notes : c'est sûrement une note
         if t.starts_with("• ")
             || t.starts_with("[CENTRE]")
+            || t.starts_with("☐ ")
+            || t.starts_with("☑ ")
+            || t.starts_with("[IMAGE:")
             || t.starts_with("[DROITE]")
             || ["[COULEUR:", "[TAILLE:", "[POLICE:", "[LIEN:", "[COLOR:"].iter().any(|m| line.contains(m))
         {
@@ -689,7 +836,8 @@ mod tests {
         let md = to_md(&blocks);
         assert_eq!(md, "\\# pas un titre \\* ni \\[ceci] \\_x\\_\r\n2\\. pas une liste\r\n- [ ] tâche\r\n");
         let back = from_md(&md);
-        assert_eq!(txt::plain_text(&back), "# pas un titre * ni [ceci] _x_\n2. pas une liste\n[ ] tâche");
+        assert_eq!(txt::plain_text(&back), "# pas un titre * ni [ceci] _x_\n2. pas une liste\ntâche");
+        assert_eq!(back[2].kind, Kind::Task);
         assert_eq!(back[0].kind, Kind::P);
         assert_eq!(back[1].kind, Kind::P);
     }
@@ -817,5 +965,30 @@ mod aller_retour_au_hasard {
             }
         }
         assert_eq!(fails, 0);
+    }
+
+    #[test]
+    fn taches_et_images() {
+        let src = "- [ ] À faire 📅 2026-12-20\r\n- [x] **Fait**\r\n- [ ]\r\n- une puce\r\n![](images/chat.png)\r\n![Un chat|320](images/chat.png)\r\n![](<images/mon chat (2).png>)\r\n![[photo.jpg]]\r\n![[photo.jpg|200]]\r\n![[photo.jpg|Mon alt]]\r\n![[Autre note]]\r\nTexte ![](a.png) au milieu\r\n";
+        let b = from_md(src);
+        assert_eq!((b[0].kind, b[0].checked), (Kind::Task, false));
+        assert_eq!(txt::plain_text(&b[..1]), "À faire 📅 2026-12-20");
+        assert_eq!((b[1].kind, b[1].checked, b[1].runs[0].b), (Kind::Task, true, true));
+        assert_eq!((b[2].kind, b[2].runs.len()), (Kind::Task, 0));
+        assert_eq!(b[3].kind, Kind::Ul);
+        assert_eq!((b[4].kind, b[4].img.as_deref()), (Kind::Img, Some("images/chat.png")));
+        assert_eq!((b[5].width, b[5].alt.as_deref()), (Some(320), Some("Un chat")));
+        assert_eq!(b[6].img.as_deref(), Some("images/mon chat (2).png"));
+        assert_eq!((b[7].kind, b[7].src.as_deref()), (Kind::Img, Some("md:embed")));
+        assert_eq!(b[8].width, Some(200));
+        assert_eq!(b[9].alt.as_deref(), Some("Mon alt"));
+        assert_eq!(b[10].kind, Kind::P, "![[Note]] n'est pas une image");
+        assert_eq!(b[11].kind, Kind::P);
+        assert_eq!(to_md(&b), src);
+        // une image collée dans une note qui passe en Markdown
+        let mut blocks = vec![Block { kind: Kind::Img, align: Align::Center, img: Some("images/x.png".into()), width: Some(100), ..Default::default() }];
+        clean(&mut blocks);
+        assert_eq!(to_md(&blocks), "![|100](images/x.png)\r\n");
+        assert_eq!(from_md(&to_md(&blocks)), blocks);
     }
 }
