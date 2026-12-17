@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cloud;
+mod export;
 mod ext;
 mod md;
 mod office;
@@ -778,8 +779,9 @@ fn check_note(db: State<Db>, id: u64) -> Result<Option<Note>, String> {
     Ok(note)
 }
 
-/// Exporte la note dans un fichier choisi : Markdown, .txt (format de Notes),
-/// texte brut ou page HTML (préparée par l'interface). Renvoie le chemin, ou None si annulé.
+/// Exporte la note dans un fichier choisi : Markdown, .txt (format de Notes), texte brut,
+/// page HTML (préparée par l'interface), Word (.docx) ou RTF tout neufs.
+/// Renvoie le chemin, ou None si annulé.
 #[tauri::command]
 async fn export_note(app: AppHandle, title: String, mut blocks: Vec<Block>, format: String, html: Option<String>) -> Result<Option<String>, String> {
     txt::sanitize_blocks(&mut blocks);
@@ -791,12 +793,18 @@ async fn export_note(app: AppHandle, title: String, mut blocks: Vec<Block>, form
         "txt" => ("txt", "Texte avec la mise en forme de Notes", txt::to_txt(&blocks)),
         "brut" => ("txt", "Texte brut", txt::to_plain(&blocks, "\r\n", true)),
         "html" => ("html", "Page web", html.ok_or("Page HTML manquante.")?),
+        "docx" => ("docx", "Document Word", String::new()),
+        "rtf" => ("rtf", "Texte enrichi (RTF)", String::new()),
         _ => return Err("Format d'export inconnu.".into()),
+    };
+    let content: Vec<u8> = match format.as_str() {
+        "docx" | "rtf" => export::office_bytes(&format, &blocks)?,
+        _ => content.into_bytes(),
     };
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("Exporter la note")
+        .set_title("Exporter")
         .set_file_name(format!("{}.{ext}", store::stem_for(&title, ext)))
         .add_filter(filter, &[ext]);
     if let Some(d) = dirs::desktop_dir() {
@@ -806,6 +814,33 @@ async fn export_note(app: AppHandle, title: String, mut blocks: Vec<Block>, form
     let path = file.into_path().map_err(|e| e.to_string())?;
     std::fs::write(&path, content).map_err(|e| format!("Impossible d'exporter : {e}"))?;
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Toutes les notes d'un projet (ordre de l'arbre), pour l'exporter en un document ou en site.
+#[tauri::command]
+async fn project_export_notes(root: String) -> Result<export::ProjectNotes, String> {
+    tauri::async_runtime::spawn_blocking(move || export::project_notes(std::path::Path::new(&root)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Écrit un site web statique (pages préparées par l'interface) dans un dossier choisi,
+/// avec les images du projet. Renvoie le chemin de la page d'accueil, ou None si annulé.
+#[tauri::command]
+async fn export_site(app: AppHandle, name: String, files: Vec<export::SiteFile>, root: Option<String>, images: Vec<String>) -> Result<Option<String>, String> {
+    let mut dialog = app.dialog().file().set_title("Dossier où créer le site");
+    if let Some(d) = dirs::desktop_dir() {
+        dialog = dialog.set_directory(d);
+    }
+    let Some(parent) = dialog.blocking_pick_folder().and_then(|f| f.into_path().ok()) else { return Ok(None) };
+    let index = export::write_site(&parent, &name, &files, root.as_deref().map(std::path::Path::new), &images)?;
+    Ok(Some(index.to_string_lossy().into_owned()))
+}
+
+/// Markdown d'une note (« Copier en Markdown »).
+#[tauri::command]
+fn blocks_to_md(blocks: Vec<Block>) -> String {
+    export::blocks_md(blocks)
 }
 
 #[tauri::command]
@@ -1213,6 +1248,9 @@ fn main() {
             duplicate_note,
             check_note,
             export_note,
+            project_export_notes,
+            export_site,
+            blocks_to_md,
             unlock_note,
             set_note_ext,
             save_to_desktop,
