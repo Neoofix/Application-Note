@@ -294,7 +294,8 @@ function noteActions(n, fromCard) {
     ...(fromCard ? [null, { icon: "trash", label: "Mettre à la corbeille", key: "Suppr", kind: "danger", fn: () => deleteById(n.id) }]
       : [null, { icon: "keyboard", label: "Raccourcis clavier", key: "F1", fn: showShortcuts },
         { icon: "sparkle", label: "Tutoriel interactif", fn: () => startTutorial() },
-        { icon: "play", label: "Visite rapide", fn: () => startTour() }]),
+        { icon: "play", label: "Visite rapide", fn: () => startTour() },
+        { icon: "bug", label: "Signaler un bug…", fn: () => openBugReport() }]),
   ];
 }
 async function deleteById(id) {
@@ -955,8 +956,12 @@ function showShortcuts() {
     className: "shortcuts-dialog",
     html: `<h3>Raccourcis clavier</h3><div class="keys">${SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join("")}</div>`,
     // « Fermer » en premier : Échap et un clic à côté donnent la première action
-    actions: [{ label: "Fermer", kind: "primary", value: false, primary: true }, { label: "Visite rapide", value: "tour" }, { label: "Tutoriel interactif", value: "tuto" }],
-  }).then((r) => { if (r && r.value === "tour") startTour(); else if (r && r.value === "tuto") startTutorial(); });
+    actions: [{ label: "Fermer", kind: "primary", value: false, primary: true }, { label: "Visite rapide", value: "tour" }, { label: "Tutoriel interactif", value: "tuto" }, { label: "Signaler un bug", value: "bug" }],
+  }).then((r) => {
+    if (r && r.value === "tour") startTour();
+    else if (r && r.value === "tuto") startTutorial();
+    else if (r && r.value === "bug") openBugReport();
+  });
 }
 
 /* ================== Fichier modifié ailleurs ================== */

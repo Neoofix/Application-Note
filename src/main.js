@@ -2136,6 +2136,7 @@ function openSettings(tab = "general") {
       <button class="s-tab" data-tab="code">${svg("code")}<span>Programmation</span></button>
       <button class="s-tab" data-tab="ext">${svg("puzzle")}<span>Extensions</span></button>
       <button class="s-tab" data-tab="updates">${svg("refresh")}<span>Mises à jour</span><span class="s-dot" hidden></span></button>
+      <button class="s-tab" data-tab="bug">${svg("bug")}<span>Signaler un bug</span></button>
       <button class="s-tab" data-tab="about">${svg("heart")}<span>À propos</span></button>
       <div class="s-version">Notes v${esc(state.version)}</div>
     </nav>
@@ -2200,7 +2201,10 @@ function openSettings(tab = "general") {
         <h2>Mises à jour</h2>
         <div class="upd" id="sUpd"></div>
         <div class="s-row"><div><b>Rechercher au démarrage</b><small>Te prévient quand une nouvelle version est disponible.</small></div>${switchHtml("autoUpdate")}</div>
+        <div class="s-row"><div><b>Programme bêta</b><small>Reçois aussi les préversions publiées pour les testeurs : les nouveautés plus tôt, mais parfois des bugs. Signale-les dans « Signaler un bug » ! Quitter le programme ne réinstalle rien : Notes te proposera la version stable quand elle sortira.</small></div>${switchHtml("beta")}</div>
       </section>
+
+      <section data-panel="bug"><div id="sBug"></div></section>
 
       <section data-panel="about">
         <div class="about">
@@ -2210,6 +2214,7 @@ function openSettings(tab = "general") {
           <p>Une application de notes simple et jolie, par <b>Neoofix</b>.</p>
           <div class="discord">Discord · Neoofix</div>
           <p class="about-small">Un bug, une idée ? Écris-moi sur Discord.</p>
+          <button class="btn about-tour" data-bug-tab>${svg("bug")}<span>Signaler un bug</span></button>
           <button class="btn about-tour" data-discover="tuto">${svg("sparkle")}<span>Tutoriel interactif</span></button>
         </div>
       </section>
@@ -2225,8 +2230,10 @@ function openSettings(tab = "general") {
     if (t === "cloud" && typeof renderCloud === "function") renderCloud(d.querySelector("#sCloud"), () => close());
     if (t === "code" && typeof refreshTools === "function") refreshTools();
     if (t === "ext" && typeof renderExtensions === "function") renderExtensions();
+    if (t === "bug" && typeof renderBugForm === "function") renderBugForm(d.querySelector("#sBug"));
   };
   d.querySelectorAll(".s-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  d.querySelector("[data-bug-tab]")?.addEventListener("click", () => showTab("bug"));
   d.querySelectorAll("[data-discover]").forEach((b) => b.addEventListener("click", () => {
     settingsPanel?.close?.();
     setTimeout(b.dataset.discover === "tuto" ? startTutorial : startTour, 250);
@@ -2241,6 +2248,7 @@ function openSettings(tab = "general") {
       if (key === "confirmations") { setConfirmations(!state.settings.confirmations); }
       else changeSetting(key, !state.settings[key]);
       if (key === "autocomplete") code.setAutocomplete(state.settings.autocomplete);
+      if (key === "beta") { upd.status = "idle"; checkUpdate(true); }
       render();
     });
   });
@@ -2352,7 +2360,7 @@ async function checkUpdate(manual) {
   upd.status = "checking";
   renderUpdate();
   try {
-    const info = await invoke("check_update");
+    const info = await invoke("check_update", { beta: !!state.settings.beta });
     upd.info = info;
     upd.status = info.available ? "available" : "uptodate";
     if (!manual && info.available) {
@@ -2397,13 +2405,18 @@ function renderUpdate() {
       html = `<div class="upd-card"><span class="upd-ic spin">${svg("refresh")}</span><div><b>Recherche en cours…</b><small>Connexion à GitHub.</small></div></div>`;
       break;
     case "uptodate":
-      html = `<div class="upd-card ok"><span class="upd-ic">${svg("check")}</span><div><b>Notes est à jour</b><small>Tu as la dernière version (${esc(i.latest || state.version)}).</small></div></div>
+      html = i.newerInstalled
+        // préversion installée, programme bêta quitté : rien n'est rétrogradé tout seul
+        ? `<div class="upd-card ok"><span class="upd-ic">${svg("check")}</span><div><b>Tu as une préversion</b><small>La version ${esc(state.version)} est plus récente que la dernière version stable (${esc(i.latest)}). Notes passera à la version stable suivante dès sa sortie.</small></div></div>
+        <div class="upd-actions"><button class="btn" data-act="check">${svg("refresh")}<span>Vérifier à nouveau</span></button>
+        <button class="btn ghost" data-act="install">${svg("download")}<span>Revenir à la ${esc(i.latest)}</span></button></div>`
+        : `<div class="upd-card ok"><span class="upd-ic">${svg("check")}</span><div><b>Notes est à jour</b><small>Tu as la dernière version${state.settings.beta ? " (préversions comprises)" : ""} (${esc(i.latest || state.version)}).</small></div></div>
         <button class="btn" data-act="check">${svg("refresh")}<span>Vérifier à nouveau</span></button>`;
       break;
     case "available": {
       const date = i.date ? new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(new Date(i.date)) : "";
       const notes = (i.notes || "").trim();
-      html = `<div class="upd-card new"><span class="upd-ic">${svg("sparkle")}</span><div><b>Version ${esc(i.latest)} disponible</b><small>${date ? "Publiée le " + esc(date) : ""}${i.size ? " · " + mo(i.size) : ""}</small></div></div>
+      html = `<div class="upd-card new"><span class="upd-ic">${svg("sparkle")}</span><div><b>Version ${esc(i.latest)} disponible${i.prerelease ? ` <span class="upd-pre" data-tip="Version de test du programme bêta">Préversion</span>` : ""}</b><small>${date ? "Publiée le " + esc(date) : ""}${i.size ? " · " + mo(i.size) : ""}</small></div></div>
         ${notes ? `<div class="upd-notes">${esc(notes.length > 1500 ? notes.slice(0, 1500) + "…" : notes)}</div>` : ""}
         <div class="upd-actions"><button class="btn primary" data-act="install">${svg("download")}<span>${i.url ? "Installer la mise à jour" : "Télécharger sur GitHub"}</span></button>
         <button class="btn ghost" data-act="page">${svg("external")}<span>Voir sur GitHub</span></button></div>
@@ -2428,7 +2441,14 @@ function renderUpdate() {
   box.innerHTML = cur + html;
   box.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => {
     if (b.dataset.act === "check") checkUpdate(true);
-    else if (b.dataset.act === "install") installUpdate();
+    else if (b.dataset.act === "install") {
+      if (i.newerInstalled) modal({
+        title: "Revenir à la version stable ?",
+        text: `La version ${i.latest} est plus ancienne que ta préversion ${state.version}. Tes notes sont conservées.`,
+        actions: [{ label: "Annuler", value: false }, { label: "Installer la " + i.latest, value: true, kind: "primary", primary: true }],
+      }).then((r) => r.value && installUpdate());
+      else installUpdate();
+    }
     else if (b.dataset.act === "page") openLink(i.page);
   }));
 }

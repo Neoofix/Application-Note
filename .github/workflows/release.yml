@@ -124,6 +124,9 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Webhook Discord de « Signaler un bug » (secret du dépôt, jamais dans le code) :
+          # absent → Notes propose de copier ou d'enregistrer le rapport.
+          NOTES_BUG_WEBHOOK: ${{ secrets.NOTES_BUG_WEBHOOK }}
         with:
           releaseId: ${{ needs.release.outputs.id }}
           args: ${{ matrix.args }}

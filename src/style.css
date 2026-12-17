@@ -1558,6 +1558,57 @@ html.notes-focus.focus-dim.focus-has-cur #editor > .focus-cur:is(ul, ol):has(.fo
 .focus-goal { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .focus-goal input { width: 96px; height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--surface-2); color: var(--text); font: inherit; }
 html.notes-translucide .focus-bar { --surface-2: var(--o-surface-2); --surface-3: var(--o-surface-3); }
+/* ================== Signaler un bug (bug.js) et programme bêta ================== */
+.upd-pre {
+  display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 20px; vertical-align: 2px;
+  font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--accent-text); border: 1px solid var(--accent);
+}
+.upd-actions { flex-wrap: wrap; }
+.bug-intro { margin: -4px 0 14px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.bug-notice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; margin-bottom: 14px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); }
+.bug-notice > svg.ic { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent-text); }
+.bug-notice.ok > svg.ic { color: var(--ok); }
+.bug-notice b { display: block; font-size: 13.5px; }
+.bug-notice small { display: block; margin-top: 3px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.bug-form { display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; }
+.bug-label { margin-top: 12px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.bug-label em, .bug-field em, .bug-check em { font-style: normal; font-weight: 400; color: var(--faint); }
+.bug-seg { align-self: flex-start; margin-top: 6px; flex-wrap: wrap; }
+.bug-field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.bug-field input, .bug-field textarea {
+  padding: 9px 12px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: 14px; font-weight: 400; line-height: 1.45; outline: 0; resize: vertical;
+  transition: border-color .15s var(--ease), background .15s var(--ease);
+}
+.bug-field input { height: 40px; padding-top: 0; padding-bottom: 0; }
+.bug-field input:focus, .bug-field textarea:focus { border-color: var(--accent); background: var(--surface); }
+.bug-field .bad { border-color: var(--danger); }
+.bug-drop {
+  display: flex; flex-direction: column; gap: 10px; margin-top: 6px; padding: 12px; border-radius: 12px;
+  border: 1px dashed var(--line-2); outline: 0; transition: border-color .15s var(--ease);
+}
+.bug-drop.over, .bug-drop:focus-visible { border-color: var(--accent); }
+.bug-drop-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--muted); font-size: 13px; }
+.bug-drop-hint > svg.ic { width: 18px; height: 18px; }
+.bug-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.bug-thumb { position: relative; margin: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-2); }
+.bug-thumb img { display: block; width: 100%; height: 90px; object-fit: cover; }
+.bug-thumb figcaption { padding: 4px 8px; font-size: 11px; color: var(--muted); }
+.bug-del {
+  position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 8px; background: rgba(0, 0, 0, .6); color: #fff; cursor: pointer;
+}
+.bug-del svg.ic { width: 14px; height: 14px; }
+.bug-del:hover { background: var(--danger); }
+.bug-check { display: flex; align-items: flex-start; gap: 9px; margin-top: 14px; font-size: 13px; color: var(--text); cursor: pointer; line-height: 1.45; }
+.bug-check input { margin-top: 3px; accent-color: var(--accent); }
+.bug-check input:disabled + span { color: var(--muted); }
+.bug-pre {
+  margin: 6px 0 0 24px; max-height: 150px; overflow: auto; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line);
+  font: 11.5px/1.5 Consolas, "Cascadia Mono", monospace; color: var(--muted); white-space: pre-wrap; word-break: break-word;
+}
+.bug-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.bug-small { margin: 8px 0 0; font-size: 12px; color: var(--faint); }
 
 /* ================== Fenêtre transparente (extension « Fenêtre transparente », notes.window) ==================
    La fenêtre de Notes est créée transparente (tauri.conf.json) : sans cette classe, le fond opaque
