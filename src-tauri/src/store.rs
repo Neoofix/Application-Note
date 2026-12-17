@@ -480,6 +480,7 @@ impl Store {
         data.trash = keep;
         for n in old {
             let _ = fs::remove_dir_all(dir.join("originaux").join(n.id.to_string()));
+            let _ = fs::remove_dir_all(crate::images::pending_dir(&dir, n.id));
         }
         Store { dir, data, recovered, conflict: None, keys: HashMap::new() }
     }
@@ -591,6 +592,12 @@ impl Store {
         self.data.notes.retain(|n| n.id != id);
         self.data.trash.retain(|n| n.id != id);
         let _ = fs::remove_dir_all(self.dir.join("originaux").join(id.to_string()));
+        let _ = fs::remove_dir_all(crate::images::pending_dir(&self.dir, id));
+    }
+
+    /// Dossier de l'application (data.json, originaux/, images/…).
+    pub fn app_dir(&self) -> &Path {
+        &self.dir
     }
 
     /// Met la note dans la corbeille (le fichier lié, lui, n'est pas touché).
@@ -643,6 +650,7 @@ impl Store {
     pub fn empty_trash(&mut self) {
         for n in std::mem::take(&mut self.data.trash) {
             let _ = fs::remove_dir_all(self.dir.join("originaux").join(n.id.to_string()));
+            let _ = fs::remove_dir_all(crate::images::pending_dir(&self.dir, n.id));
         }
     }
 
@@ -671,10 +679,25 @@ impl Store {
         };
         let original = src.original.as_deref().and_then(|o| keep_original(&self.dir, new_id, Path::new(o)));
         let title = src.title.trim();
+        // images : copiées dans le dossier d'attente de la copie (rangées au premier « Enregistrer »)
+        let mut blocks = src.blocks;
+        let pending = crate::images::pending_dir(&self.dir, new_id);
+        match src.path.as_deref().and_then(|p| Path::new(p).parent()) {
+            Some(base) => {
+                for b in blocks.iter_mut().filter(|b| b.kind == txt::Kind::Img) {
+                    let Some(file) = b.img.as_deref().and_then(|i| crate::images::resolve(i, base, None)) else { continue };
+                    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    if let Ok(rel) = fs::read(&file).map_err(|e| e.to_string()).and_then(|bytes| crate::images::add(&pending.join("images"), &pending, &name, &bytes)) {
+                        b.img = Some(rel);
+                    }
+                }
+            }
+            None => crate::images::copy_pending(&crate::images::pending_dir(&self.dir, id), &pending),
+        }
         let note = Note {
             id: new_id,
             title: format!("{} (copie)", if title.is_empty() { "Sans titre" } else { title }),
-            blocks: src.blocks,
+            blocks,
             path: None,
             ext,
             synced: None,
@@ -855,6 +878,10 @@ impl Store {
             }
         };
         let note = self.find_mut(id)?;
+        // images collées avant le premier enregistrement : rangées à côté du fichier
+        if let Some(dir) = path.parent() {
+            crate::images::adopt(&crate::images::pending_dir(&data_dir, id), &mut note.blocks, dir);
+        }
         // le titre suit le nom choisi (sinon le fichier serait renommé à la modification suivante)
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         if picked && stem_for(&note.title, &ext) != stem && !stem.is_empty() {

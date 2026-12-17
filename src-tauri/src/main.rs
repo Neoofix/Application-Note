@@ -6,12 +6,14 @@ mod chiffre;
 mod cloud;
 mod export;
 mod ext;
+mod images;
 mod md;
 mod office;
 mod project;
 mod rappels;
 mod run;
 mod store;
+mod taches;
 mod txt;
 mod update;
 mod web;
@@ -333,6 +335,73 @@ struct Imported {
     dir: String,
     paths: Vec<String>,
     errors: Vec<String>,
+}
+
+/* ---------------------------- images et tâches ---------------------------- */
+
+/// Dossier du fichier de la note (ou dossier d'attente si elle n'est pas enregistrée).
+fn image_places(db: &Db, id: u64, root: Option<&str>) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let store = lock(db);
+    let note = store.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
+    let pending = images::pending_dir(store.app_dir(), id);
+    let (dir, base) = images::target(note.path.as_deref().map(Path::new), root.map(Path::new), &pending);
+    Ok((dir, base, pending))
+}
+
+/// Ajoute une image à une note : `data` (image collée, en base64) ou `file` (fichier déposé ou choisi).
+/// Renvoie le chemin à écrire dans le bloc (relatif au dossier de la note).
+#[tauri::command]
+async fn image_add(db: State<'_, Db>, id: u64, name: String, data: Option<String>, file: Option<String>, root: Option<String>) -> Result<String, String> {
+    let bytes = match (data, file) {
+        (Some(d), _) => images::decode_base64(&d)?,
+        (None, Some(f)) => {
+            let len = std::fs::metadata(&f).map_err(|e| format!("Impossible de lire l'image : {e}"))?.len();
+            if len > images::MAX_IMAGE {
+                return Err("Cette image est trop grande (20 Mo au plus).".into());
+            }
+            std::fs::read(&f).map_err(|e| format!("Impossible de lire l'image : {e}"))?
+        }
+        _ => return Err("Aucune image.".into()),
+    };
+    let (dir, base, _) = image_places(&db, id, root.as_deref())?;
+    images::add(&dir, &base, &name, &bytes)
+}
+
+/// Image d'une note -> adresse `data:` affichée par l'éditeur.
+#[tauri::command]
+async fn image_data(db: State<'_, Db>, id: u64, src: String, root: Option<String>) -> Result<String, String> {
+    let (_, base, _) = image_places(&db, id, root.as_deref())?;
+    let path = images::resolve(&src, &base, root.as_deref().map(Path::new)).ok_or_else(|| format!("Image introuvable : {src}"))?;
+    images::data_url(&path)
+}
+
+/// Fenêtre « Insérer une image ».
+#[tauri::command]
+async fn image_pick(app: AppHandle) -> Result<Vec<String>, String> {
+    let files = app
+        .dialog()
+        .file()
+        .set_title("Insérer une image")
+        .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp", "svg"])
+        .blocking_pick_files()
+        .unwrap_or_default();
+    Ok(files.into_iter().filter_map(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect())
+}
+
+/// Tâches non faites des fichiers .md et .txt d'un projet.
+#[tauri::command]
+async fn tasks_scan(root: String) -> Result<Vec<taches::TaskHit>, String> {
+    let root = PathBuf::from(root);
+    if !root.is_dir() {
+        return Err("Ce dossier n'existe plus.".into());
+    }
+    Ok(taches::scan(&root))
+}
+
+/// Coche (ou décoche) une tâche directement dans un fichier du projet.
+#[tauri::command]
+fn task_toggle(path: String, line: usize, raw: String, checked: bool) -> Result<(), String> {
+    taches::toggle(Path::new(&path), line, &raw, checked)
 }
 
 /// Fichiers déposés sur l'arbre d'un projet : copiés dans le dossier visé.
@@ -1078,12 +1147,14 @@ fn blocks_to_md(blocks: Vec<Block>) -> String {
 fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>, path: Option<String>) -> Result<Saved, String> {
     let mut store = lock(&db);
     let had_path = store.data.notes.iter().any(|n| n.id == id && n.path.is_some());
+    // images collées avant le premier enregistrement : leur chemin peut changer (`images::adopt`)
+    let images = blocks.iter().any(|b| b.kind == txt::Kind::Img);
     let chosen = path.is_some();
     let path = store.save_to_desktop(id, title, blocks, path.map(std::path::PathBuf::from))?;
     persist(&store)?;
     let office = office::Format::of(std::path::Path::new(&path)).is_some();
-    // relue par l'interface : document Office tout neuf, ou titre changé par le nom choisi
-    let note = ((office || chosen) && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).map(|n| store.view(n))).flatten();
+    // relue par l'interface : document Office tout neuf, titre changé par le nom choisi, images rangées
+    let note = ((office || chosen || images) && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).map(|n| store.view(n))).flatten();
     Ok(Saved { path: Some(path), unlinked: false, note, conflict: store.conflict.take() })
 }
 
@@ -1488,7 +1559,7 @@ fn main() {
                 }
             }
             // glisser-déposer de fichiers .txt dans la fenêtre
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) = event {
                 // formulaire « Signaler un bug » affiché : les images déposées vont aux captures
                 if window.app_handle().try_state::<bug::DropMode>().is_some_and(|m| m.on()) {
                     let list: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
@@ -1500,6 +1571,14 @@ fn main() {
                 if let Some(dir) = target.filter(|d| Path::new(d).is_dir()) {
                     let (app, paths) = (window.app_handle().clone(), paths.clone());
                     std::thread::spawn(move || import_dropped(&app, &dir, &paths));
+                    return;
+                }
+                // seulement des images : insérées dans la note ouverte (l'interface décide)
+                let is_image = |p: &PathBuf| p.is_file() && p.extension().is_some_and(|e| images::mime(&e.to_string_lossy()).is_some());
+                if !paths.is_empty() && paths.iter().all(is_image) {
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    let list: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                    let _ = window.app_handle().emit("images-dropped", serde_json::json!({ "paths": list, "x": position.x / scale, "y": position.y / scale }));
                     return;
                 }
                 for p in paths.iter().filter(|p| p.is_file()) {
@@ -1597,6 +1676,11 @@ fn main() {
             pick_save_path,
             cloud_places,
             cloud_connect_nas,
+            image_add,
+            image_data,
+            image_pick,
+            tasks_scan,
+            task_toggle,
             open_url,
             window_effect,
             set_fullscreen,

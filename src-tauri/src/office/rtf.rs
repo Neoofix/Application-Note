@@ -583,7 +583,8 @@ pub fn write(blocks: &[Block]) -> Vec<u8> {
                     runs_rtf(&mut t, &b.runs)
                 ));
             }
-            Kind::P => {
+            // tâches et images : déjà changées en lignes de texte par `txt::for_office`
+            Kind::P | Kind::Task | Kind::Img => {
                 body.push_str(&format!("\\pard{align}\\sa120 {}\\par\n", runs_rtf(&mut t, &b.runs)));
                 number = 0;
             }

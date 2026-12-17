@@ -886,6 +886,9 @@ function noteBodyHtml(n) {
     a.replaceWith(s);
   });
   box.querySelectorAll("[data-src]").forEach((x) => { if (!x.dataset.src.startsWith("md:")) x.removeAttribute("data-src"); });
+  // images et tâches (images.js, taches.js)
+  if (typeof exportImages === "function") exportImages(box, n);
+  if (typeof exportTasks === "function") exportTasks(box);
   return box.innerHTML;
 }
 function noteHtml(n) {
@@ -906,6 +909,8 @@ async function printNote(id = state.activeId) {
   if (!id) return;
   const n = await noteById(id);
   if (!n) return;
+  closeMenu();
+  if (typeof loadNoteImages === "function") await loadNoteImages(n);
   printNotePretty(n);
 }
 /** Fenêtre « Exporter » : formats, PDF soigné avec aperçu, copier pour Discord / en Markdown / en HTML (export.js). */

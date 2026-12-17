@@ -660,7 +660,7 @@ pub(crate) const BUILD_DIRS: &[&str] = &["bin", "obj", "dist", "build", "out", "
 /// Fichiers générés, très longs et sans intérêt pour la recherche.
 const SKIPPED_FILES: &[&str] = &["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "composer.lock", "poetry.lock"];
 
-fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+pub(crate) fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     if depth > 12 || out.len() >= 20000 {
         return;
     }
@@ -687,7 +687,7 @@ pub(crate) fn has_build_marker(dir: &Path) -> bool {
         || fs::read_dir(dir).map(|rd| rd.filter_map(Result::ok).any(|e| matches!(ext_of(&e.path()).as_str(), "csproj" | "sln" | "fsproj" | "vbproj"))).unwrap_or(false)
 }
 
-fn read_small(p: &Path) -> Option<String> {
+pub(crate) fn read_small(p: &Path) -> Option<String> {
     if fs::metadata(p).ok()?.len() > 2 * 1024 * 1024 {
         return None;
     }
@@ -935,9 +935,9 @@ mod tests {
         .collect();
         let root = verifie_modele_notes(&base, "Mes cours", &files);
         assert_eq!(find_note(&root, "maths - chapitre 1").unwrap(), root.join("Matières/Mathématiques/Cours/Maths - Chapitre 1.md"));
-        // la case à cocher reste du texte « [ ] » dans une liste
+        // la case à cocher « - [ ] » devient une tâche
         let blocks = crate::md::from_md(&files["Matières/Mathématiques/Cours/Maths - Chapitre 1.md"]);
-        assert!(blocks.iter().any(|b| b.kind == crate::txt::Kind::Ul && b.runs.iter().map(|r| r.text.as_str()).collect::<String>() == "[ ] Exercice 1"));
+        assert!(blocks.iter().any(|b| b.kind == crate::txt::Kind::Task && !b.checked && b.runs.iter().map(|r| r.text.as_str()).collect::<String>() == "Exercice 1"));
         // un lien vers une note absente est bien repéré par la vérification
         let mut casse = files.clone();
         casse.insert("Accueil.md".into(), "[[Note absente]]\r\n".into());

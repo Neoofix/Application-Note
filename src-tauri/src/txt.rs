@@ -10,6 +10,9 @@
 //!   [POLICE:Georgia]texte[/POLICE]
 //!   [LIEN:https://exemple.fr]texte[/LIEN]
 //!   | a | b |                tableau (une ligne par rangée, `| --- |` sous l'en-tête)
+//!   "☐ " / "☑ "              tâche à faire / faite (échéance dans le texte : `📅 2026-12-20`)
+//!   [IMAGE:images/x.png|320] image seule sur sa ligne (chemin relatif au dossier de la note,
+//!                            largeur en pixels facultative)
 //!   \*  \_  \[  \|  \\        caractères littéraux
 
 use serde::{Deserialize, Serialize};
@@ -54,6 +57,10 @@ pub enum Kind {
     Ul,
     Ol,
     Table,
+    /// Tâche (case à cocher), voir `Block::checked`.
+    Task,
+    /// Image, voir `Block::img`.
+    Img,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,13 +91,72 @@ pub struct Block {
     /// Contenu spécial (image, champ, équation…) affiché mais non modifiable.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub lock: bool,
+    /// Tâche : cochée.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub checked: bool,
+    /// Image : chemin relatif au dossier du fichier de la note (séparateur `/`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub img: Option<String>,
+    /// Image : largeur affichée en pixels (sinon taille naturelle, limitée à la page).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    /// Image : texte de remplacement (Markdown `![texte](…)`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alt: Option<String>,
 }
 
 impl Block {
     /// Même contenu visible (sans tenir compte de `src`).
     pub fn same_content(&self, o: &Block) -> bool {
-        self.kind == o.kind && self.align == o.align && self.runs == o.runs && self.rows == o.rows
+        self.kind == o.kind
+            && self.align == o.align
+            && self.runs == o.runs
+            && self.rows == o.rows
+            && self.checked == o.checked
+            && self.img == o.img
+            && self.width == o.width
+            && self.alt == o.alt
     }
+}
+
+/// Chemin d'image acceptable dans une note : pas de retour à la ligne ni de `]` / `|`
+/// (ils casseraient `[IMAGE:…]` et `![[…]]`), 1 000 caractères au plus.
+pub fn clean_image_path(p: &str) -> Option<String> {
+    let p = p.trim();
+    (!p.is_empty() && p.chars().count() <= 1000 && !p.chars().any(|c| c.is_control() || matches!(c, ']' | '[' | '|')))
+        .then(|| p.to_string())
+}
+
+/// Largeur d'image acceptée (pixels).
+pub fn clean_width(w: Option<u32>) -> Option<u32> {
+    w.filter(|w| (16..=4000).contains(w))
+}
+
+fn clean_alt(a: &str) -> Option<String> {
+    let a: String = a.chars().filter(|c| !c.is_control() && !matches!(c, '[' | ']' | '|')).take(200).collect();
+    let a = a.trim();
+    (!a.is_empty()).then(|| a.to_string())
+}
+
+/// Documents Office : les tâches deviennent des lignes « ☐ … » / « ☑ … »
+/// et les images de Notes une ligne « [Image : chemin] » (Notes ne les insère pas dans le document).
+pub fn for_office(blocks: &[Block]) -> Vec<Block> {
+    blocks
+        .iter()
+        .map(|b| match b.kind {
+            Kind::Task => {
+                let mut runs = vec![Run { text: if b.checked { "☑ ".into() } else { "☐ ".into() }, ..Default::default() }];
+                runs.extend(b.runs.iter().cloned());
+                Block { kind: Kind::P, runs, checked: false, ..b.clone() }
+            }
+            Kind::Img => Block {
+                align: b.align,
+                runs: vec![Run { text: format!("[Image : {}]", b.img.as_deref().unwrap_or("")), ..Default::default() }],
+                ..Default::default()
+            },
+            _ => b.clone(),
+        })
+        .collect()
 }
 
 /// Nettoie les valeurs venant de l'interface (couleurs, tailles, polices).
@@ -98,6 +164,25 @@ pub fn sanitize_blocks(blocks: &mut [Block]) {
     for b in blocks.iter_mut() {
         b.src = b.src.take().filter(|s| s.len() <= 40 && s.chars().all(|c| c.is_ascii_alphanumeric() || ":.-".contains(c)));
         sanitize_runs(&mut b.runs);
+        if b.kind != Kind::Task {
+            b.checked = false;
+        }
+        if b.kind == Kind::Img {
+            b.img = b.img.as_deref().and_then(clean_image_path);
+            b.width = clean_width(b.width);
+            b.alt = b.alt.as_deref().and_then(clean_alt);
+            b.runs.clear();
+            b.rows.clear();
+            b.header = false;
+            b.lock = false;
+            if b.img.is_none() {
+                *b = Block::default();
+            }
+            continue;
+        }
+        b.img = None;
+        b.width = None;
+        b.alt = None;
         if b.kind == Kind::Table {
             b.runs.clear();
             for row in &mut b.rows {
@@ -219,10 +304,23 @@ fn normalize_color(c: &str) -> Option<String> {
         .then(|| format!("#{}", full.to_ascii_lowercase()))
 }
 
-const TAGS: [&str; 12] = [
+const TAGS: [&str; 13] = [
     "COULEUR:", "/COULEUR]", "TAILLE:", "/TAILLE]", "POLICE:", "/POLICE]", "CENTRE]", "DROITE]",
-    "COLOR:", "/COLOR]", "LIEN:", "/LIEN]",
+    "COLOR:", "/COLOR]", "LIEN:", "/LIEN]", "IMAGE:",
 ];
+
+const TASK_OPEN: char = '☐';
+const TASK_DONE: char = '☑';
+
+/// `[IMAGE:chemin]` ou `[IMAGE:chemin|largeur]` (toute la ligne).
+fn parse_image_line(s: &str) -> Option<(String, Option<u32>)> {
+    let inner = s.trim_end().strip_prefix("[IMAGE:")?.strip_suffix(']')?;
+    let (path, width) = match inner.split_once('|') {
+        Some((p, w)) => (p, Some(clean_width(Some(w.trim().parse().ok()?))?)),
+        None => (inner, None),
+    };
+    Some((clean_image_path(path)?, width))
+}
 
 /// `in_cell` : dans une cellule de tableau, « | » est échappé.
 fn escape_into(out: &mut String, text: &str, in_cell: bool) {
@@ -376,9 +474,25 @@ pub fn to_txt(blocks: &[Block]) -> String {
             Align::Right => line.push_str("[DROITE] "),
             Align::Left => {}
         }
+        if b.kind == Kind::Img {
+            n = 0;
+            let path = b.img.as_deref().unwrap_or("");
+            match b.width {
+                Some(w) => line.push_str(&format!("[IMAGE:{path}|{w}]")),
+                None => line.push_str(&format!("[IMAGE:{path}]")),
+            }
+            lines.push(line);
+            continue;
+        }
         let mut body = String::new();
         write_runs(&mut body, &b.runs, false);
         match b.kind {
+            Kind::Task => {
+                n = 0;
+                line.push(if b.checked { TASK_DONE } else { TASK_OPEN });
+                line.push(' ');
+            }
+            Kind::Img => {}
             Kind::Ul => {
                 n = 0;
                 line.push_str("• ");
@@ -389,9 +503,14 @@ pub fn to_txt(blocks: &[Block]) -> String {
             }
             Kind::P | Kind::Table => {
                 n = 0;
-                // « \ » devant « • » ou un chiffre serait pris pour l'échappement d'une liste
-                let backslash = body.strip_prefix('\\').is_some_and(|r| r.starts_with('•') || r.starts_with(|c: char| c.is_ascii_digit()));
-                if body.starts_with("• ") || body.starts_with('|') || looks_like_number_prefix(&body).is_some() || backslash {
+                // « \ » devant « • », une case ou un chiffre serait pris pour l'échappement d'une liste
+                let backslash = body.strip_prefix('\\').is_some_and(|r| r.starts_with(['•', TASK_OPEN, TASK_DONE, '☒']) || r.starts_with(|c: char| c.is_ascii_digit()));
+                if body.starts_with("• ")
+                    || body.starts_with('|')
+                    || body.starts_with([TASK_OPEN, TASK_DONE, '☒'])
+                    || looks_like_number_prefix(&body).is_some()
+                    || backslash
+                {
                     line.push('\\');
                 }
             }
@@ -552,19 +671,32 @@ pub fn from_txt(text: &str) -> Vec<Block> {
                 align = a;
             }
         }
+        if let Some((img, width)) = parse_image_line(rest) {
+            blocks.push(Block { kind: Kind::Img, align, img: Some(img), width, ..Default::default() });
+            continue;
+        }
         let mut kind = Kind::P;
+        let mut checked = false;
         if let Some(r) = rest.strip_prefix("• ") {
             kind = Kind::Ul;
             rest = r;
+        } else if let Some(c) = rest.chars().next().filter(|c| matches!(*c, TASK_OPEN | TASK_DONE | '☒')) {
+            let r = &rest[c.len_utf8()..];
+            // « ☐ texte », ou « ☐ » seul (espace de fin retirée par un autre éditeur)
+            if r.is_empty() || r.starts_with(' ') {
+                kind = Kind::Task;
+                checked = c != TASK_OPEN;
+                rest = r.strip_prefix(' ').unwrap_or(r);
+            }
         } else if let Some(n) = looks_like_number_prefix(rest) {
             kind = Kind::Ol;
             rest = &rest[n..];
         } else if let Some(r) = rest.strip_prefix('\\') {
-            if r.starts_with('•') || r.starts_with(|c: char| c.is_ascii_digit()) {
+            if r.starts_with(['•', TASK_OPEN, TASK_DONE, '☒']) || r.starts_with(|c: char| c.is_ascii_digit()) {
                 rest = r;
             }
         }
-        blocks.push(Block { kind, align, runs: parse_inline(rest), ..Default::default() });
+        blocks.push(Block { kind, align, checked, runs: parse_inline(rest), ..Default::default() });
     }
     if in_table {
         square(blocks.last_mut().expect("tableau en cours"));
@@ -633,6 +765,8 @@ pub fn from_plain(text: &str) -> Vec<Block> {
 
 /// Blocs -> texte brut, avec la fin de ligne d'origine (`\r\n` ou `\n`).
 pub fn to_plain(blocks: &[Block], eol: &str, final_newline: bool) -> String {
+    // tâches « ☐ … » et images « [Image : …] » : du texte, comme dans un document Office
+    let blocks = for_office(blocks);
     let lines: Vec<String> = blocks
         .iter()
         .flat_map(|b| {
@@ -859,6 +993,54 @@ mod tests {
         assert_eq!(to_txt(&blocks), "Voir [[Idées]], [[Plan|le plan]] et \\[[pas un lien]].\r\n");
         assert_eq!(normalize_link("wiki: a]b|c "), Some("wiki:abc".into()));
         assert_eq!(normalize_link("wiki:  "), None);
+    }
+
+    #[test]
+    fn taches_et_images() {
+        let blocks = vec![
+            Block { kind: Kind::Task, runs: vec![run("Acheter du pain 📅 2026-12-20")], ..Default::default() },
+            Block { kind: Kind::Task, checked: true, runs: vec![Run { b: true, ..run("fait") }], ..Default::default() },
+            Block { kind: Kind::Task, ..Default::default() },
+            Block { kind: Kind::Img, img: Some("images/chat 1.png".into()), ..Default::default() },
+            Block { kind: Kind::Img, align: Align::Center, img: Some("../images/x.webp".into()), width: Some(320), ..Default::default() },
+            Block { runs: vec![run("☐ pas une tâche")], ..Default::default() },
+            Block { runs: vec![run("☑")], ..Default::default() },
+            Block { runs: vec![run("[IMAGE:pas une image.png]")], ..Default::default() },
+            Block { runs: vec![run("\\☐ barre")], ..Default::default() },
+        ];
+        let txt = to_txt(&blocks);
+        assert_eq!(
+            txt,
+            "☐ Acheter du pain 📅 2026-12-20\r\n☑ **fait**\r\n☐ \r\n[IMAGE:images/chat 1.png]\r\n[CENTRE] [IMAGE:../images/x.webp|320]\r\n\\☐ pas une tâche\r\n\\☑\r\n\\[IMAGE:pas une image.png]\r\n\\\\☐ barre\r\n"
+        );
+        roundtrip(blocks);
+        // « ☐ » seul (espace retirée ailleurs), « ☒ » lu comme cochée, image mal écrite = texte
+        let b = from_txt("☐\r\n☒ x\r\n[IMAGE:a.png|abc]\r\n[IMAGE:a|b.png]\r\n☐x\r\n");
+        assert_eq!((b[0].kind, b[0].checked), (Kind::Task, false));
+        assert_eq!((b[1].kind, b[1].checked), (Kind::Task, true));
+        assert_eq!(b[2].kind, Kind::P);
+        assert_eq!(b[3].kind, Kind::P);
+        assert_eq!(b[4].kind, Kind::P);
+        // anciens fichiers : rien ne change
+        let old = "• puce\r\n1. un\r\n[CENTRE] titre\r\n";
+        assert_eq!(to_txt(&from_txt(old)), old);
+    }
+
+    #[test]
+    fn nettoyage_images_et_taches() {
+        let mut blocks = vec![
+            Block { kind: Kind::Img, img: Some("a\nb.png".into()), ..Default::default() },
+            Block { kind: Kind::Img, img: Some("ok.png".into()), width: Some(5), alt: Some("  [x] ".into()), runs: vec![run("t")], ..Default::default() },
+            Block { kind: Kind::P, checked: true, img: Some("x.png".into()), width: Some(100), runs: vec![run("t")], ..Default::default() },
+        ];
+        sanitize_blocks(&mut blocks);
+        assert_eq!(blocks[0], Block::default());
+        assert_eq!((blocks[1].width, blocks[1].alt.as_deref(), blocks[1].runs.len()), (None, Some("x"), 0));
+        assert!(!blocks[2].checked && blocks[2].img.is_none() && blocks[2].width.is_none());
+        // documents Office et texte brut : des lignes de texte
+        let o = for_office(&[Block { kind: Kind::Task, checked: true, runs: vec![run("a")], ..Default::default() }, Block { kind: Kind::Img, img: Some("i.png".into()), ..Default::default() }]);
+        assert_eq!(plain_text(&o), "☑ a\n[Image : i.png]");
+        assert_eq!(o[0].kind, Kind::P);
     }
 }
 

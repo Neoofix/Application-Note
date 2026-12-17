@@ -23,6 +23,8 @@ const ICONS = {
   eraser: '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21M22 21H7M5 11l9 9"/>',
   fileText: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M16 13H8M16 17H8M10 9H8"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+  checkSquare: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m8 12 3 3 5-6"/>',
   alert: '<path d="M12 8v4M12 16h.01"/><circle cx="12" cy="12" r="10"/>',
   info: '<path d="M12 16v-4M12 8h.01"/><circle cx="12" cy="12" r="10"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
@@ -218,6 +220,7 @@ function domToBlocks(root) {
   const ensure = (ctx) => {
     if (!cur) {
       cur = { kind: ctx.kind, align: ctx.align, runs: [] };
+      if (ctx.kind === "task" && ctx.checked) cur.checked = true;
       if (ctx.src) cur.src = ctx.src;
       if (ctx.lock) cur.lock = true;
       blocks.push(cur);
@@ -243,7 +246,12 @@ function domToBlocks(root) {
       } else if (ch.nodeType === Node.ELEMENT_NODE) {
         const tag = ch.tagName;
         if (tag === "BR") { ensure(ctx); cur = null; }
-        else if (tag === "TABLE") {
+        else if (ch.classList.contains("img-block")) {
+          // image (images.js)
+          cur = null;
+          const b = typeof imageBlockFromDom === "function" ? imageBlockFromDom(ch) : null;
+          if (b) blocks.push(b);
+        } else if (tag === "TABLE") {
           cur = null;
           const t = tableToBlock(ch);
           if (t) blocks.push(t);
@@ -256,6 +264,8 @@ function domToBlocks(root) {
           cur = null;
           const before = blocks.length;
           const sub = { kind: ctx.kind, align: alignOf(ch) || ctx.align, src: ch.dataset.src || null, lock: ch.dataset.lock === "1" };
+          // tâche (case à cocher, taches.js)
+          if (ch.classList.contains("task")) { sub.kind = "task"; sub.checked = ch.dataset.task === "1"; }
           walk(ch, sub, readFmt(ch, f));
           // bloc verrouillé vide (ligne de séparation) : on le garde
           if (sub.lock && blocks.length === before) ensure(sub);
@@ -350,6 +360,12 @@ function blocksToDom(blocks) {
   const frag = document.createDocumentFragment();
   let list = null;
   for (const b of blocks.length ? blocks : [{ kind: "p", align: "left", runs: [] }]) {
+    if (b.kind === "img") {
+      // image (images.js)
+      list = null;
+      if (typeof imageEl === "function") frag.appendChild(imageEl(b));
+      continue;
+    }
     if (b.kind === "table") {
       list = null;
       const t = makeTable(b.rows || [], b.header);
@@ -369,6 +385,7 @@ function blocksToDom(blocks) {
       list = null;
       node = document.createElement("div");
       frag.appendChild(node);
+      if (b.kind === "task") { node.className = "task"; node.dataset.task = b.checked ? "1" : "0"; }
     }
     if (b.align && b.align !== "left") node.style.textAlign = b.align;
     if (b.src) node.dataset.src = b.src;
@@ -392,8 +409,8 @@ function blocksToDom(blocks) {
     if (!runs.length) { node.appendChild(document.createElement("br")); continue; }
     appendRuns(node, runs);
   }
-  // toujours une ligne après un tableau, pour pouvoir écrire en dessous
-  if (frag.lastChild && frag.lastChild.tagName === "TABLE") frag.appendChild(emptyLine());
+  // toujours une ligne après un tableau ou une image, pour pouvoir écrire en dessous
+  if (frag.lastChild && (frag.lastChild.tagName === "TABLE" || frag.lastChild.classList.contains("img-block"))) frag.appendChild(emptyLine());
   return frag;
 }
 
@@ -536,7 +553,7 @@ function setSave(kind) {
   if (kind === "saved") saveHideTimer = setTimeout(() => s.classList.remove("show"), 1800);
 }
 function checkEmpty() {
-  const empty = el.editor.textContent.replace(/​/g, "") === "" && !el.editor.querySelector("li, table");
+  const empty = el.editor.textContent.replace(/​/g, "") === "" && !el.editor.querySelector("li, table, .img-block, .task");
   el.editor.classList.toggle("is-empty", empty);
 }
 /** Note normale : éditeur avec mise en forme. Fichier de code ou texte brut : éditeur de code. */

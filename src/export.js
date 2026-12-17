@@ -73,6 +73,9 @@ function exportBody(n, { prefix = "t", wiki = () => null } = {}) {
     a.replaceWith(u);
   });
   box.querySelectorAll("[data-src]").forEach((x) => { if (!x.dataset.src.startsWith("md:")) x.removeAttribute("data-src"); });
+  // images et tâches (images.js, taches.js)
+  if (typeof exportImages === "function") exportImages(box, n);
+  if (typeof exportTasks === "function") exportTasks(box);
   return { html: box.innerHTML, headings };
 }
 function tocHtml(headings, title = "Sommaire") {
@@ -229,6 +232,8 @@ function discordChunks(n) {
       continue;
     }
     if (src === "md:hr") { chunks.push({ text: "───────────────" }); continue; }
+    if (b.kind === "img") { chunks.push({ text: `🖼️ ${discordLineEsc(b.alt || fileName(b.img || "") || "image")}` }); continue; }
+    if (b.kind === "task") { chunks.push({ text: `${b.checked ? "☑" : "☐"} ` + discordLineEsc(discordRuns(b.runs)) }); continue; }
     if (b.lock) continue;
     const level = headingLevel(b);
     let line;
@@ -321,6 +326,7 @@ async function openExport(id = state.activeId) {
   const n = await noteById(id);
   if (!n || !isRich(n)) return;
   closeMenu();
+  if (typeof loadNoteImages === "function") await loadNoteImages(n); // images lues pour l'aperçu, le PDF et le HTML
   const title = n.title.trim() || "Sans titre";
   let last = localStorage.getItem("notes.export") || "pdf";
   if (!EXPORT_FORMATS.some(([k]) => k === last)) last = "pdf";
