@@ -17,7 +17,7 @@
    Clavier : → / Entrée = suivant, ← = précédent, Échap = quitter (dans la bulle pour le tutoriel). */
 
 /** Nouveautés annoncées après une mise à jour (à tenir à jour à chaque version). */
-const NOUVEAUTES = "Connexions Cloud et NAS (OneDrive, Google Drive, Synology, UGREEN…), un tutoriel interactif pour découvrir Notes, « Enregistrer » qui demande où créer le fichier, les notes supprimées qui envoient leur fichier dans la Corbeille, et Notes pour Mac et Linux.";
+const NOUVEAUTES = "Des onglets pour tes notes et une disposition à ta façon (barre latérale, console et panneaux déplaçables et redimensionnables), la recherche partout avec Ctrl+E, le mode focus (F11), les images et les listes de tâches dans les notes, des rappels, les notes verrouillées par mot de passe, un nouvel export (PDF soigné, Word, site web, « Copier pour Discord »), l'import de tes coffres Obsidian, le programme bêta et « Signaler un bug » dans les Paramètres.";
 
 const TOUR_STEPS = [
   {
@@ -37,7 +37,7 @@ const TOUR_STEPS = [
   {
     target: ["#search"],
     title: "Rechercher",
-    text: "Tape quelques lettres pour retrouver une note par son titre ou son contenu. Dans un projet, Ctrl+Maj+F cherche dans tous les fichiers.",
+    text: "Tape quelques lettres pour retrouver une note par son titre ou son contenu. Ctrl+E cherche partout : notes, fichiers du projet, commandes et réglages.",
   },
   {
     target: ["#toolbar"],
@@ -67,7 +67,7 @@ const TOUR_STEPS = [
   {
     target: ["#btnSettings"],
     title: "Paramètres et extensions",
-    text: "Ctrl+, ouvre les Paramètres : apparence, dossier d'enregistrement, Cloud et NAS, programmation, mises à jour… L'onglet Extensions ajoute des thèmes, la fenêtre transparente, Claude, les diagrammes draw.io et Excalidraw, et d'autres.",
+    text: "Ctrl+, ouvre les Paramètres : apparence, dossier d'enregistrement, Cloud et NAS, programmation, mises à jour… Tu peux aussi y changer la disposition, devenir bêta-testeur, importer tes coffres Obsidian ou signaler un bug. L'onglet Extensions ajoute des thèmes, Claude, les diagrammes draw.io et Excalidraw, et d'autres.",
   },
   {
     title: "C'est parti !",

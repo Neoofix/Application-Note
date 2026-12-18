@@ -271,7 +271,7 @@ async function refreshTasks(rescan) {
   const fromNotes = noteTasks();
   // fichiers ouverts dans Notes : leur version dans Notes (plus récente que le fichier)
   const known = new Set(state.notes.filter((n) => n.path).map((n) => normPath(n.path)));
-  const fromFiles = tasksPanel.scan.filter((t) => !known.has(normPath(t.path)))
+  const fromFiles = (tasksPanel.scan || []).filter((t) => !known.has(normPath(t.path)))
     .map((t) => ({ file: t.path, line: t.line, raw: t.raw, text: t.text, due: t.due || null, where: fileName(t.path).replace(/\.(md|markdown|txt)$/i, "") }));
   renderTasks([...fromNotes, ...fromFiles]);
 }

@@ -30,6 +30,7 @@ const GS_SETTINGS = [
   ["files", "Demander où enregistrer", "enregistrer sous"],
   ["files", "Dossier d'enregistrement", "bureau dossier"],
   ["files", "Ouvrir les .txt avec Notes", "application par défaut"],
+  ["files", "Importer depuis Obsidian", "coffre vault obsidian import"],
   ["cloud", "Cloud et NAS", "onedrive google drive dropbox synology ugreen nas"],
   ["code", "Suggestions pendant la frappe", "autocomplétion code"],
   ["code", "Retour à la ligne automatique", "code"],

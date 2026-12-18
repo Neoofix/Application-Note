@@ -208,7 +208,29 @@ svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none
 .save-state.error .save-dot { background: var(--danger); }
 @keyframes pulse { 50% { transform: scale(.55); opacity: .5; } }
 
-.actions { display: flex; align-items: center; gap: 8px; }
+.actions { display: flex; align-items: center; gap: 8px; flex: none; }
+/* barre du haut étroite (panneau ouvert, console à droite, petite fenêtre) : boutons en icônes,
+   puis l'état d'enregistrement en simple point ; l'indication du fichier rétrécit sans passer dessous */
+.topbar { container: topbar / inline-size; }
+.status { overflow: hidden; }
+.save-state { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.save-text { overflow: hidden; text-overflow: ellipsis; }
+@container topbar (max-width: 860px) {
+  .actions .btn span { display: none; }
+  .actions .btn { padding: 0 9px; }
+}
+@container topbar (max-width: 620px) {
+  .save-text { display: none; }
+  .topbar { gap: 10px; padding: 0 10px 0 12px; }
+  .actions { gap: 4px; }
+  .actions .vsep { margin: 0 1px; }
+}
+/* très étroite (panneau ouvert dans une petite fenêtre) : thème et cloche restent dans les Paramètres */
+@container topbar (max-width: 440px) {
+  .actions :is(#btnConfirm, #btnTheme, .vsep) { display: none; }
+  .actions .btn { padding: 0 7px; }
+  .actions .icon-btn { width: 30px; }
+}
 .vsep { width: 1px; height: 22px; background: var(--line-2); margin: 0 4px; }
 
 /* ================== Barre d'outils ================== */
