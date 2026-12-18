@@ -1860,7 +1860,9 @@ mod tests {
         assert!(n.sealed.is_some() && n.blocks.is_empty() && !n.unlocked);
         assert!(!file.exists(), "le .txt en clair doit disparaître");
         let locked = dir.join("Secrets.notes-verrou");
-        assert_eq!(n.path.as_deref(), Some(locked.to_str().unwrap()));
+        // même fichier (sous Windows, le dossier temporaire peut s'écrire en nom court « RUNNER~1 »)
+        let got = PathBuf::from(n.path.as_deref().unwrap());
+        assert_eq!(fs::canonicalize(&got).unwrap(), fs::canonicalize(&locked).unwrap());
         assert!(chiffre::is_sealed(&fs::read(&locked).unwrap()));
         no_secret(&fs::read(&locked).unwrap());
         s.save().unwrap();
