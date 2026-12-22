@@ -996,7 +996,7 @@ window.addEventListener("focus", () => setTimeout(checkActiveFile, 150));
 /* ================== Accessibilité : nom des boutons-icônes ================== */
 function syncAria(b) {
   if (!b || !b.dataset || !b.dataset.tip) return;
-  const label = b.dataset.tip.split("\n")[0];
+  const tip = b.dataset.tip.split("\n")[0], label = typeof persoKeyText === "function" ? persoKeyText(tip) : tip;
   if (b.getAttribute("aria-label") !== label) b.setAttribute("aria-label", label);
 }
 new MutationObserver((list) => { for (const m of list) syncAria(m.target); })

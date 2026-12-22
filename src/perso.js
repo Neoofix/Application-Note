@@ -717,8 +717,21 @@ function persoCommands(list) {
     return { ...c, title: pkTitle(c.title).label, key: pkNow(a)[0] || undefined };
   });
 }
-/** Écran « Aucune note » : Ctrl+N, Ctrl+O, F1. */
+/** Textes déjà affichés dans `root` (explications des Paramètres…). */
+function persoKeyTexts(root) {
+  if (!pkOn) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    if (t.parentElement.closest(".keys, code, input, textarea, .cs-lang")) continue;
+    const s = persoKeyText(t.data);
+    if (s !== t.data) t.data = s;
+  }
+}
+/** Écran « Aucune note » : Ctrl+N, Ctrl+O, F1 ; aide de la barre d'état du code. */
+let pkHint = null;
 function pkEmptyKeys() {
+  const hint = document.querySelector("#codeStatus .cs-hint");
+  if (hint) { pkHint ??= hint.textContent; hint.textContent = persoKeyText(pkHint); }
   const box = document.querySelector(".empty-keys");
   if (!box) return;
   const get = (id) => pkNow(PK_ACTIONS.find((a) => a.id === id))[0];
@@ -1317,6 +1330,7 @@ async function persoStartNote(auto, boot) {
     head.classList.add("perso-keys-head");
     head.insertAdjacentHTML("beforeend", `<button class="btn">${svg("edit")}<span>Personnaliser…</span></button>`);
     head.querySelector(".btn").addEventListener("click", openShortcutEditor);
+    persoKeyTexts(settingsPanel.dialog);
   };
 }
 

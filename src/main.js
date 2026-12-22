@@ -1950,7 +1950,7 @@ function toast(text, kind = "ok", action = null) {
   const t = document.createElement("div");
   t.className = "toast " + kind;
   t.innerHTML = `<span class="t-ic">${svg(kind === "ok" ? "check" : kind === "error" ? "alert" : "info")}</span><span class="t-text"></span>`;
-  t.querySelector(".t-text").textContent = text;
+  t.querySelector(".t-text").textContent = typeof persoKeyText === "function" ? persoKeyText(String(text)) : text;
   if (action) {
     const b = document.createElement("button");
     b.className = "t-act";
