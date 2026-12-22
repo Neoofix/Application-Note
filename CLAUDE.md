@@ -104,6 +104,8 @@ npm run tauri dev                  # lancer l'appli
 npm run tauri build                # créer les installeurs
 ```
 
+`src-tauri/tests/contrat.rs` vérifie que chaque `invoke` de l'interface et des extensions vise une commande enregistrée avec les bons noms d'arguments, et que les évènements envoyés et écoutés sont les mêmes.
+
 Après chaque changement en Rust, lance `cargo test` et ajoute un test quand tu touches au format `.txt` ou aux documents Office.
 Essai sur de vrais documents : `NOTES_OFFICE_DIR=dossier cargo test essai_reel -- --ignored --nocapture` (les fichiers modifiés vont dans `dossier/out`).
 
