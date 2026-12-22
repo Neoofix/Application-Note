@@ -18,6 +18,7 @@ mod perso;
 mod project;
 mod rappels;
 mod run;
+mod sauvegarde;
 mod store;
 mod taches;
 mod tags;
@@ -189,6 +190,119 @@ async fn obsidian_copy(app: AppHandle, path: String) -> Result<obsidian::Copied,
 #[tauri::command]
 fn obsidian_cancel() {
     obsidian::CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/* ------------------------------ sauvegardes (voir sauvegarde.rs) ------------------------------ */
+
+/// Réglages et état des sauvegardes.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupStatus {
+    config: sauvegarde::Config,
+    running: Option<sauvegarde::Progress>,
+}
+
+#[tauri::command]
+fn backup_status(db: State<Db>) -> BackupStatus {
+    BackupStatus { config: sauvegarde::load_config(lock(&db).app_dir()), running: sauvegarde::running() }
+}
+
+#[tauri::command]
+fn backup_set(db: State<Db>, choices: sauvegarde::Choices) -> Result<sauvegarde::Config, String> {
+    let dir = lock(&db).app_dir().to_path_buf();
+    sauvegarde::set_choices(&dir, choices)
+}
+
+/// Fin d'une sauvegarde (évènement `backup-done`).
+#[derive(Clone, Serialize)]
+struct BackupDone {
+    /// Demandée par « Sauvegarder maintenant ».
+    manual: bool,
+    done: Option<sauvegarde::Done>,
+    error: Option<String>,
+}
+
+/// Lance une sauvegarde dans un fil à part ; faux si une autre est déjà en cours.
+fn spawn_backup(app: AppHandle, tz: i64, manual: bool) -> bool {
+    let Some(busy) = sauvegarde::Busy::take() else { return false };
+    std::thread::spawn(move || {
+        let res = sauvegarde::backup(
+            &app.state::<Db>(),
+            tz,
+            &mut |p| {
+                let _ = app.emit("backup-progress", p);
+            },
+            &sauvegarde::CANCEL,
+        );
+        drop(busy);
+        let _ = app.emit("backup-done", BackupDone { manual, error: res.as_ref().err().cloned(), done: res.ok() });
+    });
+    true
+}
+
+/// « Sauvegarder maintenant ». `tz` = `Date.getTimezoneOffset()`.
+#[tauri::command]
+fn backup_now(app: AppHandle, tz: i64) -> Result<(), String> {
+    if spawn_backup(app, tz, true) { Ok(()) } else { Err("Une sauvegarde ou une restauration est déjà en cours.".into()) }
+}
+
+/// Appelée de temps en temps par l'interface : sauvegarde si c'est l'heure.
+#[tauri::command]
+fn backup_tick(app: AppHandle, db: State<Db>, tz: i64) -> bool {
+    let config = sauvegarde::load_config(lock(&db).app_dir());
+    sauvegarde::due(&config, store::now_ms(), tz) && spawn_backup(app, tz, false)
+}
+
+#[tauri::command]
+fn backup_cancel() {
+    sauvegarde::CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Sauvegardes trouvées dans `dir` (ou le dossier des réglages).
+#[tauri::command]
+async fn backup_list(app: AppHandle, dir: Option<String>) -> Result<Vec<sauvegarde::Found>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app_dir = lock(&app.state::<Db>()).app_dir().to_path_buf();
+        sauvegarde::list(&app_dir, dir.as_deref().map(Path::new))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn backup_preview(app: AppHandle, path: String) -> Result<sauvegarde::Preview, String> {
+    tauri::async_runtime::spawn_blocking(move || sauvegarde::preview(&app.state::<Db>(), Path::new(&path))).await.map_err(|e| e.to_string())?
+}
+
+/// Restaure (progression : `backup-progress`). Après « tout remplacer », l'interface se recharge.
+#[tauri::command]
+async fn backup_restore(app: AppHandle, window: WebviewWindow, request: sauvegarde::Request, tz: i64) -> Result<sauvegarde::Restored, String> {
+    let busy = sauvegarde::Busy::take().ok_or("Une sauvegarde est en cours : attends qu'elle se termine.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _busy = busy;
+        let res = sauvegarde::restore(
+            &app.state::<Db>(),
+            &request,
+            tz,
+            &mut |p| {
+                let _ = app.emit("backup-progress", p);
+            },
+            &sauvegarde::CANCEL,
+        );
+        if res.as_ref().is_ok_and(|r| r.replaced) {
+            // réglages de la sauvegarde : ceux qui touchent la fenêtre s'appliquent tout de suite
+            let settings = lock(&app.state::<Db>()).data.settings.clone();
+            let _ = window.set_theme(Some(if settings.dark { Theme::Dark } else { Theme::Light }));
+            #[cfg(any(windows, target_os = "macos"))]
+            {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || set_tray(&handle, settings.tray));
+            }
+        }
+        res
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Dossiers cloud (OneDrive, Google Drive, Dropbox, iCloud, Synology Drive…) et lecteurs réseau trouvés.
@@ -1270,6 +1384,18 @@ fn blocks_to_md(blocks: Vec<Block>) -> String {
     export::blocks_md(blocks)
 }
 
+/// Blocs -> texte `.md` ou `.txt` (extensions : `notes.notes`).
+#[tauri::command]
+fn blocks_to_text(blocks: Vec<Block>, md: bool) -> String {
+    export::blocks_text(blocks, md)
+}
+
+/// Texte `.md` ou `.txt` -> blocs (extensions : `notes.notes`).
+#[tauri::command]
+fn text_to_blocks(text: String, md: bool) -> Vec<Block> {
+    export::text_blocks(&text, md)
+}
+
 #[tauri::command]
 fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>, path: Option<String>) -> Result<Saved, String> {
     let mut store = lock(&db);
@@ -1929,6 +2055,8 @@ fn main() {
             project_export_notes,
             export_site,
             blocks_to_md,
+            blocks_to_text,
+            text_to_blocks,
             unlock_note,
             set_note_ext,
             save_to_desktop,
@@ -1937,6 +2065,14 @@ fn main() {
             show_in_folder,
             pick_save_dir,
             pick_save_path,
+            backup_status,
+            backup_set,
+            backup_now,
+            backup_tick,
+            backup_cancel,
+            backup_list,
+            backup_preview,
+            backup_restore,
             cloud_places,
             cloud_connect_nas,
             image_add,

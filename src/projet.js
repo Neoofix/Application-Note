@@ -923,7 +923,8 @@ async function refreshNotesPaths() {
 /* --- nouvelle note / nouveau fichier dans le projet --- */
 async function projectAsk(dir) {
   const t = await pickType({ title: "Nouvelle note dans le projet", dir });
-  if (t) projectNewFile(t);
+  if (t && t.template) t.template.create({ name: t.name, dir: t.dir });
+  else if (t) projectNewFile(t);
 }
 async function projectNewFile(t) {
   try {

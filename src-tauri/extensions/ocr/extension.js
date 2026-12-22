@@ -326,7 +326,7 @@ item.hide();
 
 /* ---------- commandes, boutons, évènements ---------- */
 
-notes.commands.register("pressePapiers", "Lire le texte d'une image du presse-papiers", lirePressePapiers, { key: "Ctrl+Alt+I" });
+notes.commands.register("pressePapiers", "Lire le texte d'une image du presse-papiers", lirePressePapiers, { key: "Ctrl+Alt+O" });
 notes.commands.register("fichier", "Lire le texte d'une image (fichier)", async () => {
   const info = await notes.ocr.info();
   if (!info.supported) { await expliquer({ code: "platform", message: info.problem.message }); return; }

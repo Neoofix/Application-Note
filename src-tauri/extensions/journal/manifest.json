@@ -1,0 +1,23 @@
+{
+  "id": "neoofix.journal",
+  "name": "Note du jour et modèles",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Une note par jour en un clic (Ctrl+Alt+J), dans ton projet, ton coffre Obsidian ou Notes, et des modèles de note prêts à remplir : réunion, cours, recette, liste de courses… et les tiens, avec la date, l'heure ou des questions remplies toutes seules.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.7.0" },
+  "contributes": {
+    "settings": [
+      { "id": "demarrage", "type": "boolean", "label": "Ouvrir la note du jour au démarrage", "description": "À chaque lancement de Notes (sauf si tu ouvres un fichier).", "default": false },
+      { "id": "ou", "type": "choice", "label": "Où ranger la note du jour", "description": "« Automatique » : dans le projet si l'onglet Projets est affiché, sinon dans Notes.", "options": [{ "value": "auto", "label": "Automatique" }, { "value": "notes", "label": "Toujours dans Notes" }, { "value": "dossier", "label": "Toujours dans ce dossier :" }], "default": "auto" },
+      { "id": "dossier", "type": "string", "label": "Dossier du journal", "description": "Pour « Toujours dans ce dossier » (commande « Journal : choisir le dossier… »).", "default": "", "placeholder": "Aucun dossier choisi" },
+      { "id": "chemin", "type": "string", "label": "Fichier de la note du jour dans un projet", "description": "Tu peux utiliser {année}, {mois}, {nom du mois}, {jour}, {nom du jour}, {semaine} et {date}. Finit par .md ou .txt.", "default": "Journal/{année}/{mois} - {nom du mois}/{date}.md", "placeholder": "Journal/{année}/{mois} - {nom du mois}/{date}.md" },
+      { "id": "obsidian", "type": "boolean", "label": "Suivre les notes quotidiennes d'Obsidian", "description": "Dans un coffre Obsidian : même dossier, même nom et même modèle que ses notes quotidiennes.", "default": true },
+      { "id": "titre", "type": "choice", "label": "Titre dans Notes (hors projet)", "options": [{ "value": "long", "label": "Mardi 22 décembre 2026" }, { "value": "iso", "label": "2026-12-22" }], "default": "long" },
+      { "id": "jours", "type": "number", "label": "Jours affichés dans le panneau", "default": 14, "min": 3, "max": 60 },
+      { "id": "boutons", "type": "choice", "label": "Boutons en haut de la fenêtre", "options": [{ "value": "deux", "label": "Note du jour et panneau" }, { "value": "jour", "label": "Note du jour" }, { "value": "panneau", "label": "Panneau Journal" }, { "value": "aucun", "label": "Aucun" }], "default": "deux" },
+      { "id": "nouvelle", "type": "boolean", "label": "Montrer les modèles dans « Nouvelle note »", "default": true }
+    ]
+  }
+}

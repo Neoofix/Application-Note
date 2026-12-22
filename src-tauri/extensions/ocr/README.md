@@ -16,7 +16,7 @@ Clique sur l'image : dans sa petite barre, deux boutons en plus.
 
 | Commande | Effet |
 | --- | --- |
-| Lire le texte d'une image du presse-papiers | Après une capture d'écran (**Win+Maj+S**) : **Ctrl+Alt+I** |
+| Lire le texte d'une image du presse-papiers | Après une capture d'écran (**Win+Maj+S**) : **Ctrl+Alt+O** |
 | Lire le texte d'une image… | Choisir un fichier (PNG, JPEG, GIF, WebP, BMP, TIFF) |
 | Rechercher dans les images | Trouver un mot dans les images des notes et du projet ouvert |
 | Effacer l'index des images | Oublie tout le texte lu pour la recherche |

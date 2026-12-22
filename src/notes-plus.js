@@ -806,8 +806,7 @@ function externalBlocks(html) {
   return out;
 }
 /** Ce que le Markdown ne sait pas écrire est retiré. */
-function fitBlocks(blocks) {
-  const md = isMdNote(active());
+function fitBlocks(blocks, md = isMdNote(active())) {
   for (const b of blocks) {
     if (!(b.src || "").startsWith("md:") || !md) { delete b.src; delete b.lock; }
     if (md) b.align = "left";
