@@ -36,6 +36,7 @@ function sortNotes(list) {
 function resortIfNeeded() {
   if ((state.settings.sort || "recent") === "recent" || state.settings.tab !== "notes") return;
   const want = visibleNotes().map((n) => n.id).join(",");
+  listMore();
   const have = [...el.notes.querySelectorAll(".card")].map((li) => li.dataset.id).join(",");
   if (want !== have) { renderList(); markActiveCard(); }
 }
@@ -316,6 +317,7 @@ el.notes.addEventListener("contextmenu", (e) => {
 el.notes.addEventListener("keydown", (e) => {
   const li = e.target.closest(".card");
   if (!li || e.ctrlKey || e.altKey || e.metaKey) return;
+  listMore();
   const cards = [...el.notes.querySelectorAll(".card")];
   const i = cards.indexOf(li);
   const go = (j) => {

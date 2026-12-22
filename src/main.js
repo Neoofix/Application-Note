@@ -474,9 +474,22 @@ function visibleNotes() {
   // note verrouillée : seul son titre est cherché, jamais son contenu
   return list.filter((n) => fold(n.title + " " + (n.sealed ? "" : plain(n.blocks))).includes(q));
 }
+/** Cartes pas encore créées : une longue liste s'affiche tout de suite, la suite arrive par paquets. */
+const LIST_STEP = 100;
+const listRest = { notes: [], timer: null };
+/** Ajoute les `n` cartes suivantes (toutes si `n` est absent). */
+function listMore(n = listRest.notes.length) {
+  clearTimeout(listRest.timer);
+  if (!listRest.notes.length) return;
+  el.notes.append(...listRest.notes.splice(0, n).map(buildCard));
+  if (listRest.notes.length) listRest.timer = setTimeout(listMore, 30, LIST_STEP);
+}
 function renderList(animate = false) {
   const list = visibleNotes();
-  el.notes.replaceChildren(...list.map((n, i) => {
+  clearTimeout(listRest.timer);
+  listRest.notes = list.slice(LIST_STEP);
+  if (listRest.notes.length) listRest.timer = setTimeout(listMore, 60, LIST_STEP);
+  el.notes.replaceChildren(...list.slice(0, LIST_STEP).map((n, i) => {
     const li = buildCard(n);
     // 40 premières cartes : de quoi remplir l'écran (une animation par note coûtait cher au démarrage)
     if (animate && i < 40) { li.classList.add("enter"); li.style.setProperty("--i", Math.min(i, 14)); }
@@ -490,7 +503,10 @@ function renderList(animate = false) {
   }
   updateCount();
 }
-const cardOf = (id) => el.notes.querySelector(`.card[data-id="${id}"]`);
+const cardOf = (id) => {
+  if (listRest.notes.some((n) => n.id === id)) listMore();
+  return el.notes.querySelector(`.card[data-id="${id}"]`);
+};
 function updateCard(id) {
   const n = state.notes.find((x) => x.id === id);
   const li = cardOf(id);
