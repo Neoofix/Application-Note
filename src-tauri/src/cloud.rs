@@ -118,7 +118,7 @@ pub fn unc(host: &str, rest: &[String]) -> String {
 #[cfg_attr(all(unix, not(target_os = "macos")), allow(dead_code))]
 /// `true` si le dossier existe, sans attendre plus de `max` (un lecteur réseau débranché
 /// peut bloquer de longues secondes).
-fn exists_within(path: &Path, max: Duration) -> bool {
+pub(crate) fn exists_within(path: &Path, max: Duration) -> bool {
     let (tx, rx) = mpsc::channel();
     let p = path.to_path_buf();
     std::thread::spawn(move || {
