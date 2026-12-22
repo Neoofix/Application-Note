@@ -2159,6 +2159,7 @@ function openSettings(tab = "general") {
       <button class="s-tab" data-tab="look">${svg("palette")}<span>Apparence</span></button>
       <button class="s-tab" data-tab="files">${svg("folder")}<span>Fichiers</span></button>
       <button class="s-tab" data-tab="cloud">${svg("cloud")}<span>Cloud et NAS</span></button>
+      <button class="s-tab" data-tab="import">${svg("download")}<span>Importer</span></button>
       <button class="s-tab" data-tab="code">${svg("code")}<span>Programmation</span></button>
       <button class="s-tab" data-tab="ext">${svg("puzzle")}<span>Extensions</span></button>
       <button class="s-tab" data-tab="updates">${svg("refresh")}<span>Mises à jour</span><span class="s-dot" hidden></span></button>
@@ -2193,6 +2194,7 @@ function openSettings(tab = "general") {
         <div class="s-row"><div><b>Largeur de la page</b></div>
           <div class="seg" data-key="pageWidth"><button data-v="normal">Normale</button><button data-v="large">Large</button><button data-v="full">Pleine</button></div></div>
         <div class="s-preview" id="sPreview"><b>Aperçu</b> — Voici à quoi ressemble ton texte, avec <a>un lien</a>.</div>
+        <div id="sPerso"></div>
         <div id="sLayout"></div>
       </section>
 
@@ -2205,14 +2207,19 @@ function openSettings(tab = "general") {
             <button class="btn ghost" id="sDirReset" data-tip="Revenir au Bureau">Bureau</button></div></div>
         <div class="s-row col"><div><b>Ouvrir les .txt avec Notes</b><small>Un double-clic sur un fichier .txt l'ouvrira directement dans Notes.</small></div>
           <div class="default-box" id="sDefault"></div></div>
-        <div class="s-row" id="sObsidian"><div><b>Importer depuis Obsidian</b><small>Ouvre un coffre Obsidian comme projet (mêmes fichiers) ou copie-le dans Documents › Projets Notes.</small></div>
-          <button class="btn" id="sObsidianOpen">${svg("obsidian")}<span>Importer…</span></button></div>
+        <div id="sBackup"></div>
         <div class="s-info">${svg("info")}<span>Notes ouvre <b>tous les fichiers texte</b>, comme le Bloc-notes : .txt, .md, .json, .log, .csv, .ini, .py… Glisse-les dans la fenêtre, utilise « Ouvrir » ou fais clic droit › Ouvrir avec › Notes. Seuls les .txt gardent la mise en forme ; les autres fichiers restent du texte brut.</span></div>
       </section>
 
       <section data-panel="cloud">
         <h2>Cloud et NAS</h2>
         <div id="sCloud"></div>
+      </section>
+
+      <section data-panel="import">
+        <h2>Importer</h2>
+        <div id="sImport"><div class="s-row" id="sObsidian"><div><b>Importer depuis Obsidian</b><small>Ouvre un coffre Obsidian comme projet (mêmes fichiers) ou copie-le dans Documents › Projets Notes.</small></div>
+          <button class="btn" id="sObsidianOpen">${svg("obsidian")}<span>Importer…</span></button></div></div>
       </section>
 
       <section data-panel="code">
@@ -2257,6 +2264,9 @@ function openSettings(tab = "general") {
     if (t === "updates" && upd.status === "idle") checkUpdate(true);
     if (t === "files") refreshDefaultBox();
     if (t === "look" && typeof renderLayoutSettings === "function") renderLayoutSettings(d.querySelector("#sLayout"));
+    if (t === "look" && typeof renderPerso === "function") renderPerso(d.querySelector("#sPerso"));
+    if (t === "files" && typeof renderBackup === "function") renderBackup(d.querySelector("#sBackup"));
+    if (t === "import" && typeof renderImport === "function") renderImport(d.querySelector("#sImport"), () => close());
     if (t === "cloud" && typeof renderCloud === "function") renderCloud(d.querySelector("#sCloud"), () => close());
     if (t === "code" && typeof refreshTools === "function") refreshTools();
     if (t === "ext" && typeof renderExtensions === "function") renderExtensions();
@@ -2264,7 +2274,7 @@ function openSettings(tab = "general") {
   };
   d.querySelectorAll(".s-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
   d.querySelector("[data-bug-tab]")?.addEventListener("click", () => showTab("bug"));
-  d.querySelector("#sObsidianOpen").addEventListener("click", () => { settingsPanel?.close?.(); setTimeout(openObsidianImport, 250); });
+  d.querySelector("#sObsidianOpen")?.addEventListener("click", () => { settingsPanel?.close?.(); setTimeout(openObsidianImport, 250); });
   d.querySelectorAll("[data-discover]").forEach((b) => b.addEventListener("click", () => {
     settingsPanel?.close?.();
     setTimeout(b.dataset.discover === "tuto" ? startTutorial : startTour, 250);

@@ -30,7 +30,7 @@ const GS_SETTINGS = [
   ["files", "Demander où enregistrer", "enregistrer sous"],
   ["files", "Dossier d'enregistrement", "bureau dossier"],
   ["files", "Ouvrir les .txt avec Notes", "application par défaut"],
-  ["files", "Importer depuis Obsidian", "coffre vault obsidian import"],
+  ["import", "Importer depuis Obsidian", "coffre vault obsidian import"],
   ["cloud", "Cloud et NAS", "onedrive google drive dropbox synology ugreen nas"],
   ["code", "Suggestions pendant la frappe", "autocomplétion code"],
   ["code", "Retour à la ligne automatique", "code"],
@@ -44,7 +44,7 @@ const GS_SETTINGS = [
   ["bug", "Signaler un bug", "report problème idée discord capture"],
   ["about", "À propos", "version discord"],
 ];
-const GS_TABS = { general: "Général", look: "Apparence", files: "Fichiers", cloud: "Cloud et NAS", code: "Programmation", ext: "Extensions", updates: "Mises à jour", bug: "Signaler un bug", about: "À propos" };
+const GS_TABS = { general: "Général", look: "Apparence", files: "Fichiers", cloud: "Cloud et NAS", import: "Importer", code: "Programmation", ext: "Extensions", updates: "Mises à jour", bug: "Signaler un bug", about: "À propos" };
 const GS_CACHE = "notes.recherche.reglages";
 
 /** Réglages : liste ci-dessus + lignes vraiment vues dans les Paramètres (extensions, nouveaux réglages…). */
