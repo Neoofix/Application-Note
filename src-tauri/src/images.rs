@@ -60,7 +60,7 @@ fn ext_of(p: &Path) -> String {
 }
 
 /// Nom de fichier propre : lettres, chiffres, `-` et `_` (espaces -> `-`), 60 caractères au plus.
-fn clean_stem(name: &str) -> String {
+pub(crate) fn clean_stem(name: &str) -> String {
     let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = String::new();
     for c in stem.chars() {

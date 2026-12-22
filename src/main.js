@@ -2232,8 +2232,7 @@ function openSettings(tab = "general") {
 
       <section data-panel="import">
         <h2>Importer</h2>
-        <div id="sImport"><div class="s-row" id="sObsidian"><div><b>Importer depuis Obsidian</b><small>Ouvre un coffre Obsidian comme projet (mêmes fichiers) ou copie-le dans Documents › Projets Notes.</small></div>
-          <button class="btn" id="sObsidianOpen">${svg("obsidian")}<span>Importer…</span></button></div></div>
+        <div id="sImport"></div>
       </section>
 
       <section data-panel="code">
@@ -2288,7 +2287,6 @@ function openSettings(tab = "general") {
   };
   d.querySelectorAll(".s-tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
   d.querySelector("[data-bug-tab]")?.addEventListener("click", () => showTab("bug"));
-  d.querySelector("#sObsidianOpen")?.addEventListener("click", () => { settingsPanel?.close?.(); setTimeout(openObsidianImport, 250); });
   d.querySelectorAll("[data-discover]").forEach((b) => b.addEventListener("click", () => {
     settingsPanel?.close?.();
     setTimeout(b.dataset.discover === "tuto" ? startTutorial : startTour, 250);

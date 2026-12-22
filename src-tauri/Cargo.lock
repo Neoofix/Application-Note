@@ -2452,6 +2452,7 @@ dependencies = [
  "dirs 6.0.0",
  "encoding_rs",
  "getrandom 0.2.17",
+ "quick-xml",
  "roxmltree",
  "serde",
  "serde_json",

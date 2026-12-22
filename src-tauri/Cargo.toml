@@ -30,6 +30,8 @@ encoding_rs = "0.8"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 roxmltree = "0.20"
 calamine = { version = "0.40", default-features = false }
+# import des carnets Evernote (.enex) : lecture au fil de l'eau (déjà utilisée par calamine)
+quick-xml = "0.42"
 cfb = "0.17"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
 trash = "5.2.3"
