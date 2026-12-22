@@ -17,7 +17,7 @@
    Clavier : → / Entrée = suivant, ← = précédent, Échap = quitter (dans la bulle pour le tutoriel). */
 
 /** Nouveautés annoncées après une mise à jour (à tenir à jour à chaque version). */
-const NOUVEAUTES = "Des onglets pour tes notes et une disposition à ta façon (barre latérale, console et panneaux déplaçables et redimensionnables), la recherche partout avec Ctrl+E, le mode focus (F11), les images et les listes de tâches dans les notes, des rappels, les notes verrouillées par mot de passe, un nouvel export (PDF soigné, Word, site web, « Copier pour Discord »), l'import de tes coffres Obsidian, le programme bêta et « Signaler un bug » dans les Paramètres.";
+const NOUVEAUTES = "Un tableau Kanban pour tes tâches (Ctrl+Alt+K), un panneau pour tes #tags (Ctrl+Maj+G), les schémas Mermaid et les formules dans les notes Markdown, la dictée vocale sous Windows (Ctrl+Alt+D), des sauvegardes automatiques à activer dans Paramètres › Fichiers, un onglet « Importer » (Obsidian, Notion, Evernote, Google Keep, OneNote…), beaucoup plus de personnalisation (taille, couleurs, barres, raccourcis…) et deux nouvelles extensions : « Note du jour et modèles » et « Texte des images ». Notes est aussi plus rapide quand tu as beaucoup de notes.";
 
 const TOUR_STEPS = [
   {
