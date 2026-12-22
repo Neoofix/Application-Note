@@ -25,7 +25,7 @@ const exts = {
   /** Modèles de projet ajoutés par les extensions (lus par projet.js). */
   templates: [],
   /** Évènements : nom -> [{ ext, fn }] */
-  listeners: { open: [], save: [], project: [], change: [], settings: [] },
+  listeners: { open: [], save: [], project: [], change: [], settings: [], lock: [] },
   /** Erreurs : id -> { message, line, col, where } */
   errors: new Map(),
   /** Extensions lancées : id -> exécution (voir extActivate). */
@@ -1375,7 +1375,7 @@ function makeApi(rt) {
     },
     commands, snippets, templates, tools, editor, editors, project, fs, ui, statusBar, toolbar, panels, browser, settings, storage, themes,
     on(event, fn) {
-      if (!exts.listeners[event]) throw new Error(`Évènement inconnu : « ${event} » (open, save, project, change, settings).`);
+      if (!exts.listeners[event]) throw new Error(`Évènement inconnu : « ${event} » (open, save, project, change, settings, lock).`);
       fnOk(fn, `on("${event}")`);
       if (!alive()) return EXT_NOOP;
       const entry = { ext, fn: extGuard(rt, fn, `évènement « ${event} »`) };
@@ -1390,10 +1390,12 @@ function makeApi(rt) {
     },
   };
   api.window = extWindowApi(rt, alive);
+  api.ocr = extOcrApi(); // ocr.js
+  api.images = extImagesApi(rt, alive);
   return Object.freeze(api);
 }
 
-/** Prévient les extensions : « open », « save », « project », « change », « settings ». */
+/** Prévient les extensions : « open », « save », « project », « change », « settings », « lock ». */
 function emitExt(event, payload) {
   if (event === "save") extDevReload(payload);
   const ls = exts.listeners[event] || [];

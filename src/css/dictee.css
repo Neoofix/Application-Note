@@ -41,3 +41,4 @@ html.notes-dictee .focus-bar { bottom: 116px; }
 .dict-keys .key-row { justify-content: space-between; }
 #sDictee a { color: var(--accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 #sDictee .di-side { flex: none; max-width: 260px; }
+.dict-alt.dict-off { margin-bottom: 12px; }

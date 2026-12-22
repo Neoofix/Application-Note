@@ -10,6 +10,7 @@ mod ext;
 mod images;
 mod md;
 mod obsidian;
+mod ocr;
 mod office;
 mod project;
 mod rappels;
@@ -1272,6 +1273,60 @@ fn dictation_stop(cancel: bool) {
     dictee::stop(cancel);
 }
 
+/// Lecture du texte des images : langues installées, ou pourquoi elle n'est pas possible.
+#[tauri::command]
+async fn ocr_info() -> dictee::Info {
+    tauri::async_runtime::spawn_blocking(ocr::info).await.unwrap_or_default()
+}
+
+/// Lit le texte d'une image (note, fichier, données ou presse-papiers). Rien n'est gardé.
+#[tauri::command]
+async fn ocr_read(db: State<'_, Db>, source: ocr::Source, lang: Option<String>) -> Result<ocr::Text, dictee::Problem> {
+    let fail = |message: String| dictee::Problem { code: "file", message, page: None };
+    let input = match source {
+        ocr::Source::Note { id, src, root } => {
+            if src.starts_with("http://") || src.starts_with("https://") {
+                return Err(fail("Cette image est sur Internet, pas dans tes fichiers : copie-la, puis lis l'image du presse-papiers.".into()));
+            }
+            let (_, base, _) = image_places(&db, id, root.as_deref()).map_err(fail)?;
+            let path = images::resolve(&src, &base, root.as_deref().map(Path::new)).ok_or_else(|| fail(format!("Image introuvable : {src}")))?;
+            ocr::Input::File(path)
+        }
+        ocr::Source::File { path } => ocr::Input::File(path.into()),
+        ocr::Source::Data { data } => ocr::Input::Bytes(images::decode_base64(&data).map_err(fail)?),
+        ocr::Source::Clipboard => ocr::Input::Clipboard,
+    };
+    tauri::async_runtime::spawn_blocking(move || ocr::read(input, lang.as_deref()))
+        .await
+        .unwrap_or_else(|_| Err(fail("La lecture de l'image s'est arrêtée.".into())))
+}
+
+/// Images des notes et du projet ouvert, pour « Rechercher dans les images ». Jamais celles des notes verrouillées.
+#[tauri::command]
+async fn ocr_images(db: State<'_, Db>, root: Option<String>) -> Result<ocr::Images, String> {
+    let known: Vec<ocr::Known> = {
+        let store = lock(&db);
+        let clear = store.data.notes.iter().filter(|n| n.sealed.is_none());
+        clear
+            .filter_map(|n| {
+                let images: Vec<String> = n.blocks.iter().filter(|b| b.kind == txt::Kind::Img).filter_map(|b| b.img.clone()).collect();
+                let path = n.path.as_ref().map(PathBuf::from);
+                let (_, base) = images::target(path.as_deref(), None, &images::pending_dir(store.app_dir(), n.id));
+                (!images.is_empty()).then(|| ocr::Known { id: n.id, path, title: n.title.clone(), base, images })
+            })
+            .collect()
+    };
+    tauri::async_runtime::spawn_blocking(move || ocr::list(&known, root.as_deref().map(Path::new))).await.map_err(|e| e.to_string())
+}
+
+/// Fenêtre « Choisir une image » (texte des images).
+#[tauri::command]
+async fn ocr_pick(app: AppHandle) -> Option<String> {
+    let types = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"];
+    let file = app.dialog().file().set_title("Lire le texte d'une image").add_filter("Images", types).blocking_pick_file()?;
+    Some(file.into_path().ok()?.to_string_lossy().into_owned())
+}
+
 /// Ouvre une page des Paramètres de Windows : « microphone », « speech » ou « language », rien d'autre.
 #[tauri::command]
 fn open_windows_settings(page: String) -> Result<(), String> {
@@ -1748,6 +1803,10 @@ fn main() {
             dictation_info,
             dictation_start,
             dictation_stop,
+            ocr_info,
+            ocr_read,
+            ocr_images,
+            ocr_pick,
             open_windows_settings,
             window_effect,
             set_fullscreen,

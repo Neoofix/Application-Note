@@ -1,0 +1,6 @@
+/* Boutons ajoutés par les extensions dans la barre d'une image (ocr.js) */
+.img-bar [data-ext-action] { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.img-bar [data-ext-action]:disabled { animation: imgActionBusy 1s ease-in-out infinite alternate; }
+@keyframes imgActionBusy { from { opacity: .35; } to { opacity: .8; } }
+@media (max-width: 640px) { .img-bar [data-ext-action] span { display: none; } }
+@media (prefers-reduced-motion: reduce) { .img-bar [data-ext-action]:disabled { animation: none; } }

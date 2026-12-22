@@ -43,7 +43,7 @@ tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 winreg = "0.56"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
 # dictée vocale et texte des images (API WinRT) : même version que Tauri, rien de plus à compiler
-windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Media_SpeechRecognition", "Storage_Streams", "Win32_System_Com"] }
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Media_SpeechRecognition", "Storage_Streams", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory"] }
 # effets de fond de la fenêtre (Mica, Acrylique, Flou) : la bibliothèque déjà utilisée par Tauri
 window-vibrancy = "0.8"
 

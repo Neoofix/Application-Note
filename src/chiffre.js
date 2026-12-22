@@ -186,6 +186,8 @@ async function lockNoteDialog(id = state.activeId) {
   try {
     const out = await invoke("seal_note", { id, password });
     upsert(out.note);
+    emitExt("lock", { id, title: out.note.title, path: out.note.path || null });
+    ocrForget();
     if (id === state.activeId) renderNote(out.note, false);
     updateCard(id);
     setSave("saved");

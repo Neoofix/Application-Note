@@ -477,7 +477,7 @@ function dictHelp() {
   return modal({
     className: "dict-dialog",
     html: `<div class="ld-head"><span class="ld-ic">${svg("mic")}</span><h3>Ce qu'on peut dire</h3></div>
-      ${on ? "" : `<p class="dict-alt">Les commandes parlées sont désactivées (Paramètres › Général › Dictée vocale).</p>`}
+      ${on ? "" : `<p class="dict-alt dict-off">Les commandes parlées sont désactivées (Paramètres › Général › Dictée vocale).</p>`}
       <div class="keys dict-keys">${rows.map(([a, b]) => `<div class="key-row"><span>${esc(a)}</span><kbd>${esc(b)}</kbd></div>`).join("")}</div>
       <p class="dict-alt">En français seulement. La majuscule après un point et les espaces avant « ? », « ! », « : » et « ; » se mettent toutes seules. « Un point », « deux points de vue »… restent des mots.</p>`,
     actions: [{ label: "Fermer", kind: "primary", value: true, primary: true }],
