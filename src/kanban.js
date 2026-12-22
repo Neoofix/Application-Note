@@ -472,6 +472,9 @@ function kbShow() {
   kbBuild();
   if (kb.shown) return;
   hideLinkCard();
+  // la dictée écrirait dans la note cachée
+  if (typeof dictStop === "function") dictStop(true);
+  if (typeof closeFind === "function") closeFind(false);
   if (el.editor.contains(document.activeElement)) document.activeElement.blur();
   kb.scroll = el.page.scrollTop;
   kb.open = kb.shown = true;
@@ -946,7 +949,11 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   let act = null;
   if (kb.drag) act = () => { if (e.key === "Escape") kbDragEnd(false); }; // rien d'autre pendant un glisser
-  else if (e.key === "Escape" && !ctrl && !kb.edit && !kb.add && !(e.target.closest && e.target.closest(".kb-search") && kb.el.querySelector(".kb-search input").value)) act = kbHide;
+  else if (e.key === "Escape" && !ctrl && !kb.edit && !kb.add && !(e.target.closest && e.target.closest(".kb-search") && kb.el.querySelector(".kb-search input").value)) act = () => {
+    kbHide();
+    if (el.sheet.hidden || !active()) return;
+    if (isPlainNote(active())) code.focus(); else restoreSelection(); // on reprend la note où on en était
+  };
   else if (!ctrl || e.altKey) return;
   else if (e.key === "Tab") act = kbHide;
   else if (!e.shiftKey && k === "w") act = closeKanban;

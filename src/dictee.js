@@ -245,6 +245,7 @@ async function dictStart() {
   if (dict.state || dict.asking) return;
   const why = dictBlocked();
   if (why) { toast(why, "info"); return; }
+  noteToFront();
   const id = state.activeId;
   dict.asking = true;
   try {
@@ -541,6 +542,7 @@ function dictSettings(d) {
 
   const consentLine = () => {
     sub.innerHTML = `Micro de la barre d'outils ou Ctrl+Alt+D. Windows envoie ta voix à Microsoft pendant la dictée${dictPrefs().accord ? ` (tu as donné ton accord : <a class="di-no" role="button" tabindex="0">le retirer</a>).` : " : ton accord est demandé la première fois."}`;
+    if (typeof persoKeyTexts === "function") persoKeyTexts(sub);
     const no = sub.querySelector(".di-no");
     if (no) no.addEventListener("click", () => { dictStop(true); dictSetPref("accord", false); consentLine(); });
   };

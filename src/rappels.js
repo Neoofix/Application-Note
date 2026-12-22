@@ -127,7 +127,11 @@ function openReminders() {
   const render = (d) => {
     const list = state.notes.filter((n) => n.remind).sort((a, b) => a.remind.at - b.remind.at);
     const box = d.querySelector(".rm-list");
-    box.innerHTML = list.length ? "" : `<div class="rm-empty">${svg("bell")}<span>Aucun rappel. Mets-en un depuis le menu « … » d'une note, un clic droit sur sa carte ou Ctrl+Alt+R.</span></div>`;
+    box.innerHTML = list.length ? "" : `<div class="rm-empty">${svg("bell")}<span></span></div>`;
+    if (!list.length) {
+      const t = "Aucun rappel. Mets-en un depuis le menu « … » d'une note, un clic droit sur sa carte ou Ctrl+Alt+R.";
+      box.querySelector("span").textContent = typeof persoKeyText === "function" ? persoKeyText(t) : t;
+    }
     for (const n of list) {
       const row = document.createElement("div");
       row.className = "rm-row";

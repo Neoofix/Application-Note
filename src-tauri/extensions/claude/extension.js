@@ -957,7 +957,7 @@ const ACTIONS = {
 
 notes.commands.register("panneau", "Claude : ouvrir le panneau", () => { panneau.toggle(); }, { key: "Ctrl+Alt+C" });
 notes.commands.register("ameliorer", "Claude : améliorer la sélection", ACTIONS.ameliorer, { key: "Ctrl+Alt+A" });
-notes.commands.register("resumer", "Claude : résumer la note", ACTIONS.resumer, { key: "Ctrl+Alt+R" });
+notes.commands.register("resumer", "Claude : résumer la note", ACTIONS.resumer, { key: "Ctrl+Alt+Q" });
 notes.commands.register("expliquer", "Claude : expliquer le code", ACTIONS.expliquer, { key: "Ctrl+Alt+X" });
 notes.commands.register("corriger", "Claude : corriger l'erreur", ACTIONS.corriger);
 notes.commands.register("claudeai", "Claude : ouvrir claude.ai", ACTIONS.claudeAi);

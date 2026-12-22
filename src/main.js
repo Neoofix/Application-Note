@@ -541,6 +541,8 @@ function showEditor(show) {
     el.page.classList.remove("code");
   }
 }
+/** La note revient devant (le tableau Kanban la cache) : à appeler avant d'y écrire. */
+function noteToFront() { if (typeof kbHide === "function") kbHide(); }
 function renderMeta() {
   const n = active();
   if (!n) return;
@@ -693,11 +695,15 @@ async function unlockNote() {
   } catch (e) { toast(String(e), "error"); }
 }
 
+let selectSeq = 0;
 async function selectNote(id, animate = true) {
+  const seq = ++selectSeq;
   if (id === state.activeId && !el.sheet.hidden) return;
   await flush();
   try {
     const fresh = await invoke("get_note", { id });
+    if (seq !== selectSeq) return; // une autre note a été demandée entre-temps (disque lent, NAS)
+    if (state.dirty) flushNow(); // tapé dans la note affichée pendant l'attente
     upsert(fresh);
     state.activeId = id;
     renderNote(fresh, animate);
@@ -756,6 +762,7 @@ function flushNow() {
       n.path = res.path;
       if (res.unlinked) toast("Le fichier .txt a été déplacé ou supprimé : la note n'y est plus liée.", "info");
       if (res.conflict) conflictToast(res.conflict);
+      offlineToast(id, res.offline);
       if (changed) { updateCard(id); if (id === state.activeId) renderFileChip(); }
       resortIfNeeded();
       if (n.path && typeof projectSaved === "function") projectSaved(n, changed);
@@ -764,6 +771,15 @@ function flushNow() {
     })
     .catch((e) => { setSave("error"); toast(String(e), "error"); });
   return state.queue;
+}
+
+/** Disque débranché, NAS éteint : dit une fois par note, puis quand le fichier est de nouveau à jour. */
+const offlineNotes = new Set();
+function offlineToast(id, off, always) {
+  if (off) {
+    if (!offlineNotes.has(id) || always) toast("Le disque de ce fichier n'est pas branché. Ta note est gardée dans Notes, le fichier sera mis à jour quand il reviendra.", "info");
+    offlineNotes.add(id);
+  } else if (offlineNotes.delete(id)) toast("Le disque est revenu : le fichier est à jour.", "ok");
 }
 
 /** Le fichier avait été modifié par un autre programme : sa version est gardée de côté. */
@@ -912,6 +928,7 @@ async function saveToDesktop(opts) {
     const res = await state.queue;
     n.path = res.path;
     if (res.conflict) conflictToast(res.conflict);
+    offlineToast(id, res.offline, true);
     if (res.note) {
       const same = !officeKind(res.note) && !customEditorShown() && !!res.note.md === !!n.md && !blocks.some((b) => b.kind === "img");
       upsert(res.note);
@@ -924,7 +941,7 @@ async function saveToDesktop(opts) {
     renderFileChip();
     updateCard(id);
     setSave("saved");
-    if (state.settings.confirmations || !wasLinked) {
+    if (!res.offline && (state.settings.confirmations || !wasLinked)) {
       toast(wasLinked ? `Enregistré dans ${fileName(res.path)}` : path ? `Enregistré : ${fileName(res.path)}` : `Créé ${saveDest()} : ${fileName(res.path)}`, "ok",
         { label: "Afficher", fn: () => invoke("show_in_folder", { path: res.path }) });
     }
@@ -1044,6 +1061,9 @@ document.addEventListener("selectionchange", () => {
   updateTableBarSoon();
 });
 function restoreSelection() {
+  // le curseur est encore dans la note : c'est lui qui compte (`lastRange` n'est mis à jour qu'un peu après)
+  const cur = getSelection();
+  if (cur.rangeCount && inEditor(cur.anchorNode)) state.lastRange = cur.getRangeAt(0).cloneRange();
   el.editor.focus({ preventScroll: true });
   const r = state.lastRange;
   if (r && inEditor(r.startContainer)) {
@@ -1516,6 +1536,7 @@ function autoLink(addSpace) {
 /* ================== Liens ================== */
 async function linkDialog(existing = null) {
   if (!state.activeId || plainMode()) return;
+  if (!el.editor.isContentEditable) { toast("Cette note est en lecture seule.", "info"); return; }
   const sel = getSelection();
   if (!existing && !(sel.rangeCount && inEditor(sel.anchorNode))) restoreSelection();
   if (!sel.rangeCount || !inEditor(sel.anchorNode)) placeCaret(el.editor, true);
@@ -1994,7 +2015,7 @@ function toast(text, kind = "ok", action = null) {
   const t = document.createElement("div");
   t.className = "toast " + kind;
   t.innerHTML = `<span class="t-ic">${svg(kind === "ok" ? "check" : kind === "error" ? "alert" : "info")}</span><span class="t-text"></span>`;
-  t.querySelector(".t-text").textContent = text;
+  t.querySelector(".t-text").textContent = typeof persoKeyText === "function" ? persoKeyText(String(text)) : text;
   if (action) {
     const b = document.createElement("button");
     b.className = "t-act";
@@ -2017,8 +2038,22 @@ function toast(text, kind = "ok", action = null) {
 }
 
 /* ================== Fenêtres modales ================== */
+/**
+ * À l'ouverture d'une fenêtre : retient où on en était. La fonction rendue y revient à la fermeture
+ * (dans la note : curseur ou sélection à la même place), sauf si une autre fenêtre ou un autre champ a pris la suite.
+ */
+function keepFocus() {
+  const from = document.activeElement;
+  return () => {
+    const cur = document.activeElement;
+    if (cur && cur !== document.body && !cur.closest(".backdrop, .find")) return;
+    if (!from || from === document.body || !from.isConnected || !from.getClientRects().length) return;
+    if (from === el.editor) restoreSelection(); else from.focus({ preventScroll: true });
+  };
+}
 function modal({ title, text, html, check, actions, className = "", build, focus, validate }) {
   return new Promise((resolve) => {
+    const focusBack = keepFocus();
     const back = document.createElement("div");
     back.className = "backdrop";
     const d = document.createElement("div");
@@ -2047,6 +2082,7 @@ function modal({ title, text, html, check, actions, className = "", build, focus
       document.removeEventListener("keydown", onKey, true);
       back.classList.remove("open");
       setTimeout(() => back.remove(), 240);
+      focusBack();
       resolve({ value, checked: box ? box.checked : false, dialog: d });
     };
     for (const a of actions) {
@@ -2212,12 +2248,13 @@ function switchHtml(key) {
 function openSettings(tab = "general") {
   if (settingsPanel) { settingsPanel.showTab(tab); return; }
   hideTip();
+  const focusBack = keepFocus();
   const s = state.settings;
   const fonts = [...el.font.options].filter((o) => o.value).map((o) => o.value);
   const back = document.createElement("div");
   back.className = "backdrop";
   back.innerHTML = `
-  <div class="dialog settings" role="dialog" aria-label="Paramètres">
+  <div class="dialog settings" role="dialog" aria-label="Paramètres" tabindex="-1">
     <nav class="s-nav">
       <div class="s-head">${svg("gear")}<span>Paramètres</span></div>
       <button class="s-tab" data-tab="general">${svg("sliders")}<span>Général</span></button>
@@ -2405,6 +2442,7 @@ function openSettings(tab = "general") {
     setTimeout(() => back.remove(), 240);
     settingsPanel = null;
     updBox = null;
+    focusBack();
   };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
   document.addEventListener("keydown", onKey, true);
@@ -2418,6 +2456,7 @@ function openSettings(tab = "general") {
   renderUpdate();
   showTab(tab);
   el.modalRoot.appendChild(back);
+  d.focus({ preventScroll: true }); // sinon on continuerait à taper dans la note, derrière
   requestAnimationFrame(() => back.classList.add("open"));
 }
 

@@ -1223,8 +1223,8 @@ async function rdZoom(text) {
     view.scrollTop = cy * z - y;
     back.querySelector(".rd-zoom-val").textContent = `${Math.round(z * 100)} %`;
   };
-  const before = document.activeElement;
-  const close = () => { document.removeEventListener("keydown", onKey, true); back.classList.remove("open"); setTimeout(() => back.remove(), 240); if (before && before !== document.body && before.isConnected) before.focus({ preventScroll: true }); };
+  const focusBack = keepFocus();
+  const close = () => { document.removeEventListener("keydown", onKey, true); back.classList.remove("open"); setTimeout(() => back.remove(), 240); focusBack(); };
   const act = { copy: () => rdCopyImage(text), png: () => rdSave(text, "png"), svg: () => rdSave(text, "svg"), out: () => set(z / 1.25), in: () => set(z * 1.25), fit: () => set(fit()), close };
   const onKey = (e) => {
     const k = { Escape: "close", "+": "in", "=": "in", "-": "out", 0: "fit", à: "fit" }[e.key];
@@ -1272,6 +1272,7 @@ function rdCanInsert() {
   const n = active();
   if (!n || !editorOpen() || n.readonly || isPlainNote(n) || officeKind(n) || customEditorShown()) { toast(n ? "Les schémas et les formules vont dans les notes Markdown." : "Ouvre d'abord une note.", "info"); return false; }
   if (!isMdNote(n)) { toast("Les schémas et les formules vont dans les notes Markdown.", "info", { label: "Passer en Markdown", fn: () => toggleMd() }); return false; }
+  noteToFront();
   return true;
 }
 const rdBlock = (src, text) => ({ kind: "p", align: "left", src, runs: text ? [{ text, b: false, i: false, u: false }] : [] });
@@ -1287,13 +1288,22 @@ function rdInsertBlocks(blocks) {
   else if (top && top.dataset.src && /^md:(code|math|comment|front|quote)/.test(top.dataset.src)) {
     while (top.nextElementSibling && top.nextElementSibling.dataset.src === top.dataset.src) top = top.nextElementSibling;
   }
-  const empty = top && top.tagName === "DIV" && !top.dataset.src && !top.className && rdText(top) === "";
+  let empty = top && top.tagName === "DIV" && !top.dataset.src && !top.className && rdText(top) === "";
+  // ligne déjà écrite : une ligne vide dessous reçoit les blocs, pour que Ctrl+Z les enlève aussi
+  if (top && !empty) {
+    const line = emptyLine();
+    top.after(line);
+    // après un bloc du même genre : une ligne les sépare, sinon ils n'en feraient plus qu'un
+    if (top.dataset.src === blocks[0].src) line.after(emptyLine());
+    top = top.dataset.src === blocks[0].src ? line.nextElementSibling : line;
+    empty = true;
+  }
+  if (empty && !top.nextElementSibling) top.after(emptyLine());
   let nodes;
-  if (empty && top.nextElementSibling) {
+  if (empty) {
     // ligne vide : par une commande de l'éditeur, que Ctrl+Z annule
-    placeCaret(top);
     const mark = new Set(el.editor.children);
-    document.execCommand("insertHTML", false, blocksHtml([...blocks, { kind: "p", align: "left", runs: [] }]));
+    insertOnEmptyLine(top, blocksHtml(blocks));
     nodes = [...el.editor.children].filter((x) => (x.dataset.src || "") === blocks[0].src && (!mark.has(x) || x === top));
   }
   if (!nodes || nodes.length !== blocks.length) {
@@ -1387,7 +1397,7 @@ async function rdInsertFormula() {
   if (!tex || !rdCanInsert()) return;
   const block = res.dialog.dataset.block === "1";
   localStorage.setItem("notes.rendus.bloc", block ? "1" : "0");
-  if (range && inEditor(range.startContainer)) state.lastRange = range;
+  if (range && inEditor(range.startContainer)) { getSelection().removeAllRanges(); state.lastRange = range; }
   restoreSelection();
   const cell = currentCell();
   const top = getSelection().rangeCount ? blockOf(getSelection().anchorNode) : null;
@@ -1637,8 +1647,8 @@ function rdSettings(d) {
   box.innerHTML = `<h4>${svg("sigma")} Schémas et formules (Markdown)</h4>
     <div class="s-row"><div><b>Afficher les formules</b><small>$…$ et $$…$$ s'affichent comme de vraies formules. Clique sur une formule pour la modifier.</small></div>${sw("math")}</div>
     <div class="s-row"><div><b>Afficher les schémas</b><small>Les blocs \`\`\`mermaid s'affichent en schéma (organigramme, planning, carte mentale…). Sans Internet, le fichier ne change pas.</small></div>${sw("mermaid")}</div>`;
-  const preview = panel.querySelector(".s-preview");
-  if (preview) preview.before(box); else panel.appendChild(box);
+  const preview = panel.querySelector("#sFocus") || panel.querySelector(".s-preview");
+  if (preview) preview.after(box); else panel.appendChild(box);
   const render = () => box.querySelectorAll("[data-rendu]").forEach((b) => { const on = !!rdPrefs[b.dataset.rendu]; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
   box.addEventListener("click", (e) => { const b = e.target.closest("[data-rendu]"); if (b) { rdSetPref(b.dataset.rendu, !rdPrefs[b.dataset.rendu]); render(); } });
   render();

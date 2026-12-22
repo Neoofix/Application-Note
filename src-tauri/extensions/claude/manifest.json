@@ -1,7 +1,7 @@
 {
   "id": "neoofix.claude",
   "name": "Claude",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Neoofix",
   "description": "L'assistant Claude dans Notes : un panneau de discussion à droite de la note, qui peut lire la note ouverte ou la sélection, améliorer un texte, résumer une note, expliquer du code ou corriger une erreur. Fonctionne avec une clé API Anthropic (payante à l'usage). Ouvre aussi claude.ai dans une fenêtre à part, pour utiliser ton compte Claude.",
   "main": "extension.js",

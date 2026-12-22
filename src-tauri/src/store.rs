@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,9 @@ pub struct Note {
     /// Date de modification du fichier au dernier enregistrement (ms).
     #[serde(default)]
     pub synced: Option<i64>,
+    /// Modifiée pendant que le disque du fichier était débranché : à écrire dans le fichier à son retour.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offline: bool,
     #[serde(default)]
     pub updated: i64,
     /// Document ouvert en lecture seule (rien n'est écrit dans le fichier).
@@ -223,6 +226,35 @@ pub fn now_ms() -> i64 {
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
+
+/// Racine du disque, du partage réseau ou de la clé qui contient `path` (None : disque du système).
+fn volume_root(path: &Path) -> Option<PathBuf> {
+    let parts: Vec<Component> = path.components().collect();
+    if let Some(Component::Prefix(_)) = parts.first() {
+        return Some(parts.iter().take(2).collect());
+    }
+    let s = path.to_string_lossy();
+    // dossiers où le système branche les disques et les partages
+    let mut depth = [("/Volumes/", 3), ("/mnt/", 3), ("/media/", 4), ("/run/media/", 5)]
+        .iter()
+        .find(|(d, _)| s.starts_with(d))
+        .map(|(_, n)| *n);
+    if let Some(i) = parts.iter().position(|c| c.as_os_str() == "gvfs") {
+        depth = Some(i + 2);
+    }
+    #[cfg(test)]
+    if let Some(i) = parts.iter().position(|c| c.as_os_str() == "disque-essai") {
+        depth = Some(i + 1);
+    }
+    depth.filter(|n| parts.len() > *n).map(|n| parts.iter().take(n).collect())
+}
+
+/// Le disque de ce fichier n'est pas là (clé retirée, NAS éteint) : le fichier n'est pas supprimé pour autant.
+pub(crate) fn disk_away(path: &Path) -> bool {
+    volume_root(path).is_some_and(|r| !r.exists())
+}
+
+pub(crate) const AWAY_MSG: &str = "Le disque de ce fichier n'est pas branché : rebranche-le puis réessaie.";
 
 pub(crate) fn mtime_ms(path: &Path) -> Option<i64> {
     let t = fs::metadata(path).ok()?.modified().ok()?;
@@ -531,6 +563,7 @@ impl Store {
             path: None,
             ext,
             synced: None,
+            offline: false,
             updated: now_ms(),
             readonly: false,
             notice: None,
@@ -722,6 +755,7 @@ impl Store {
             path: None,
             ext,
             synced: None,
+            offline: false,
             updated: now_ms(),
             readonly: src.readonly,
             notice: src.notice,
@@ -743,8 +777,16 @@ impl Store {
     /// Fichier modifié ailleurs depuis la dernière lecture : la note est rechargée et renvoyée.
     pub fn reload_if_changed(&mut self, id: u64) -> Result<Option<Note>, String> {
         let note = self.find_mut(id)?;
-        let changed = note.path.as_deref().is_some_and(|p| mtime_ms(Path::new(p)) != note.synced);
+        let changed = note.path.as_deref().map(Path::new).is_some_and(|p| {
+            let m = mtime_ms(p);
+            (m != note.synced || note.offline) && (m.is_some() || !disk_away(p))
+        });
         if changed { self.refresh_from_disk(id).map(Some) } else { Ok(None) }
+    }
+
+    /// Le fichier de la note attend le retour de son disque.
+    pub fn is_offline(&self, id: u64) -> bool {
+        self.data.notes.iter().any(|n| n.id == id && n.offline)
     }
 
     /// « Modifier quand même » : un document ouvert en lecture seule devient modifiable.
@@ -763,10 +805,18 @@ impl Store {
     pub fn refresh_from_disk(&mut self, id: u64) -> Result<Note, String> {
         let dir = self.dir.clone();
         let mut recheck = false;
+        let mut conflict = None;
         let note = self.find_mut(id)?;
         if let Some(p) = note.path.clone() {
             let path = PathBuf::from(&p);
             match mtime_ms(&path) {
+                // disque rebranché : ce qui a été écrit entre-temps va dans le fichier
+                Some(m) if note.offline => {
+                    if note.synced != Some(m) {
+                        conflict = keep_conflict(&dir, &path);
+                    }
+                    let _ = write_note_file(note, &path);
+                }
                 Some(m) if note.synced != Some(m) && (note.sealed.is_some() || is_sealed_path(&path)) => {
                     // note verrouillée : on garde le chiffré relu, jamais de texte en clair
                     if let Some(bytes) = fs::read(&path).ok().filter(|b| chiffre::is_sealed(b)) {
@@ -792,9 +842,11 @@ impl Store {
                     }
                 }
                 Some(_) => {}
+                None if disk_away(&path) => {}
                 None => {
                     note.path = None;
                     note.synced = None;
+                    note.offline = false;
                 }
             }
         }
@@ -806,6 +858,9 @@ impl Store {
                     self.keys.remove(&id);
                 }
             }
+        }
+        if conflict.is_some() {
+            self.conflict = conflict;
         }
         let note = self.find_mut(id)?.clone();
         Ok(self.view(&note))
@@ -847,9 +902,13 @@ impl Store {
                     conflict = keep_conflict(&dir, &path);
                 }
                 write_note_file(note, &path)?;
+            } else if disk_away(&path) {
+                // clé retirée, NAS éteint : gardé dans Notes, écrit dans le fichier à son retour
+                note.offline = true;
             } else {
                 note.path = None;
                 note.synced = None;
+                note.offline = false;
                 unlinked = true;
             }
         }
@@ -1019,6 +1078,7 @@ impl Store {
             title: l.title,
             blocks: l.blocks,
             synced: if converted.is_some() { None } else { mtime_ms(&path) },
+            offline: false,
             path: if converted.is_some() { None } else { Some(path.to_string_lossy().into_owned()) },
             ext: converted.map(str::to_string),
             updated: now_ms(),
@@ -1091,6 +1151,10 @@ impl Store {
         self.check_sealable(id)?;
         let dir = self.dir.clone();
         let note = self.find_mut(id)?;
+        if note.path.as_deref().is_some_and(|p| disk_away(Path::new(p))) {
+            // le fichier en clair resterait sur le disque débranché
+            return Err(AWAY_MSG.into());
+        }
         let old = note.path.clone().map(PathBuf::from).filter(|p| p.is_file());
         let ext = match &old {
             Some(p) => p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_else(|| "txt".into()),
@@ -1211,6 +1275,7 @@ impl Store {
             path: Some(path.to_string_lossy().into_owned()),
             ext: None,
             synced: mtime_ms(path),
+            offline: false,
             updated: now_ms(),
             readonly: false,
             notice: None,
@@ -1363,6 +1428,7 @@ fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
         })?;
         note.path = Some(target.to_string_lossy().into_owned());
         note.synced = mtime_ms(&target);
+        note.offline = false;
         return Ok(());
     } else if is_md_path(&target) || (note.md && is_rich(&target)) {
         // fins de ligne du fichier gardées (Unix dans un coffre Obsidian)
@@ -1381,6 +1447,7 @@ fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
         .map_err(|e| format!("Impossible d'enregistrer « {} » : {e}", target.display()))?;
     note.path = Some(target.to_string_lossy().into_owned());
     note.synced = mtime_ms(&target);
+    note.offline = false;
     Ok(())
 }
 
@@ -1966,6 +2033,54 @@ mod tests {
         for w in [&b"Mot de passe du coffre"[..], b"coffre", b"1234-ABCD"] {
             assert!(!bytes.windows(w.len()).any(|x| x == w), "texte en clair trouvé : {}", String::from_utf8_lossy(w));
         }
+    }
+
+    /// Clé retirée ou NAS éteint : la note garde son fichier, et l'écrit quand le disque revient.
+    #[test]
+    fn disque_debranche() {
+        let dir = tmp("debranche");
+        let (disk, away) = (dir.join("disque-essai"), dir.join("range"));
+        fs::create_dir_all(disk.join("sous")).unwrap();
+        let file = disk.join("sous").join("Courses.txt");
+        fs::write(&file, "lait\r\n").unwrap();
+        let mut s = Store::load(dir.join("data"));
+        let id = s.open_file(&file).unwrap().id;
+        let path = s.data.notes[0].path.clone();
+
+        fs::rename(&disk, &away).unwrap();
+        let (p, unlinked) = s.update(id, "Courses".into(), txt::from_txt("lait et pain")).unwrap();
+        assert!(p == path && !unlinked && s.is_offline(id));
+        let n = s.refresh_from_disk(id).unwrap();
+        assert!(n.path == path && n.blocks[0].runs[0].text == "lait et pain");
+        assert!(s.reload_if_changed(id).unwrap().is_none(), "rien à relire tant que le disque est absent");
+        // verrouiller laisserait le texte en clair sur le disque absent
+        assert!(s.seal(id, &chiffre::new_key("motdepasse", chiffre::COST_TEST).unwrap()).is_err());
+        s.save().unwrap();
+
+        // de retour après un redémarrage de Notes : le fichier est mis à jour
+        fs::rename(&away, &disk).unwrap();
+        let mut s = Store::load(dir.join("data"));
+        assert!(s.reload_if_changed(id).unwrap().is_some());
+        assert!(!s.is_offline(id));
+        assert_eq!(fs::read_to_string(&file).unwrap().trim_end(), "lait et pain");
+        assert!(s.conflict.is_none());
+
+        // modifié des deux côtés : la version du disque est gardée de côté
+        fs::rename(&disk, &away).unwrap();
+        s.update(id, "Courses".into(), txt::from_txt("ma version")).unwrap();
+        fs::rename(&away, &disk).unwrap();
+        fs::write(&file, "autre version").unwrap();
+        fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
+        s.refresh_from_disk(id).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap().trim_end(), "ma version");
+        let kept = s.conflict.take().expect("copie de l'autre version");
+        assert_eq!(fs::read_to_string(kept).unwrap(), "autre version");
+
+        // fichier vraiment supprimé, disque présent : la note n'y est plus liée
+        fs::remove_file(&file).unwrap();
+        let (p, unlinked) = s.update(id, "Courses".into(), txt::from_txt("seule")).unwrap();
+        assert!(p.is_none() && unlinked && !s.is_offline(id));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

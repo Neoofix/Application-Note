@@ -107,7 +107,7 @@ svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none
 }
 .search svg.ic { width: 16px; height: 16px; }
 .search:focus-within { border-color: var(--accent); background: var(--surface); }
-.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
+.search input { text-overflow: ellipsis; flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
 .search input::placeholder { color: var(--faint); }
 
 .list-head { padding: 16px 10px 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
@@ -182,7 +182,7 @@ svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); position: relative; }
 
 .topbar {
-  display: flex; align-items: center; gap: 16px; height: 60px; padding: 0 18px 0 22px; flex: none;
+  display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 0 18px 0 22px; flex: none;
   border-bottom: 1px solid var(--line);
 }
 .status { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
@@ -195,7 +195,7 @@ svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none
 .chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.linked { border-style: solid; border-color: transparent; background: var(--accent-soft); color: var(--text); cursor: pointer; }
 .chip.linked svg.ic { color: var(--accent-text); }
-.chip.linked .where { color: var(--muted); white-space: nowrap; }
+.chip.linked .where { color: var(--muted); white-space: nowrap; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chip.linked:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .chip[hidden] { display: none; }
 
@@ -219,10 +219,16 @@ svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none
   .actions .btn span { display: none; }
   .actions .btn { padding: 0 9px; }
 }
+/* boutons et compteurs d'extensions en plus : les noms des boutons leur laissent la place */
+@container topbar (max-width: 1240px) {
+  .actions:has(.ext-tb ~ .ext-tb) .btn span, .status:has(.ext-item:not([hidden])) ~ .actions .btn span { display: none; }
+  .actions:has(.ext-tb ~ .ext-tb) .btn, .status:has(.ext-item:not([hidden])) ~ .actions .btn { padding: 0 9px; }
+}
 @container topbar (max-width: 620px) {
   .save-text { display: none; }
-  .topbar { gap: 10px; padding: 0 10px 0 12px; }
+  .status { margin-right: -8px; }
   .actions { gap: 4px; }
+  .actions .icon-btn { width: 32px; }
   .actions .vsep { margin: 0 1px; }
 }
 /* très étroite (panneau ouvert dans une petite fenêtre) : thème et cloche restent dans les Paramètres */
@@ -230,11 +236,15 @@ svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none
   .actions :is(#btnConfirm, #btnTheme, .vsep) { display: none; }
   .actions .btn { padding: 0 7px; }
   .actions .icon-btn { width: 30px; }
+  /* trop de boutons : deuxième rangée, jamais de bouton coupé */
+  .actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; padding: 8px 0; margin-right: -8px; }
+  .status { flex: 1 0 64px; }
+  .chip.linked .where, .ext-statusbar { display: none; }
 }
 .vsep { width: 1px; height: 22px; background: var(--line-2); margin: 0 4px; }
 
 /* ================== Barre d'outils ================== */
-.toolbar-wrap { display: flex; justify-content: center; padding: 14px 20px 0; flex: none; }
+.toolbar-wrap { display: flex; justify-content: center; padding: 14px 20px 0; flex: none; container: outils / inline-size; }
 .toolbar {
   display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 5px;
   border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line);
@@ -244,6 +254,23 @@ svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none
 @keyframes rise { from { opacity: 0; transform: translateY(-6px); } }
 .group { display: flex; align-items: center; gap: 2px; }
 .group + .group { margin-left: 5px; padding-left: 6px; border-left: 1px solid var(--line-2); }
+/* fenêtre de 1280 px, taille d'interface augmentée… : boutons un peu plus serrés, pour rester sur une rangée */
+@container outils (max-width: 1060px) {
+  .toolbar .tb { min-width: 31px; padding: 0 4px; }
+  .toolbar .color-btn { padding: 0 3px 0 6px; }
+  .toolbar .group { gap: 1px; }
+  .toolbar .group + .group { margin-left: 4px; padding-left: 4px; }
+  .toolbar .select.wide select { width: 112px; }
+}
+/* plusieurs rangées : un espace à la place des traits, qui se retrouveraient en début de rangée */
+@container outils (max-width: 890px) {
+  .toolbar:not(.md, .perso-bar) { column-gap: 12px; }
+  .toolbar:not(.md) .group + .group { margin-left: 0; padding-left: 0; border-left: 0; }
+}
+@container outils (max-width: 530px) {
+  .toolbar.md:not(.perso-bar) { column-gap: 12px; }
+  .toolbar.md .group + .group { margin-left: 0; padding-left: 0; border-left: 0; }
+}
 
 .tb {
   display: inline-grid; place-items: center; min-width: 34px; height: 34px; padding: 0 6px;
@@ -364,15 +391,19 @@ html[data-width="full"] .sheet { max-width: none; }
   background: rgba(8, 8, 10, .5); backdrop-filter: blur(6px); opacity: 0; transition: opacity .22s var(--ease);
 }
 .backdrop.open { opacity: 1; }
+/* fenêtre plus haute que l'écran : elle défile, et ses boutons restent visibles en bas */
 .dialog {
+  max-height: calc(100vh - 40px); overflow-y: auto;
   width: min(420px, 100%); padding: 24px; border-radius: 18px; background: var(--surface);
   border: 1px solid var(--line-2); box-shadow: var(--shadow);
   transform: translateY(12px) scale(.96); transition: transform .3s var(--spring);
 }
 .backdrop.open .dialog { transform: none; }
+.dialog[tabindex="-1"] { outline: 0; }
 .dialog h3 { margin: 0 0 8px; font-family: var(--display); font-size: 19px; font-weight: 700; }
 .dialog p { margin: 0; color: var(--muted); line-height: 1.55; }
 .dialog .d-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.dialog > .d-actions { position: sticky; bottom: 0; z-index: 2; background: var(--surface); box-shadow: 0 -8px 0 var(--surface), 0 24px 0 var(--surface); }
 .dialog .d-check { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .dialog .d-check input { accent-color: var(--accent); width: 15px; height: 15px; }
 
@@ -750,16 +781,17 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .side-tabs button.on svg.ic { color: var(--accent-text); }
 .side-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 
-.proj-head { display: flex; align-items: center; gap: 4px; padding: 12px 2px 6px 4px; }
+/* le nom du projet reste lisible : s'il ne tient pas à côté des boutons, ceux-ci passent dessous */
+.proj-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 12px 2px 6px 4px; }
 .proj-name {
-  display: inline-flex; align-items: center; gap: 7px; flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: 9px;
+  display: inline-flex; align-items: center; gap: 7px; flex: 1 0 auto; max-width: 100%; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: 9px;
   background: transparent; color: var(--text); font-weight: 700; font-size: 13.5px; text-align: left;
 }
 .proj-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proj-name svg.ic { width: 16px; height: 16px; color: var(--accent-text); }
+.proj-name svg.ic { flex: none; width: 16px; height: 16px; color: var(--accent-text); }
 .proj-name .chev { width: 13px; height: 13px; color: var(--muted); }
 .proj-name:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
-.proj-actions { display: flex; gap: 1px; }
+.proj-actions { display: flex; gap: 1px; margin-left: auto; }
 .mini-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); transition: background .15s var(--ease), color .15s var(--ease); }
 .mini-btn svg.ic { width: 16px; height: 16px; }
 .mini-btn:hover { background: var(--surface-2); color: var(--text); }
@@ -828,7 +860,7 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .tp-where { display: inline-flex; align-items: center; gap: 6px; max-width: 50%; padding: 4px 10px; border-radius: 20px; background: var(--accent-soft); color: var(--text); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tp-where svg.ic { width: 14px; height: 14px; color: var(--accent-text); }
 .type-pick .field { margin-bottom: 10px; }
-.tp-search { margin: 0 0 10px; }
+.tp-search { flex: none; margin: 0 0 10px; }
 .tp-list { flex: 1; min-height: 120px; max-height: 420px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
 .tp-sec { margin: 10px 4px 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 .tp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -1196,7 +1228,8 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 
 /* barre d'état et boutons des extensions (barre du haut) */
 /* elle rétrécit avant le nom du fichier quand la fenêtre est étroite */
-.ext-statusbar { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; flex: 0 4 auto; overflow: hidden; }
+/* (un compteur qui ne tient pas passe à la rangée du dessous, cachée : jamais de compteur coupé en deux) */
+.ext-statusbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; height: 28px; margin-left: auto; min-width: 0; flex: 0 4 auto; overflow: hidden; }
 .ext-statusbar:empty { display: none; }
 .ext-item {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px 0 9px; border-radius: 20px;
@@ -1641,7 +1674,7 @@ html.notes-translucide .focus-bar { --surface-2: var(--o-surface-2); --surface-3
 .dialog .ex-hint, .dialog .ex-other { font-size: 12px; line-height: 1.5; margin-top: 8px; }
 .ex-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ex-preview-t { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
-.ex-preview iframe { width: 100%; height: 340px; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; }
+.ex-preview iframe { width: 100%; height: clamp(200px, 100vh - 440px, 340px); border: 1px solid var(--line-2); border-radius: 10px; background: #fff; }
 .ex-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .ex-copy-t { font-size: 13px; color: var(--muted); margin-right: 2px; }
 .ex-copy .btn { display: inline-flex; align-items: center; gap: 6px; }

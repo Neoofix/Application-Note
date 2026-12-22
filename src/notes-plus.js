@@ -220,6 +220,7 @@ function closeMenu() {
 function openMenu(items, at, align = "right") {
   closeMenu();
   hideTip();
+  const fromNote = document.activeElement === el.editor, focusBack = keepFocus();
   const m = document.createElement("div");
   m.className = "popover tree-menu np-menu";
   m.setAttribute("role", "menu");
@@ -249,6 +250,7 @@ function openMenu(items, at, align = "right") {
     if (!b || b.disabled) return;
     const back = menuAnchor;
     closeMenu();
+    if (fromNote) focusBack(); // une fenêtre ouverte par l'action y reviendra aussi
     items[+b.dataset.i].fn();
     if (back && document.activeElement === document.body) back.focus({ preventScroll: true });
   });
@@ -265,7 +267,7 @@ function openMenu(items, at, align = "right") {
       e.preventDefault();
       const back = menuAnchor;
       closeMenu();
-      if (back) back.focus();
+      if (fromNote) focusBack(); else if (back) back.focus();
     }
   });
   menuEl = m;
@@ -393,8 +395,8 @@ function closeFind(focusEditor = true) {
   clearHighlights();
   find.matches = [];
   if (focusEditor && editorOpen() && isRich(active())) {
-    el.editor.focus({ preventScroll: true });
-    if (cur) { const s = getSelection(); s.removeAllRanges(); s.addRange(cur); }
+    if (cur) { el.editor.focus({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(cur); }
+    else restoreSelection();
   }
 }
 function clearHighlights() {
@@ -873,6 +875,41 @@ function fitBlocks(blocks, md = isMdNote(active())) {
   return blocks;
 }
 /** Insère des blocs là où est le curseur (une seule ligne : dans la ligne en cours). */
+/**
+ * Écrit plusieurs lignes à la place d'une ligne vide (annulable). Avec le curseur dans la ligne vide, le navigateur
+ * les mettrait à l'intérieur de cette ligne : schémas pas dessinés, cases à cocher sans effet. On part donc de la fin
+ * de la ligne d'avant ; s'il n'y en a pas (tableau, image, haut de la note), du début de la ligne, qui reste dessous.
+ */
+function insertOnEmptyLine(top, html) {
+  const prev = top.previousElementSibling, sel = getSelection();
+  if (prev && typeof rdClose === "function") rdClose(prev);
+  el.editor.focus({ preventScroll: true });
+  if (prev && prev.tagName === "DIV" && !prev.dataset.src && !prev.className && prev.contentEditable !== "false") {
+    if (!prev.textContent) prev.replaceChildren("\u200b");
+    const r = document.createRange();
+    r.selectNodeContents(prev);
+    r.collapse(false);
+    r.setEnd(top, 0);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    document.execCommand("insertHTML", false, `<div>&#8203;</div>${html}`);
+    return;
+  }
+  top.replaceChildren("\u200b");
+  placeCaret(top);
+  document.execCommand("insertHTML", false, `${html}<div><br></div>`);
+  const extra = top.previousElementSibling;
+  if (extra && extra.tagName === "DIV" && !extra.textContent && extra.previousElementSibling) {
+    placeCaret(extra.previousElementSibling, true);
+    extra.remove();
+  }
+}
+/** Ligne vide ordinaire où se trouve le curseur (sinon null). */
+function caretEmptyLine() {
+  const sel = getSelection();
+  const top = sel.rangeCount && sel.isCollapsed && inEditor(sel.anchorNode) ? blockOf(sel.anchorNode) : null;
+  return top && top.tagName === "DIV" && !top.dataset.src && !top.className && !top.textContent.replace(/\u200b/g, "").trim() && !top.querySelector("img, table") ? top : null;
+}
 function insertBlocks(blocks) {
   if (!blocks.length) return;
   const one = blocks.length === 1 && blocks[0].kind === "p" && blocks[0].align === "left" && !blocks[0].src;
@@ -883,7 +920,8 @@ function insertBlocks(blocks) {
     html = box.innerHTML;
   } else html = blocksHtml(blocks);
   if (!html) return;
-  document.execCommand("insertHTML", false, html);
+  const line = one ? null : caretEmptyLine();
+  if (line) insertOnEmptyLine(line, html); else document.execCommand("insertHTML", false, html);
   checkEmpty();
   markDirty();
   updateTableBarSoon();
@@ -1002,7 +1040,8 @@ async function checkActiveFile() {
       renderNote(fresh, false);
       el.page.scrollTop = top;
       updateCard(n.id);
-      toast(`« ${fileName(n.path)} » a été modifié dans un autre programme : la note est à jour.`, "info");
+      if (n.offline || offlineNotes.has(n.id)) { offlineNotes.add(n.id); offlineToast(n.id, !!fresh.offline); }
+      else toast(`« ${fileName(n.path)} » a été modifié dans un autre programme : la note est à jour.`, "info");
     }
   } catch { /* fichier introuvable : flush() le signalera */ } finally { checking = false; }
 }
@@ -1011,7 +1050,7 @@ window.addEventListener("focus", () => setTimeout(checkActiveFile, 150));
 /* ================== Accessibilité : nom des boutons-icônes ================== */
 function syncAria(b) {
   if (!b || !b.dataset || !b.dataset.tip) return;
-  const label = b.dataset.tip.split("\n")[0];
+  const tip = b.dataset.tip.split("\n")[0], label = typeof persoKeyText === "function" ? persoKeyText(tip) : tip;
   if (b.getAttribute("aria-label") !== label) b.setAttribute("aria-label", label);
 }
 new MutationObserver((list) => { for (const m of list) syncAria(m.target); })

@@ -186,7 +186,7 @@ function toggleFocus() { if (focus.on) exitFocus(); else enterFocus(); }
 /** Échap sort du mode focus seulement si rien d'autre ne l'attend (fenêtre, menu, recherche…). */
 function focusEscFree() {
   const shown = (sel) => [...document.querySelectorAll(sel)].some((x) => !x.hidden && x.getClientRects().length);
-  return !document.querySelector(".backdrop") && !shown(".popover, .link-card, .find, .ac, .tour");
+  return !document.querySelector(".backdrop") && !shown(".popover, .link-card, .find, .ac, .tour, #kanban");
 }
 window.addEventListener("keydown", (e) => {
   if (e.key === "F11" && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); if (!document.querySelector(".backdrop")) toggleFocus(); return; }
@@ -227,7 +227,7 @@ function focusSettings(d) {
     <div class="s-row"><div><b>Minuteur</b><small>Pomodoro : un temps de travail puis une courte pause, et on recommence. Clic sur le minuteur pour le mettre en pause.</small></div>
       <div class="seg" id="sFocusTimer"><button data-v="off">Aucun</button><button data-v="25">25 + 5 min</button><button data-v="50">50 + 10 min</button></div></div>`;
   const preview = panel.querySelector(".s-preview");
-  if (preview) preview.before(box); else panel.appendChild(box);
+  if (preview) preview.after(box); else panel.appendChild(box);
   const render = () => {
     box.querySelectorAll("[data-focus]").forEach((b) => b.classList.toggle("on", !!focusPrefs[b.dataset.focus]));
     box.querySelectorAll("#sFocusTimer button").forEach((b) => b.classList.toggle("on", b.dataset.v === String(focusPrefs.timer)));

@@ -401,7 +401,7 @@ function persoBarSeps(which) {
     if (n.classList.contains("perso-sep")) {
       if (!n.hidden) n.hidden = true;
       if (any) sep = sep || n;
-    } else if (!n.hidden && !n.classList.contains("perso-off") && !(md && n.closest(".no-md"))) {
+    } else if (!n.hidden && !n.classList.contains("perso-off") && !n.closest(md ? ".no-md" : ".only-md")) {
       if (sep) { sep.hidden = false; sep = null; }
       any = true;
     }
@@ -588,6 +588,11 @@ function pkActions() {
   }
   return out;
 }
+/** Combinaison déjà prise par Notes (rappels, verrou, tags, dictée…) : une extension ne peut pas la reprendre. */
+function pkBuiltinKey(key) {
+  const combo = pkParse(key);
+  return !!combo && (PK_KNOWN.has(combo) || BUILTIN_COMMANDS.some(([, title]) => pkTitle(title).combo === combo));
+}
 /** Ligne de l'aide : « Ctrl + B / I / U » -> [ctrl+b, ctrl+i, ctrl+u]. */
 function pkRowCombos(text) {
   const parts = String(text).split(" / ");
@@ -715,8 +720,21 @@ function persoCommands(list) {
     return { ...c, title: pkTitle(c.title).label, key: pkNow(a)[0] || undefined };
   });
 }
-/** Écran « Aucune note » : Ctrl+N, Ctrl+O, F1. */
+/** Textes déjà affichés dans `root` (explications des Paramètres…). */
+function persoKeyTexts(root) {
+  if (!pkOn) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    if (t.parentElement.closest(".keys, code, input, textarea, .cs-lang")) continue;
+    const s = persoKeyText(t.data);
+    if (s !== t.data) t.data = s;
+  }
+}
+/** Écran « Aucune note » : Ctrl+N, Ctrl+O, F1 ; aide de la barre d'état du code. */
+let pkHint = null;
 function pkEmptyKeys() {
+  const hint = document.querySelector("#codeStatus .cs-hint");
+  if (hint) { pkHint ??= hint.textContent; hint.textContent = persoKeyText(pkHint); }
   const box = document.querySelector(".empty-keys");
   if (!box) return;
   const get = (id) => pkNow(PK_ACTIONS.find((a) => a.id === id))[0];
@@ -729,7 +747,7 @@ const persoDialogs = [];
 /** Fenêtre avec sa propre pile : Échap ne ferme que celle du dessus, le focus y reste et revient ensuite. */
 function persoDialog({ className = "", label, html, build, onClose }) {
   hideTip();
-  const before = document.activeElement;
+  const focusBack = keepFocus();
   const back = document.createElement("div");
   back.className = "backdrop perso-back";
   back.innerHTML = `<div class="dialog perso-dialog ${className}" role="dialog" aria-modal="true" aria-label="${esc(label)}" tabindex="-1">${html}</div>`;
@@ -742,7 +760,7 @@ function persoDialog({ className = "", label, html, build, onClose }) {
     persoDialogs.splice(persoDialogs.indexOf(me), 1);
     back.classList.remove("open");
     setTimeout(() => back.remove(), 240);
-    if (before && before.isConnected) before.focus({ preventScroll: true });
+    focusBack();
     onClose?.(value);
   } };
   back.addEventListener("mousedown", (e) => { if (e.target === back) me.close(); });
@@ -1315,6 +1333,7 @@ async function persoStartNote(auto, boot) {
     head.classList.add("perso-keys-head");
     head.insertAdjacentHTML("beforeend", `<button class="btn">${svg("edit")}<span>Personnaliser…</span></button>`);
     head.querySelector(".btn").addEventListener("click", openShortcutEditor);
+    persoKeyTexts(settingsPanel.dialog);
   };
 }
 
