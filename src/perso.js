@@ -850,8 +850,13 @@ function openShortcutEditor() {
         if (act === "none") pkSet(a, "");
         if (act === "reset") {
           // la combinaison d'origine a pu être donnée à une autre action
-          if (a.defs[0]) for (const x of pkConflicts(a, a.defs[0])) pkSet(x, x.defs[0] === a.defs[0] || !pkChanged(x) ? "" : null);
+          const taken = a.defs[0] ? pkConflicts(a, a.defs[0]) : [];
           pkSet(a, null);
+          for (const x of taken) {
+            // elle reprend la sienne si elle est libre, sinon elle n'en a plus
+            const own = x.defs[0];
+            pkSet(x, own && own !== a.defs[0] && !pkConflicts(x, own).length ? null : "");
+          }
         }
         draw();
         focusRow(id);
@@ -878,7 +883,7 @@ function openBarEditor(which = "outils") {
     html: `<div class="pd-head"><h3>${svg("sliders")} Boutons des barres</h3><button class="icon-btn" data-close data-tip="Fermer (Échap)" aria-label="Fermer">${svg("x")}</button></div>
       <div class="seg pb-which" role="tablist">${Object.entries(PERSO_BARS).map(([k, b]) => `<button data-v="${k}" role="tab">${b.name}</button>`).join("")}</div>
       <div class="pb-view" aria-hidden="true"></div>
-      <p class="pb-help">Fais glisser une ligne pour la déplacer (ou Alt + ↑ / ↓), coche pour montrer ou cacher (Espace). Un bouton caché marche toujours par son raccourci et la palette de commandes.</p>
+      <p class="pb-help">Fais glisser une ligne pour la déplacer (ou Alt + ↑ / ↓), coche pour montrer ou cacher (Espace). Le raccourci d'un bouton caché marche toujours.</p>
       <div class="pb-list" role="list"></div>
       <div class="d-actions"><button class="btn ghost pb-reset">${svg("undo")}<span>Rétablir</span></button><button class="btn ghost pb-sep">${svg("plus")}<span>Séparateur</span></button><span class="cs-grow"></span><button class="btn primary" data-close>Terminé</button></div>`,
     build: (d) => {
