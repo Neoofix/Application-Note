@@ -391,7 +391,9 @@ html[data-width="full"] .sheet { max-width: none; }
   background: rgba(8, 8, 10, .5); backdrop-filter: blur(6px); opacity: 0; transition: opacity .22s var(--ease);
 }
 .backdrop.open { opacity: 1; }
+/* fenêtre plus haute que l'écran : elle défile, et ses boutons restent visibles en bas */
 .dialog {
+  max-height: calc(100vh - 40px); overflow-y: auto;
   width: min(420px, 100%); padding: 24px; border-radius: 18px; background: var(--surface);
   border: 1px solid var(--line-2); box-shadow: var(--shadow);
   transform: translateY(12px) scale(.96); transition: transform .3s var(--spring);
@@ -401,6 +403,7 @@ html[data-width="full"] .sheet { max-width: none; }
 .dialog h3 { margin: 0 0 8px; font-family: var(--display); font-size: 19px; font-weight: 700; }
 .dialog p { margin: 0; color: var(--muted); line-height: 1.55; }
 .dialog .d-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.dialog > .d-actions { position: sticky; bottom: 0; z-index: 2; background: var(--surface); box-shadow: 0 -8px 0 var(--surface), 0 24px 0 var(--surface); }
 .dialog .d-check { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .dialog .d-check input { accent-color: var(--accent); width: 15px; height: 15px; }
 
@@ -857,7 +860,7 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .tp-where { display: inline-flex; align-items: center; gap: 6px; max-width: 50%; padding: 4px 10px; border-radius: 20px; background: var(--accent-soft); color: var(--text); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tp-where svg.ic { width: 14px; height: 14px; color: var(--accent-text); }
 .type-pick .field { margin-bottom: 10px; }
-.tp-search { margin: 0 0 10px; }
+.tp-search { flex: none; margin: 0 0 10px; }
 .tp-list { flex: 1; min-height: 120px; max-height: 420px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
 .tp-sec { margin: 10px 4px 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 .tp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -1671,7 +1674,7 @@ html.notes-translucide .focus-bar { --surface-2: var(--o-surface-2); --surface-3
 .dialog .ex-hint, .dialog .ex-other { font-size: 12px; line-height: 1.5; margin-top: 8px; }
 .ex-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ex-preview-t { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
-.ex-preview iframe { width: 100%; height: 340px; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; }
+.ex-preview iframe { width: 100%; height: clamp(200px, 100vh - 440px, 340px); border: 1px solid var(--line-2); border-radius: 10px; background: #fff; }
 .ex-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .ex-copy-t { font-size: 13px; color: var(--muted); margin-right: 2px; }
 .ex-copy .btn { display: inline-flex; align-items: center; gap: 6px; }
