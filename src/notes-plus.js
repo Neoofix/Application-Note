@@ -952,7 +952,8 @@ async function checkActiveFile() {
       renderNote(fresh, false);
       el.page.scrollTop = top;
       updateCard(n.id);
-      toast(`« ${fileName(n.path)} » a été modifié dans un autre programme : la note est à jour.`, "info");
+      if (n.offline || offlineNotes.has(n.id)) { offlineNotes.add(n.id); offlineToast(n.id, !!fresh.offline); }
+      else toast(`« ${fileName(n.path)} » a été modifié dans un autre programme : la note est à jour.`, "info");
     }
   } catch { /* fichier introuvable : flush() le signalera */ } finally { checking = false; }
 }

@@ -82,6 +82,8 @@ struct DefaultApp {
 struct Saved {
     path: Option<String>,
     unlinked: bool,
+    /// Le disque du fichier n'est pas branché : gardé dans Notes, écrit à son retour.
+    offline: bool,
     /// Note relue après la création d'un document Office (à réafficher).
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<Note>,
@@ -1229,7 +1231,7 @@ fn update_note(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Res
     let mut store = lock(&db);
     let (path, unlinked) = store.update(id, title, blocks)?;
     persist(&store)?;
-    Ok(Saved { path, unlinked, note: None, conflict: store.conflict.take() })
+    Ok(Saved { path, unlinked, offline: store.is_offline(id), note: None, conflict: store.conflict.take() })
 }
 
 #[tauri::command]
@@ -1420,7 +1422,7 @@ fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>, pa
     let office = office::Format::of(std::path::Path::new(&path)).is_some();
     // relue par l'interface : document Office tout neuf, titre changé par le nom choisi, images rangées
     let note = ((office || chosen || images) && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).map(|n| store.view(n))).flatten();
-    Ok(Saved { path: Some(path), unlinked: false, note, conflict: store.conflict.take() })
+    Ok(Saved { path: Some(path), unlinked: false, offline: store.is_offline(id), note, conflict: store.conflict.take() })
 }
 
 #[tauri::command]
