@@ -165,7 +165,7 @@ fn notion_markdown() {
     assert_eq!(
         proj.read("Accueil 🏠.md"),
         format!(
-            "Bienvenue dans **mon espace**.\n\n> [!note] 💡 Une astuce avec `code`\n>\n> Deuxième ligne\n\n- [ ]  À faire\n- [x]  Fait\n- Liste\n    - Sous-liste\n\n[[Projet (v2) été|Projet (v2) : été]]\n\n[[Ta\u{302}ches|Tâches]]\n\n![](images/Untitled.png)\n\n[[cahier_des_charges.pdf]]\n\nVoir aussi [[Projet (v2) été|Projet]] et [le site](https://exemple.fr/a_b_c).\n\n```python\nprint(\"[x](y.md)\")\n```\n\n| Nom | Lien |\n| --- | --- |\n| a | [[Projet (v2) été\\|Projet]] |\n\n---\n\n[Page perdue](Rien%20{E}.md)\n"
+            "Bienvenue dans **mon espace**.\n\n> [!note] 💡 Une astuce avec `code`\n>\n> Deuxième ligne\n\n- [ ] À faire\n- [x] Fait\n- Liste\n    - Sous-liste\n\n[[Projet (v2) été|Projet (v2) : été]]\n\n[[Ta\u{302}ches|Tâches]]\n\n![](images/Untitled.png)\n\n[[cahier_des_charges.pdf]]\n\nVoir aussi [[Projet (v2) été|Projet]] et [le site](https://exemple.fr/a_b_c).\n\n```python\nprint(\"[x](y.md)\")\n```\n\n| Nom | Lien |\n| --- | --- |\n| a | [[Projet (v2) été\\|Projet]] |\n\n---\n\n[Page perdue](Rien%20{E}.md)\n"
         )
     );
     assert_eq!(proj.read("Accueil 🏠/Projet (v2) été.md"), "# Projet (v2) : été\n\nRetour : [[Accueil 🏠]]\n\n![Schéma](../images/Untitled-2.png)\n");
@@ -207,7 +207,7 @@ fn notion_html_et_dossiers_sans_identifiant() {
     assert_eq!((r.name.as_str(), r.notes, r.images, r.warning_count), ("Import", 2, 1, 0), "{:?}", r.warnings);
     assert_eq!(
         proj.read("Page & co.md"),
-        "Status : Fini\nLien : [[Enfant]]\n\nDu **gras** et [un lien](https://exemple.fr).\n\n- [x] Fait\n\n- [ ] À faire\n\n> [!note] 💡\n> Encadré\n\n![|528](images/photo.png)\n[[Enfant|📄Enfant]]\n\n```javascript\nlet a = 1;\n// fin\n```\n"
+        "Status : Fini\nLien : [[Enfant]]\n\nDu **gras** et [un lien](https://exemple.fr).\n\n- [x] Fait\n\n- [ ] À faire\n\n> [!note] 💡 Encadré\n\n![|528](images/photo.png)\n[[Enfant]]\n\n```javascript\nlet a = 1;\n// fin\n```\n"
     );
     assert_eq!(proj.read("Page & co/Enfant.md"), "Texte\n");
     // exports récents : le dossier des sous-pages n'a plus d'identifiant
@@ -233,13 +233,13 @@ fn archives_piegees_et_annulation() {
     assert_eq!((r.notes, proj.files().len()), (1, 1));
     assert_eq!(r.warnings.iter().filter(|w| w.contains("chemin refusé")).count(), 3, "{:?}", r.warnings);
     assert!(!lab.dir.join("evasion.md").exists());
-    // bombe : 600 Mo de zéros
+    // bombe : 40 Mo de vide dans quelques Ko
     let p = lab.dir.join("bombe.zip");
     {
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(fs::File::create(&p).unwrap()));
         w.start_file("a.md", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
         let zeros = vec![b' '; 8 * 1024 * 1024];
-        for _ in 0..75 {
+        for _ in 0..5 {
             w.write_all(&zeros).unwrap();
         }
         w.finish().unwrap();
@@ -254,4 +254,160 @@ fn archives_piegees_et_annulation() {
     assert_eq!(r.err().as_deref(), Some(CANCELLED));
     assert!(!lab.dir.join("Projets").join("Annulé").exists());
     assert!(!BUSY.load(Ordering::SeqCst));
+}
+
+/* ----------------------------- Evernote ----------------------------- */
+
+#[test]
+fn evernote() {
+    let lab = Lab::new("evernote");
+    let (img, pdf) = (png(7), b"%PDF-1.7 facture".to_vec());
+    let note = |title: &str, content: &str, extra: &str| {
+        format!("<note><title>{title}</title><created>20210304T101500Z</created><updated>20220506T070809Z</updated>{extra}<content><![CDATA[<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!DOCTYPE en-note SYSTEM \"http://xml.evernote.com/pub/enml2.dtd\"><en-note style=\"--en-richtext:true;\">{content}</en-note>]]></content>")
+    };
+    let head = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE en-export SYSTEM \"http://xml.evernote.com/pub/evernote-export4.dtd\" [<!ENTITY x SYSTEM \"file:///etc/passwd\">]>\n<en-export export-date=\"20240101T000000Z\" application=\"Evernote\" version=\"10.70.2\">\n";
+    let a = note(
+        "Réunion &amp; budget : &#233;t&#xE9;",
+        &format!(
+            "<div>Ligne&nbsp;1 avec <b>gras</b>, <i>italique</i>, <span style=\"color:rgb(255,0,0);\"><b>rouge</b></span> et <a href=\"https://exemple.fr/x\" rev=\"en_rl_none\">lien</a></div><div><br/></div><div><en-todo checked=\"true\"/>Fait</div><div><en-todo/>À faire</div><ul><li><div>Un</div></li><li><div>Deux</div><ul><li><div>Sous</div></li></ul></li></ul><ol><li><div>Premier</div></li><li><div>Second</div></li></ol><ul style=\"--en-todo:true;\"><li style=\"--en-checked:true;\"><div>Coché</div></li><li style=\"--en-checked:false;\"><div>Pas coché</div></li></ul><table style=\"border-collapse:collapse;\"><colgroup><col style=\"width:130px;\"/><col/></colgroup><tbody><tr><td><div>Poste</div></td><td><div>Montant</div></td></tr><tr><td><div>Loyer | eau</div></td><td><div>700&nbsp;€</div></td></tr></tbody></table><div><en-media type=\"image/png\" hash=\"{}\" width=\"320\"/></div><div>Facture : <en-media type=\"application/pdf\" hash=\"{}\"/></div><div style=\"box-sizing:border-box;-en-codeblock:true;\"><div>let x = 1;</div><div>  y()</div></div><h2>Titre 2</h2><hr/><div><en-crypt hint=\"x\" cipher=\"AES\" length=\"128\">RU5D</en-crypt></div><div><a href=\"evernote:///view/123/s1/abc/abc/\">Recette de crêpes</a></div><div style=\"--en-task-group:true; --en-id:g1;\"/><div>&x;fin</div>",
+            hex(&img),
+            hex(&pdf)
+        ),
+        "<tag>travail</tag><tag>à classer</tag><tag>2021</tag><note-attributes><author>Moi</author><source-url>https://exemple.fr/article</source-url><reminder-time>20250101T090000Z</reminder-time></note-attributes>",
+    ) + &format!(
+        "<task><title>Appeler &amp; payer</title><created>20210304T101500Z</created><taskStatus>open</taskStatus><taskGroupNoteLevelID>g1</taskGroupNoteLevelID><sortWeight>B</sortWeight><dueDate>20220601T120000Z</dueDate></task><task><title>Déjà fait</title><taskStatus>completed</taskStatus><taskGroupNoteLevelID>g1</taskGroupNoteLevelID><sortWeight>A</sortWeight></task>\
+         <resource><data encoding=\"base64\">\n{}\n</data><mime>image/png</mime><width>640</width><height>480</height><resource-attributes><file-name>photo d'été.png</file-name></resource-attributes></resource>\
+         <resource><data encoding=\"base64\">{}</data><mime>application/pdf</mime><resource-attributes><file-name>facture #3.pdf</file-name></resource-attributes></resource></note>",
+        b64(&img),
+        b64(&pdf)
+    );
+    let b = note("Recette de crêpes", "<div>4 œufs &lt;b&gt;</div>", "") + &format!("<resource><data encoding=\"base64\">{}</data><mime>image/png</mime></resource></note>", b64(&png(9)));
+    let c = note("Recette de crêpes", "", "") + "</note>";
+    let perso = lab.file("Perso.enex", format!("{head}{a}\n{b}</en-export>").as_bytes());
+    let travail = lab.file("Travail.enex", format!("{head}{c}{}", note("Coupée", "<div>x</div>", "")).as_bytes());
+
+    let p = lab.look(App::Evernote, &[perso.clone()]);
+    assert_eq!((p.kind, p.name.as_str(), p.notes, p.images, p.files), (App::Evernote, "Perso", 2, 2, 1));
+    assert!(p.lost.iter().any(|l| l.contains("chiffrés")) && p.lost.iter().any(|l| l.contains("rappels")), "{:?}", p.lost);
+
+    let (r, proj) = lab.go(App::Evernote, &[perso, travail], "Evernote").unwrap();
+    assert_eq!((r.notes, r.images, r.files), (3, 2, 1), "{:?}", r.warnings);
+    // passage chiffré, carnet coupé
+    assert_eq!(r.warning_count, 2, "{:?}", r.warnings);
+    assert!(r.warnings[1].contains("Travail") && r.warnings[1].contains("incomplet"), "{:?}", r.warnings);
+    assert_eq!(
+        proj.files(),
+        ["Perso/Recette de crêpes.md", "Perso/Réunion & budget été.md", "Travail/Recette de crêpes (2).md", "fichiers/facture 3.pdf", "images/Recette-de-crêpes.png", "images/photo-dété.png"]
+    );
+    assert_eq!(
+        proj.read("Perso/Réunion & budget été.md"),
+        "# Réunion & budget : été\n\n#travail #à-classer #_2021\n\nLigne 1 avec **gras**, *italique*, **rouge** et [lien](https://exemple.fr/x)\n\n- [x] Fait\n- [ ] À faire\n- Un\n- Deux\n\t- Sous\n1. Premier\n2. Second\n- [x] Coché\n- [ ] Pas coché\n\n| Poste | Montant |\n| --- | --- |\n| Loyer \\| eau | 700 € |\n\n![|320](../images/photo-dété.png)\nFacture : [[facture 3.pdf]]\n\n```\nlet x = 1;\n  y()\n```\n\n## Titre 2\n---\n[Passage chiffré par Evernote, non repris]\nRecette de crêpes\n- [x] Déjà fait\n- [ ] Appeler & payer 📅 2022-06-01\n&x;fin\n\nSource : <https://exemple.fr/article>\n"
+    );
+    assert_eq!(proj.read("Perso/Recette de crêpes.md"), "4 œufs <b>\n![](../images/Recette-de-crêpes.png)\n");
+    assert_eq!(proj.read("Travail/Recette de crêpes (2).md"), "");
+    assert_eq!(fs::read(proj.0.join("fichiers/facture 3.pdf")).unwrap(), pdf);
+    assert_eq!(modified(&proj.0.join("Perso/Recette de crêpes.md")), (days_from_civil(2022, 5, 6) * 86_400 + 7 * 3600 + 8 * 60 + 9) * 1000);
+}
+
+/* ---------------------------- Google Keep ---------------------------- */
+
+#[test]
+fn google_keep() {
+    let lab = Lab::new("keep");
+    let j = |s: &str| s.as_bytes().to_vec();
+    let z = lab.zip(
+        "takeout-20240305T143000Z-001.zip",
+        &[
+            ("Takeout/archive_browser.html", b"<html></html>"),
+            ("Takeout/Keep/Labels.txt", b"maison\n"),
+            ("Takeout/Keep/Courses.json", &j(r#"{"color":"DEFAULT","isTrashed":false,"isPinned":true,"isArchived":false,"listContent":[{"textHtml":"<p>Lait</p>","text":"Lait","isChecked":true},{"text":"Pain *complet*","isChecked":false}],"title":"Courses","userEditedTimestampUsec":1650000000123000,"createdTimestampUsec":1600000000000000,"labels":[{"name":"maison"},{"name":"À acheter"}]}"#)),
+            ("Takeout/Keep/Courses.html", b"<html></html>"),
+            ("Takeout/Keep/2021-03-04T10_15_00.000+01_00.json", &j(r#"{"attachments":[{"filePath":"abc123.jpeg","mimetype":"image/jpeg"},{"filePath":"perdue.png","mimetype":"image/png"}],"color":"RED","isTrashed":false,"isPinned":false,"isArchived":true,"textContent":"Première ligne assez longue pour servir de titre à cette note\n#pas un titre\n\n1. liste https://exemple.fr/a_b","title":"","userEditedTimestampUsec":1614849300000000,"annotations":[{"description":"d","source":"WEBLINK","title":"Exemple","url":"https://exemple.fr/a_b"},{"source":"WEBLINK","title":"Autre","url":"https://autre.fr/"}]}"#)),
+            ("Takeout/Keep/abc123.jpg", &[&[0xFF, 0xD8, 0xFF, 0xE0][..], b"jpeg"].concat()),
+            ("Takeout/Keep/Jetée.json", &j(r#"{"isTrashed":true,"isPinned":false,"isArchived":false,"textContent":"x","title":"Jetée","userEditedTimestampUsec":1}"#)),
+            ("Takeout/Keep/Riche.json", &j(r#"{"isTrashed":false,"isPinned":false,"isArchived":false,"textContent":"gras normal","textContentHtml":"<p dir=\"ltr\" style=\"line-height:1.38;\"><span style=\"font-size:7.2pt;font-weight:700;font-style:normal;\">gras</span><span style=\"font-weight:400;\"> normal</span></p>","title":"Riche","userEditedTimestampUsec":1650000000000000}"#)),
+            ("Takeout/Keep/Vide.json", &j(r#"{"isTrashed":false,"isPinned":false,"isArchived":false,"textContent":"","title":"","userEditedTimestampUsec":1650000000000000}"#)),
+        ],
+    );
+    let p = lab.look(App::Keep, &[z.clone()]);
+    assert_eq!((p.kind, p.notes, p.images, p.files), (App::Keep, 4, 2, 0));
+    assert_eq!(p.groups, [Group { name: "Archives".into(), notes: 1 }, Group { name: "Notes".into(), notes: 3 }]);
+    let (r, proj) = lab.go(App::Fichiers, &[z], "Google Keep").unwrap();
+    assert_eq!((r.kind, r.notes, r.images, r.warning_count), (App::Keep, 4, 1, 1), "{:?}", r.warnings);
+    assert_eq!(proj.files(), ["Archives/Première ligne assez longue pour servir de titre à….md", "Courses.md", "Note du 2022-04-15.md", "Riche.md", "images/abc123.jpg"]);
+    assert_eq!(proj.read("Courses.md"), "#maison #À-acheter #épinglée\n\n- [x] Lait\n- [ ] Pain \\*complet\\*\n");
+    assert_eq!(
+        proj.read("Archives/Première ligne assez longue pour servir de titre à….md"),
+        "Première ligne assez longue pour servir de titre à cette note\n#pas un titre\n\n1\\. liste https://exemple.fr/a_b\n![](../images/abc123.jpg)\n[Autre](https://autre.fr/)\n"
+    );
+    assert_eq!(proj.read("Riche.md"), "**gras** normal\n");
+    assert_eq!(proj.read("Note du 2022-04-15.md"), "");
+    assert_eq!(modified(&proj.0.join("Courses.md")), 1_650_000_000_123);
+}
+
+/* ------------------------- OneNote et fichiers ------------------------- */
+
+const W: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
+
+fn docx(body: &str, image: &[u8]) -> Vec<u8> {
+    zip_of(&[
+        ("[Content_Types].xml", b"<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>"),
+        ("_rels/.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#),
+        ("word/_rels/document.xml.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://exemple.fr/" TargetMode="External"/></Relationships>"#),
+        ("word/styles.xml", format!("<w:styles {W}><w:style w:type=\"paragraph\" w:styleId=\"Titre1\"><w:name w:val=\"heading 1\"/></w:style></w:styles>").as_bytes()),
+        ("word/numbering.xml", format!("<w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"bullet\"/></w:lvl><w:lvl w:ilvl=\"1\"><w:numFmt w:val=\"decimal\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>").as_bytes()),
+        ("word/document.xml", format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>").as_bytes()),
+        ("word/media/image1.png", image),
+    ])
+}
+
+#[test]
+fn onenote_en_word() {
+    let lab = Lab::new("onenote");
+    let t = |s: &str| format!("<w:r><w:t xml:space=\"preserve\">{s}</w:t></w:r>");
+    let li = |l: u8, s: &str| format!("<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{l}\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>{}</w:p>", t(s));
+    let img = "<w:r><w:drawing><wp:inline><wp:docPr id=\"1\" name=\"Image 1\" descr=\"Un schéma\"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed=\"rId3\"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>";
+    let body = format!(
+        "<w:p>{}</w:p><w:p><w:pPr><w:pStyle w:val=\"Titre1\"/></w:pPr>{}</w:p><w:p>{}<w:r><w:rPr><w:b/><w:i w:val=\"0\"/></w:rPr><w:t>gras</w:t></w:r>{}<w:hyperlink r:id=\"rId4\">{}</w:hyperlink></w:p><w:p/>{}{}<w:p>{}{img}{}</w:p><w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val=\"2\"/></w:tcPr><w:p>{}</w:p></w:tc></w:tr><w:tr><w:tc><w:p>{}</w:p></w:tc><w:tc><w:p>{img}</w:p></w:tc></w:tr></w:tbl>",
+        t("Cours du lundi"), t("Chapitre 1"), t("Du "), t(" et "), t("un lien"), li(0, "Puce"), li(1, "Numéro"), t("Avant"), t("après"), t("Fusion"), t("a")
+    );
+    let one = lab.file("sec/Cours du lundi.docx", &docx(&body, &png(5)));
+    lab.file("sec/page web.html", b"<html><body><p>Bonjour</p><img src=\"data:image/png;base64,iVBORw0KGgo=\"></body></html>");
+    lab.file("sec/abime.docx", b"PK\x03\x04 rien");
+    let (r, proj) = lab.go(App::Onenote, &[one.parent().unwrap().to_path_buf()], "OneNote").unwrap();
+    assert_eq!((r.kind, r.notes, r.images, r.warning_count), (App::Onenote, 2, 2, 1), "{:?}", r.warnings);
+    assert_eq!(
+        proj.read("Cours du lundi.md"),
+        "Cours du lundi\n# Chapitre 1\nDu **gras** et [un lien](https://exemple.fr/)\n\n- Puce\n\t1. Numéro\nAvant\n![Un schéma](images/image1.png)\naprès\n\n| Fusion |  |\n| --- | --- |\n| a | ![](images/image1.png) |\n"
+    );
+    assert!(proj.read("page web.md").starts_with("Bonjour\n\n![](images/"));
+}
+
+#[test]
+fn fichiers_et_dossiers() {
+    let lab = Lab::new("fichiers");
+    lab.file("Mes notes/Accueil.md", "---\r\ntags: [a]\r\n---\r\n# Bienvenue\r\nVoir [la suite](sous%20dossier/Suite.md#partie-2), [[Suite]] et [doc](doc%20#1.pdf).\r\n![Logo|120](img/logo.png)\r\n![web](https://exemple.fr/x.png)\r\n".as_bytes());
+    lab.file("Mes notes/sous dossier/Suite.md", b"# Suite\n![[logo.png]]\n![](absente.png)\n");
+    lab.file("Mes notes/sous dossier/Accueil.txt", "• Puce\r\n[CENTRE] **centré** [COULEUR:#ff0000]rouge[/COULEUR]\r\n".as_bytes());
+    lab.file("Mes notes/latin.txt", b"D\xe9j\xe0 *vu*\r\n# pas un titre ?");
+    lab.file("Mes notes/img/logo.png", &png(1));
+    lab.file("Mes notes/doc #1.pdf", b"%PDF");
+    lab.file("Mes notes/.git/config", b"x");
+    let root = lab.dir.join("Mes notes");
+    let p = lab.look(App::Fichiers, &[root.clone()]);
+    assert_eq!((p.kind, p.name.as_str(), p.notes, p.images, p.files), (App::Fichiers, "Mes notes", 4, 1, 1));
+    let (r, proj) = lab.go(App::Fichiers, &[root.clone()], "Mes notes").unwrap();
+    assert_eq!((r.notes, r.images, r.files), (4, 1, 0), "{:?}", r.warnings);
+    assert_eq!(
+        proj.read("Accueil.md"),
+        "---\ntags: [a]\n---\n# Bienvenue\nVoir [[Suite#partie 2|la suite]], [[Suite]] et [doc](doc%20#1.pdf).\n![Logo|120](images/logo.png)\n![web](https://exemple.fr/x.png)\n"
+    );
+    assert_eq!(proj.read("sous dossier/Suite.md"), "# Suite\n![](../images/logo.png)\n![](absente.png)\n");
+    assert_eq!(proj.read("sous dossier/Accueil (2).md"), "- Puce\n**centré** rouge\n");
+    assert_eq!(proj.read("latin.md"), "Déjà *vu*\n# pas un titre ?\n");
+    // un coffre Obsidian a sa propre importation
+    fs::create_dir_all(root.join(".obsidian")).unwrap();
+    assert!(lab.go(App::Fichiers, &[root], "x").err().unwrap().contains("Obsidian"));
+    // l'original n'a pas bougé
+    assert!(lab.dir.join("Mes notes/latin.txt").exists());
 }

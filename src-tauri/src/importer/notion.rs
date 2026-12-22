@@ -273,7 +273,7 @@ impl Ctx<'_, '_, '_> {
         let mut rest = text;
         let mut from = 0;
         while let Some(p) = rest[from..].find(" (").map(|p| from + p) {
-            let Some(end) = rest[p + 2..].find(')').map(|e| p + 2 + e) else { break };
+            let Some(end) = markdown::matching(&rest[p + 1..], '(', ')').map(|e| p + 1 + e) else { break };
             let url = images::percent_decode(&rest[p + 2..end]);
             let k = id_in(&url).and_then(|id| self.book.by_id.get(&id)).copied();
             let Some(k) = k else {
@@ -321,6 +321,8 @@ impl Ctx<'_, '_, '_> {
         let mut out: Vec<String> = Vec::new();
         let mut aside: Option<Vec<String>> = None;
         for l in lines {
+            // Notion met deux espaces après la case
+            let l = l.replacen("- [ ]  ", "- [ ] ", 1).replacen("- [x]  ", "- [x] ", 1);
             let t = l.trim();
             if t == "<aside>" {
                 aside = Some(Vec::new());

@@ -5,6 +5,7 @@
 //! L'arbre est rangé dans un tableau (`Dom`), profondeur limitée : un fichier fabriqué exprès ne
 //! peut pas faire déborder la pile.
 
+use super::is_blank;
 use crate::md::{CODE_FONT, HEADINGS};
 use crate::txt::{Block, Kind, Run};
 
@@ -75,7 +76,8 @@ impl Dom {
         let mut stack = vec![id];
         while let Some(n) = stack.pop() {
             let x = &self.nodes[n];
-            if matches!(x.tag.as_str(), "script" | "style") {
+            // icônes (Notion, polices d'icônes) : pas du texte
+            if matches!(x.tag.as_str(), "script" | "style") || self.has_class(n, "icon") {
                 continue;
             }
             if x.tag == "br" {
@@ -384,10 +386,6 @@ pub struct Conv<'a, H: Hooks> {
     pub dom: &'a Dom,
     pub hooks: &'a mut H,
     pub out: Out,
-}
-
-fn is_blank(b: &Block) -> bool {
-    b.kind == Kind::P && b.src.is_none() && b.runs.iter().all(|r| r.text.trim().is_empty())
 }
 
 pub fn text_run(t: &str) -> Run {
@@ -793,6 +791,13 @@ impl<H: Hooks> Conv<'_, H> {
         while self.out.blocks.len() > from && self.out.blocks.last().is_some_and(|b| b.src.as_deref() == Some("md:quote") && b.runs.is_empty()) {
             self.out.blocks.pop();
         }
+        // icône de l'encadré (« 💡 » seul sur sa ligne) : devant le texte
+        let lone = |b: &Block| b.runs.iter().map(|r| r.text.chars().count()).sum::<usize>() <= 3;
+        if prefix.is_some() && self.out.blocks.len() > from + 1 && lone(&self.out.blocks[from]) && self.out.blocks[from + 1].src.as_deref() == Some("md:quote") {
+            let icon = self.out.blocks.remove(from);
+            self.out.blocks[from].runs.insert(0, text_run(" "));
+            self.out.blocks[from].runs.splice(0..0, icon.runs);
+        }
         if let (Some(p), Some(b)) = (prefix, self.out.blocks.get_mut(from)) {
             if b.src.as_deref() == Some("md:quote") {
                 b.runs.insert(0, text_run(p));
@@ -998,7 +1003,7 @@ mod tests {
         );
         assert_eq!(
             t,
-            "# Été & hiver\nUn **mot** et *deux*, [lien](https://exemple.fr/a?b=1&c=2).\n\nSuite ici\n\n- un\n- deux\n\t- sous\n\n3. trois\n\n---\n\n```rust\nfn main() {\n    println!(\"*\");\n}\n```\n\npiège\n"
+            "# Été & hiver\n\nUn **mot** et *deux*, [lien](https://exemple.fr/a?b=1&c=2).\n\nSuite ici\n\n- un\n- deux\n\t- sous\n\n3. trois\n\n---\n\n```rust\nfn main() {\n    println!(\"*\");\n}\n```\n\npiège\n"
         );
     }
 

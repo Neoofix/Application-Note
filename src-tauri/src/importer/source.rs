@@ -17,7 +17,7 @@ type Zip = zip::ZipArchive<BufReader<fs::File>>;
 
 const MAX_ENTRIES: usize = 300_000;
 /// Au-delà de cette taille, une archive qui se décompresse plus de `MAX_RATIO` fois est refusée.
-const BOMB_FROM: u128 = 512 * 1024 * 1024;
+const BOMB_FROM: u128 = if cfg!(test) { 8 } else { 512 } * 1024 * 1024;
 const MAX_RATIO: u128 = 150;
 
 enum Loc {

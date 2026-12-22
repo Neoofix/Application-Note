@@ -152,7 +152,7 @@ fn parse(s: &str) -> Option<(usize, &str, &str)> {
     Some((close + 1 + end + 1, &s[1..close], &rest[1..end]))
 }
 
-fn matching(s: &str, open: char, close: char) -> Option<usize> {
+pub fn matching(s: &str, open: char, close: char) -> Option<usize> {
     if !s.starts_with(open) {
         return None;
     }

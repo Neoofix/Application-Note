@@ -96,6 +96,9 @@ fn body(plain: &str, rich: &str) -> Vec<Block> {
             return blocks;
         }
     }
+    if plain.trim().is_empty() {
+        return Vec::new();
+    }
     plain.replace("\r\n", "\n").split('\n').map(|l| para(l.trim_end())).collect()
 }
 

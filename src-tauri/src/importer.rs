@@ -237,10 +237,10 @@ impl<'a> Out<'a> {
     /// Écrit la note `dir/stem.md` (`dir` relatif au projet, avec des `/`).
     fn note(&mut self, dir: &str, stem: &str, title: &str, blocks: Vec<Block>, created: Option<i64>, updated: Option<i64>) -> Result<(), String> {
         let mut blocks = blocks;
-        // titre changé pour faire un nom de fichier : gardé en haut de la note
+        // titre changé pour faire un nom de fichier (caractères interdits) : gardé en haut de la note
         let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !title.is_empty() && title != stem && heading_text(blocks.iter().find(|b| !b.runs.is_empty())).as_deref() != Some(&title) {
-            blocks.insert(0, heading(&title, 1));
+        if !title.is_empty() && title != safe_stem(&title) && heading_text(blocks.iter().find(|b| !b.runs.is_empty())).as_deref() != Some(&title) {
+            blocks.splice(0..0, [heading(&title, 1), Block::default()]);
         }
         let text = finish(blocks);
         if text.len() as u64 > MAX_TEXT {
@@ -399,6 +399,10 @@ fn heading(t: &str, level: usize) -> Block {
     Block { runs: vec![Run { text: t.into(), b: true, size: Some(md::HEADINGS[level - 1]), ..Default::default() }], ..Default::default() }
 }
 
+fn is_blank(b: &Block) -> bool {
+    b.kind == Kind::P && b.src.is_none() && b.runs.iter().all(|r| r.text.trim().is_empty())
+}
+
 /// Texte d'un titre `#` (premier bloc d'une note).
 fn heading_text(b: Option<&Block>) -> Option<String> {
     let b = b?;
@@ -432,20 +436,21 @@ fn with_tags(blocks: &mut Vec<Block>, tags: &[String]) {
     let mut seen = HashSet::new();
     let list: Vec<String> = tags.iter().filter_map(|t| tag(t)).filter(|t| seen.insert(t.to_lowercase())).collect();
     if !list.is_empty() {
+        let lead = blocks.iter().take_while(|b| is_blank(b)).count();
+        blocks.drain(..lead);
         blocks.splice(0..0, [para(&list.join(" ")), Block::default()]);
     }
 }
 
 /// Texte du fichier `.md`, tel que Notes l'enregistrerait après l'avoir ouvert.
 fn finish(mut blocks: Vec<Block>) -> String {
-    let blank = |b: &Block| b.kind == Kind::P && b.src.is_none() && b.runs.iter().all(|r| r.text.trim().is_empty());
-    while blocks.last().is_some_and(blank) {
+    while blocks.last().is_some_and(is_blank) {
         blocks.pop();
     }
     // un trait sur la première ligne serait lu comme le début d'un en-tête YAML
-    let lead = blocks.iter().take_while(|b| blank(b) || b.src.as_deref() == Some("md:hr")).count();
+    let lead = blocks.iter().take_while(|b| is_blank(b) || b.src.as_deref() == Some("md:hr")).count();
     blocks.drain(..lead);
-    for b in blocks.iter_mut().filter(|b| blank(b)) {
+    for b in blocks.iter_mut().filter(|b| is_blank(b)) {
         b.runs.clear();
     }
     md::clean(&mut blocks);
