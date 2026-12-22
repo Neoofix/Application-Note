@@ -155,6 +155,19 @@ pub fn percent_decode(s: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| s.to_string())
 }
 
+/// Serveur d'un chemin réseau (`\\\\serveur\\partage`, `//serveur/partage`, `\\\\?\\UNC\\serveur`), en minuscules.
+fn server(path: &str) -> Option<String> {
+    let p = path.trim_start().replace('\\', "/").to_lowercase();
+    let rest = p.strip_prefix("//")?.trim_start_matches('/');
+    let rest = rest.strip_prefix("?/unc/").or_else(|| rest.strip_prefix("./unc/")).unwrap_or(rest);
+    let name = rest.split('/').next().unwrap_or("");
+    // `\\?\C:\…` : un disque de cet ordinateur
+    if name == "?" && rest.get(2..).is_some_and(|r| r.as_bytes().get(1) == Some(&b':')) {
+        return None;
+    }
+    Some(name.to_string())
+}
+
 /// Fichier d'image désigné par `src` : à côté de la note, puis (projet) à la racine,
 /// dans `images/` ou `attachments/`, puis n'importe où dans le projet (`![[photo.png]]` d'Obsidian).
 pub fn resolve(src: &str, base: &Path, root: Option<&Path>) -> Option<PathBuf> {
@@ -168,6 +181,10 @@ pub fn resolve(src: &str, base: &Path, root: Option<&Path>) -> Option<PathBuf> {
     if decoded != raw {
         variants.push(decoded);
     }
+    // une note reçue d'ailleurs ne doit pas faire contacter un serveur à Windows, qui y enverrait
+    // l'identifiant de la session : seul le serveur où se trouve déjà la note est accepté
+    let home = server(&base.to_string_lossy());
+    variants.retain(|v| server(v).is_none_or(|s| Some(s) == home));
     let ok = |p: &Path| p.is_file() && mime(&ext_of(p)).is_some();
     for v in &variants {
         let p = base.join(v);
@@ -289,6 +306,30 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn pas_de_serveur_inconnu() {
+        assert_eq!(server(r"\\piege\p\x.png").as_deref(), Some("piege"));
+        assert_eq!(server(r"//PIEGE/p/x.png").as_deref(), Some("piege"));
+        assert_eq!(server(r"\/piege\p").as_deref(), Some("piege"));
+        assert_eq!(server(r"\\?\UNC\piege\p").as_deref(), Some("piege"));
+        assert_eq!(server(r"\\.\UNC\piege\p").as_deref(), Some("piege"));
+        assert_eq!(server(r"\\?\C:\Notes"), None);
+        assert_eq!(server("images/x.png"), None);
+        assert_eq!(server(r"C:\Notes\x.png"), None);
+        // sous Linux, « //dossier/x.png » est un vrai chemin : refusé lui aussi, le même fichier par son chemin normal, non
+        let d = tmp("serveur");
+        fs::write(d.join("x.png"), PNG).unwrap();
+        let abs = d.join("x.png").to_string_lossy().replace('\\', "/");
+        assert!(resolve(&abs, &d, Some(&d)).is_some());
+        for piege in ["//piege/p/absent.png", "%2F%2Fpiege/p/absent.png", r"\\piege\p\absent.png", "%5C%5Cpiege%5Cabsent.png"] {
+            assert_eq!(resolve(piege, &d, Some(&d)), None, "{piege}");
+        }
+        if cfg!(unix) {
+            assert_eq!(resolve(&format!("/{abs}"), &d, None), None);
+        }
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
