@@ -43,7 +43,7 @@ function headingLevel(b) {
  * liens [[…]] confiés à `wiki(nom)` (adresse, ou null = simple texte souligné).
  * Renvoie { html, headings: [{ level, text, id }] }.
  */
-function exportBody(n, { prefix = "t", wiki = () => null } = {}) {
+function exportBody(n, { prefix = "t", wiki = () => null, rendus = true } = {}) {
   if (isPlainNote(n)) return { html: noteBodyHtml(n), headings: [] };
   const headings = [];
   const blocks = (n.blocks || []).map((b, i) => {
@@ -76,6 +76,8 @@ function exportBody(n, { prefix = "t", wiki = () => null } = {}) {
   // images et tâches (images.js, taches.js)
   if (typeof exportImages === "function") exportImages(box, n);
   if (typeof exportTasks === "function") exportTasks(box);
+  // schémas et formules (rendus.js), préparés par prepareRendus
+  if (rendus && typeof exportRendus === "function" && (n.md || isMdNote(n))) exportRendus(box);
   return { html: box.innerHTML, headings };
 }
 function tocHtml(headings, title = "Sommaire") {
@@ -105,6 +107,9 @@ function pageRule(title, o) {
   return r + "}";
 }
 
+/** Styles des schémas et des formules (rendus.js), si la page en contient. */
+const rendusCss = (html) => (typeof rdExportCss === "function" ? rdExportCss(html) : "");
+
 /** Document HTML complet (fichier .html, aperçu). `paper` = aperçu façon feuille. */
 function exportDocument(title, inner, { paper = false, o = {} } = {}) {
   const head = paper && o.header ? `<div class="ex-pg-head"><span>${esc(title)}</span><span>${esc(dateLongue())}</span></div>` : "";
@@ -112,7 +117,7 @@ function exportDocument(title, inner, { paper = false, o = {} } = {}) {
   const paperCss = paper ? `html{background:#8c8a85}body{margin:18px auto;padding:34px 40px;box-shadow:0 2px 14px rgba(0,0,0,.35);min-height:900px;max-width:680px;font-size:14px}
 .ex-pg-head{display:flex;justify-content:space-between;color:#8a867d;font-size:11px;margin:-18px 0 22px;border-bottom:1px solid #eee;padding-bottom:6px}
 .ex-pg-foot{text-align:center;color:#8a867d;font-size:11px;margin-top:40px}` : "";
-  return `<!DOCTYPE html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="generator" content="Notes (Neoofix)">\n<title>${esc(title)}</title>\n<style>${EX_CSS}${paperCss}</style>\n</head>\n<body>\n${head}${inner}${foot}\n</body>\n</html>\n`;
+  return `<!DOCTYPE html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="generator" content="Notes (Neoofix)">\n<title>${esc(title)}</title>\n<style>${EX_CSS}${paperCss}${rendusCss(inner)}</style>\n</head>\n<body>\n${head}${inner}${foot}\n</body>\n</html>\n`;
 }
 function noteInner(n, o, extra = {}) {
   const title = n.title.trim() || "Sans titre";
@@ -123,7 +128,7 @@ function noteInner(n, o, extra = {}) {
 /** Imprime (ou « Enregistrer au format PDF ») un contenu préparé, avec la mise en page choisie. */
 function printPretty(title, inner, o) {
   closeMenu();
-  printRoot.innerHTML = `<style>@media print{${EX_CSS.replace(/body\{[^}]*\}/, "")}.ex-break{break-before:page}}${pageRule(title, o)}</style>${inner}`;
+  printRoot.innerHTML = `<style>@media print{${(EX_CSS + (/class="rd-/.test(inner) ? RD_EXPORT_CSS : "")).replace(/body\{[^}]*\}/, "")}.ex-break{break-before:page}}${pageRule(title, o)}</style>${inner}`;
   const old = document.title;
   document.title = title || "Note"; // nom proposé pour le PDF
   document.documentElement.classList.add("printing");
@@ -174,7 +179,7 @@ async function copyNoteMarkdown(n) {
   } catch (e) { toast(String(e), "error"); }
 }
 function copyNoteHtml(n) {
-  const { html } = exportBody(n);
+  const { html } = exportBody(n, { rendus: false }); // Word et les messageries : le texte des schémas et formules
   const title = esc(n.title.trim() || "Sans titre");
   return copyRich(`<h1>${title}</h1>${html}`, `${n.title.trim()}\n\n${blocksText(n.blocks)}`, "HTML copié : colle-le dans Word, un e-mail…");
 }
@@ -327,6 +332,7 @@ async function openExport(id = state.activeId) {
   if (!n || !isRich(n)) return;
   closeMenu();
   if (typeof loadNoteImages === "function") await loadNoteImages(n); // images lues pour l'aperçu, le PDF et le HTML
+  if (typeof prepareRendus === "function") await prepareRendus([n]);
   const title = n.title.trim() || "Sans titre";
   let last = localStorage.getItem("notes.export") || "pdf";
   if (!EXPORT_FORMATS.some(([k]) => k === last)) last = "pdf";
@@ -501,7 +507,7 @@ function buildSite(name, notes) {
     return { path: x.page, content };
   });
   const index = `<!DOCTYPE html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="generator" content="Notes (Neoofix)">\n<title>${esc(name)}</title>\n<link rel="stylesheet" href="style.css">\n</head>\n<body>\n<main>\n<h1 class="titre">${esc(name)}</h1>\n<p class="meta">${notes.length} note${notes.length > 1 ? "s" : ""} · exporté le ${esc(dateLongue())} avec Notes</p>\n<nav class="tree">${treeHtml(notes, (t) => encPath(t.page))}</nav>\n</main>\n</body>\n</html>\n`;
-  return [{ path: "index.html", content: index }, { path: "style.css", content: SITE_CSS }, ...files];
+  return [{ path: "index.html", content: index }, { path: "style.css", content: SITE_CSS + rendusCss(pages.map((p) => p.html).join("")) + (typeof rdExportCss === "function" ? "@media (prefers-color-scheme:dark){.rd-svg{background:#fff;color:#1f1d19;border-radius:8px;padding:12px}}" : "") }, ...files];
 }
 
 /** Un seul document : page de titre, sommaire, puis chaque note (nouvelle page à l'impression). */
@@ -567,6 +573,7 @@ async function exportProject(root = state.settings.project) {
   const fmt = (res.dialog.querySelector("input[name=npproj]:checked") || {}).value || "site";
   const oo = Object.fromEntries([...res.dialog.querySelectorAll("[data-o]")].map((c) => [c.dataset.o, c.checked]));
   localStorage.setItem("notes.export.projet", fmt);
+  if (typeof prepareRendus === "function") await prepareRendus(notes);
   try {
     if (fmt === "site") {
       const files = buildSite(name, notes);
