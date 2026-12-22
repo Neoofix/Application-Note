@@ -754,6 +754,11 @@ impl Store {
         Ok(note.clone())
     }
 
+    /// Fichier lié et date de sa dernière lecture : l'un des deux change dès que `refresh_from_disk` change la note.
+    pub fn link_state(&self, id: u64) -> Option<(Option<String>, Option<i64>)> {
+        self.data.notes.iter().find(|n| n.id == id).map(|n| (n.path.clone(), n.synced))
+    }
+
     /// Recharge le contenu depuis le .txt s'il a été modifié ailleurs (ex. Bloc-notes).
     pub fn refresh_from_disk(&mut self, id: u64) -> Result<Note, String> {
         let dir = self.dir.clone();
@@ -2074,6 +2079,31 @@ mod tests {
         s.save().unwrap();
         let s2 = Store::load(dir.clone());
         assert_eq!(s2.data.notes[0].remind, Some(r));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `get_note` ne réécrit `data.json` que si `link_state` a changé : tout ce que relit `refresh_from_disk` doit s'y voir.
+    #[test]
+    fn note_relue_seulement_si_le_fichier_change() {
+        let dir = std::env::temp_dir().join(format!("notes-lien-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut s = Store::load(dir.join("appli"));
+        let id = s.create(None).id;
+        let file = dir.join("a.txt");
+        s.save_to_desktop(id, "a".into(), txt::from_txt("un"), Some(file.clone())).unwrap();
+        let before = s.link_state(id);
+        s.refresh_from_disk(id).unwrap();
+        assert_eq!(s.link_state(id), before);
+        // modifié ailleurs
+        fs::write(&file, "deux").unwrap();
+        fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(txt::to_txt(&s.refresh_from_disk(id).unwrap().blocks).trim(), "deux");
+        let after = s.link_state(id);
+        assert_ne!(after, before);
+        // supprimé ailleurs
+        fs::remove_file(&file).unwrap();
+        s.refresh_from_disk(id).unwrap();
+        assert_ne!(s.link_state(id), after);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

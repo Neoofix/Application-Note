@@ -2,10 +2,11 @@
 //! (explorateur de fichiers de l'IDE), avec liens entre notes `[[Nom]]`,
 //! recherche dans tous les fichiers et graphe des liens (un peu comme Obsidian).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -835,6 +836,24 @@ fn stem_lower(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+/// Liens déjà lus : fichier -> (date, taille, cibles). Le graphe est refait après chaque enregistrement :
+/// seuls les fichiers changés sont relus. Ne garde que le dernier projet affiché.
+type LinkCache = HashMap<PathBuf, (i64, u64, Arc<Vec<String>>)>;
+static LINKS: Mutex<Option<LinkCache>> = Mutex::new(None);
+
+fn links_of(p: &Path, old: &LinkCache, new: &mut LinkCache) -> Arc<Vec<String>> {
+    let stamp = fs::metadata(p).ok().and_then(|m| {
+        let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some((t.as_millis() as i64, m.len()))
+    });
+    let known = stamp.and_then(|(t, len)| old.get(p).filter(|c| (c.0, c.1) == (t, len)).map(|c| c.2.clone()));
+    let links = known.unwrap_or_else(|| Arc::new(read_small(p).map(|t| wiki_links(&t)).unwrap_or_default()));
+    if let Some((t, len)) = stamp {
+        new.insert(p.to_path_buf(), (t, len, links.clone()));
+    }
+    links
+}
+
 /// Notes du projet (.md, .txt) et liens entre elles.
 pub fn graph(root: &Path) -> Graph {
     let mut files = Vec::new();
@@ -854,10 +873,12 @@ pub fn graph(root: &Path) -> Graph {
         by_name.entry(stem_lower(p)).or_insert(i);
     }
     let mut links = Vec::new();
+    let mut seen = HashSet::new();
+    let old = LINKS.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    let mut read = LinkCache::new();
     for (i, p) in files.iter().enumerate() {
-        let Some(text) = read_small(p) else { continue };
-        for target in wiki_links(&text) {
-            let key = wiki_key(&target).0;
+        for target in links_of(p, &old, &mut read).iter() {
+            let key = wiki_key(target).0;
             let j = match by_name.get(&key) {
                 Some(&j) => j,
                 None => {
@@ -866,11 +887,12 @@ pub fn graph(root: &Path) -> Graph {
                     nodes.len() - 1
                 }
             };
-            if i != j && !links.contains(&(i, j)) {
+            if i != j && seen.insert((i, j)) {
                 links.push((i, j));
             }
         }
     }
+    *LINKS.lock().unwrap_or_else(|e| e.into_inner()) = Some(read);
     Graph { nodes, links }
 }
 
@@ -1231,6 +1253,29 @@ mod tests {
         assert_eq!(search(&root, "aiguille").len(), 2);
         // une recherche dépassée s'arrête
         assert!(search_with(&root, "aiguille", &|| true).is_empty());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Le graphe garde les liens des fichiers qui n'ont pas changé, et relit les autres.
+    #[test]
+    fn graphe_a_jour() {
+        let root = std::env::temp_dir().join(format!("notes-graphe-{}-{}", std::process::id(), store::now_ms()));
+        fs::create_dir_all(&root).unwrap();
+        for (n, t) in [("a.md", "[[b]] [[b]] et [[c]]"), ("b.md", "[[a]]"), ("c.md", "rien")] {
+            fs::write(root.join(n), t).unwrap();
+        }
+        let liens = || {
+            let g = graph(&root);
+            let mut v: Vec<String> = g.links.iter().map(|&(i, j)| format!("{}>{}", g.nodes[i].name, g.nodes[j].name)).collect();
+            v.sort();
+            v.join(" ")
+        };
+        assert_eq!(liens(), "a>b a>c b>a");
+        assert_eq!(liens(), "a>b a>c b>a");
+        fs::write(root.join("c.md"), "vers [[a]] et [[Nouvelle]]").unwrap();
+        assert_eq!(liens(), "a>b a>c b>a c>Nouvelle c>a");
+        fs::remove_file(root.join("b.md")).unwrap();
+        assert_eq!(liens(), "a>b a>c c>Nouvelle c>a");
         fs::remove_dir_all(&root).unwrap();
     }
 }

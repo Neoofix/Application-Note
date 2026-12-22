@@ -155,7 +155,9 @@ fn ok_dir(p: &str) -> Result<PathBuf, String> {
     if p.is_dir() { Ok(p) } else { Err("Ce dossier n'existe plus.".into()) }
 }
 
-#[tauri::command]
+// `command(async)` : hors du fil de la fenêtre. Un disque lent, un lecteur réseau absent ou une grosse
+// sauvegarde ne doivent pas figer Notes pendant la frappe.
+#[tauri::command(async)]
 fn project_list(path: String) -> Result<Vec<project::Entry>, String> {
     project::list_dir(&ok_dir(&path)?)
 }
@@ -394,7 +396,7 @@ async fn project_graph(root: String) -> Result<project::Graph, String> {
 }
 
 /// Lien `[[Nom]]` : ouvre la note du projet portant ce nom (None si elle n'existe pas).
-#[tauri::command]
+#[tauri::command(async)]
 fn project_find_note(app: AppHandle, root: String, name: String) -> Result<Option<Note>, String> {
     match project::find_note(&ok_dir(&root)?, &name) {
         Some(p) => open_path(&app, &p).map(Some),
@@ -417,7 +419,7 @@ async fn project_info(app: AppHandle, path: String) -> Result<project::ProjectIn
 }
 
 /// Les dossiers des projets récents existent-ils encore ?
-#[tauri::command]
+#[tauri::command(async)]
 fn project_status(paths: Vec<String>) -> Vec<bool> {
     paths.iter().map(|p| Path::new(p).is_dir()).collect()
 }
@@ -633,7 +635,7 @@ fn import_dropped(app: &AppHandle, dir: &str, paths: &[PathBuf]) {
 }
 
 /// Ouvre un fichier de l'arbre dans Notes.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_path_cmd(app: AppHandle, path: String) -> Result<Note, String> {
     open_path(&app, Path::new(&path))
 }
@@ -982,12 +984,16 @@ fn install_tool(app: AppHandle, id: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_note(db: State<Db>, id: u64) -> Result<Note, String> {
     let mut store = lock(&db);
+    let before = store.link_state(id);
     let note = store.refresh_from_disk(id)?;
     store.touch(id);
-    persist(&store)?;
+    // rien de neuf dans son fichier : `data.json` n'est pas réécrit à chaque note ouverte
+    if store.link_state(id) != before {
+        persist(&store)?;
+    }
     Ok(note)
 }
 
@@ -1224,7 +1230,7 @@ async fn unseal_note(app: AppHandle, id: u64, password: String) -> Result<Note, 
     Ok(note)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn update_note(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Result<Saved, String> {
     let mut store = lock(&db);
     let (path, unlinked) = store.update(id, title, blocks)?;
@@ -1299,7 +1305,7 @@ fn duplicate_note(db: State<Db>, id: u64) -> Result<Note, String> {
 }
 
 /// Le fichier de la note a-t-il été modifié ailleurs ? Si oui, la note rechargée.
-#[tauri::command]
+#[tauri::command(async)]
 fn check_note(db: State<Db>, id: u64) -> Result<Option<Note>, String> {
     let mut store = lock(&db);
     let note = store.reload_if_changed(id)?;
