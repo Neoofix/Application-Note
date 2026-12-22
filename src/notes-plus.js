@@ -396,8 +396,55 @@ function closeFind(focusEditor = true) {
   }
 }
 function clearHighlights() {
-  if (hasHighlights) { CSS.highlights.delete("np-find"); CSS.highlights.delete("np-find-cur"); }
+  if (hasHighlights) { nearHighlight("np-find", []); CSS.highlights.delete("np-find-cur"); }
 }
+/**
+ * CSS.highlights.set, mais limité à ce qui est près de l'écran quand il y a beaucoup d'endroits : à chaque touche,
+ * le moteur repeint toutes les zones colorées de la note, même hors de l'écran (20 ms de plus par touche avec 1 000 tags).
+ * `ranges` : dans l'ordre de la note.
+ */
+const NEAR_MIN = 60;
+const near = { lists: new Map(), lines: null, top: 0, queued: false };
+function nearHighlight(name, ranges) {
+  if (ranges.length > NEAR_MIN) { near.lists.set(name, ranges); near.lines = null; nearShow(name); return; }
+  near.lists.delete(name);
+  if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges)); else CSS.highlights.delete(name);
+}
+function nearShow(only) {
+  if (!near.lists.size) return;
+  // les lignes de la note (un tableau compte pour une), du haut vers le bas
+  near.lines ||= [...el.editor.children].flatMap((k) => (k.tagName === "UL" || k.tagName === "OL" ? [...k.children] : [k]));
+  const lines = near.lines, page = el.page.getBoundingClientRect();
+  near.top = el.page.scrollTop;
+  /** Première ligne à partir de `i` qui finit après `y` (les lignes cachées sont sautées). */
+  const lineAt = (y) => {
+    let a = 0, b = lines.length;
+    while (a < b) {
+      const m = (a + b) >> 1;
+      let j = m, box = lines[j].getBoundingClientRect();
+      while (!box.height && j + 1 < b) box = lines[++j].getBoundingClientRect();
+      if (box.height && box.bottom <= y) a = j + 1; else b = m;
+    }
+    return a;
+  };
+  const first = lines[lineAt(page.top - page.height)], last = lines[lineAt(page.bottom + page.height) + 1];
+  for (const [name, list] of near.lists) {
+    if (only && name !== only) continue;
+    const from = (line) => {
+      let a = 0, b = list.length;
+      while (a < b) { const m = (a + b) >> 1; if (line.compareDocumentPosition(list[m].startContainer) & Node.DOCUMENT_POSITION_PRECEDING) a = m + 1; else b = m; }
+      return a;
+    };
+    CSS.highlights.set(name, new Highlight(...(first && page.height ? list.slice(from(first), last ? from(last) : list.length) : [])));
+  }
+}
+function nearSoon() {
+  if (near.queued || !near.lists.size) return;
+  near.queued = true;
+  requestAnimationFrame(() => { near.queued = false; nearShow(); });
+}
+el.page.addEventListener("scroll", () => { if (near.lists.size && Math.abs(el.page.scrollTop - near.top) > el.page.clientHeight / 2) nearSoon(); }, { passive: true });
+if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(nearSoon); ro.observe(el.page); ro.observe(el.editor); }
 /** Texte de l'éditeur ligne par ligne (une ligne, un élément de liste ou une cellule à la fois). */
 function textLines() {
   const lines = [];
@@ -467,7 +514,7 @@ function showMatches(scroll) {
   fCount.classList.toggle("none", !!fq.value && !n);
   findBar.querySelectorAll('[data-f="one"], [data-f="all"]').forEach((b) => (b.disabled = !n));
   if (hasHighlights) {
-    CSS.highlights.set("np-find", new Highlight(...find.matches));
+    nearHighlight("np-find", find.matches);
     const cur = find.matches[find.idx];
     if (cur) CSS.highlights.set("np-find-cur", new Highlight(cur)); else CSS.highlights.delete("np-find-cur");
   }

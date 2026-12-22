@@ -268,8 +268,8 @@ function obMarks() {
       }
     }
   }
-  if (tags.length) CSS.highlights.set("ob-tag", new Highlight(...tags)); else CSS.highlights.delete("ob-tag");
-  if (dim.length) CSS.highlights.set("ob-dim", new Highlight(...dim)); else CSS.highlights.delete("ob-dim");
+  nearHighlight("ob-tag", tags); // notes-plus.js
+  nearHighlight("ob-dim", dim);
 }
 let obDecoTimer = null;
 el.editor.addEventListener("input", () => {
