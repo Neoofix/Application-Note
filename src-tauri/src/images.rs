@@ -60,7 +60,7 @@ fn ext_of(p: &Path) -> String {
 }
 
 /// Nom de fichier propre : lettres, chiffres, `-` et `_` (espaces -> `-`), 60 caractères au plus.
-fn clean_stem(name: &str) -> String {
+pub(crate) fn clean_stem(name: &str) -> String {
     let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = String::new();
     for c in stem.chars() {
@@ -136,7 +136,7 @@ pub fn add(dir: &Path, base: &Path, name: &str, bytes: &[u8]) -> Result<String, 
 }
 
 /// Décode le texte d'un chemin écrit dans un lien Markdown (`mon%20chat.png`).
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

@@ -7,6 +7,7 @@ mod cloud;
 mod export;
 mod ext;
 mod images;
+mod importer;
 mod md;
 mod obsidian;
 mod office;
@@ -1594,6 +1595,12 @@ fn main() {
                     let _ = window.app_handle().emit("bug-dropped", list);
                     return;
                 }
+                // onglet « Importer » des Paramètres : fichiers à importer
+                if importer::drop_mode() {
+                    let list: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                    let _ = window.app_handle().emit("import-dropped", list);
+                    return;
+                }
                 // déposés sur l'arbre d'un projet : copiés dans le dossier visé
                 let target = window.app_handle().try_state::<DropTarget>().and_then(|t| t.0.lock().ok()?.take());
                 if let Some(dir) = target.filter(|d| Path::new(d).is_dir()) {
@@ -1638,6 +1645,12 @@ fn main() {
             obsidian_inspect,
             obsidian_copy,
             obsidian_cancel,
+            importer::import_pick,
+            importer::import_scan,
+            importer::import_run,
+            importer::import_cancel,
+            importer::import_drop_mode,
+            importer::import_find_file,
             project_info,
             project_status,
             project_remove,

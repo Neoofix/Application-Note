@@ -1,1 +1,63 @@
-/* Paramètres › Importer : Obsidian, Notion, Evernote, Google Keep, OneNote. */
+/* Paramètres › Importer : Obsidian, Notion, Evernote, Google Keep, OneNote, fichiers (importer.js). */
+.importer { display: flex; flex-direction: column; gap: 12px; }
+.imp-apps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.imp-app {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 10px 4px 8px; border: 1px solid var(--line); border-radius: 12px;
+  background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; transition: border-color .15s var(--ease), color .15s var(--ease), background .15s var(--ease);
+}
+.imp-app > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-app:hover { color: var(--text); border-color: var(--line-2); }
+.imp-app.on { color: var(--text); font-weight: 600; background: var(--surface-2); border-color: var(--accent); }
+.imp-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.imp-ic svg.ic { width: 17px; height: 17px; }
+.imp-body { display: flex; flex-direction: column; gap: 10px; }
+.imp-body .cl-sec { margin-top: 2px; }
+
+.imp-steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: etape; font-size: 13.5px; line-height: 1.5; }
+.imp-steps li { display: flex; gap: 10px; counter-increment: etape; }
+.imp-steps li::before { content: counter(etape); flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--accent-text); font-size: 12px; font-weight: 700; }
+.imp-link { align-self: flex-start; }
+.imp-drop { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 14px; border: 1.5px dashed var(--line-2); border-radius: 14px; transition: border-color .15s var(--ease); }
+.importer.over .imp-drop { border-color: var(--accent); }
+.imp-drop-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent-text); }
+.imp-drop-ic svg.ic { width: 19px; height: 19px; }
+.imp-drop-text { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
+.imp-drop-text small, .imp-keeps, .imp-body > small { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.imp-keeps { margin: 0; }
+.imp-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.imp-error, .imp-notice { display: flex; gap: 9px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line-2); font-size: 13px; line-height: 1.5; }
+.imp-error { border-color: var(--danger); }
+.imp-error svg.ic { color: var(--danger); }
+.imp-notice svg.ic { color: var(--accent-text); }
+.imp-error svg.ic, .imp-notice svg.ic { flex: none; width: 17px; height: 17px; margin-top: 1px; }
+
+.imp-wait { display: flex; flex-direction: column; gap: 10px; padding: 18px 0; }
+.imp-wait .imp-file-name { min-height: 17px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-wait.unknown .ob-bar span { width: 35% !important; animation: imp-va 1.3s ease-in-out infinite alternate; }
+@keyframes imp-va { from { transform: translateX(0); } to { transform: translateX(186%); } }
+
+.imp-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.imp-facts span { display: inline-flex; align-items: center; gap: 7px; }
+.imp-facts svg.ic { width: 16px; height: 16px; color: var(--accent-text); }
+.imp-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 18px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.imp-groups li { display: flex; justify-content: space-between; gap: 10px; min-width: 0; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.imp-groups li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-groups small { flex: none; color: var(--muted); }
+.imp-lost { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); font-size: 13px; }
+.imp-lost ul, .imp-warn ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.imp-name { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; }
+.imp-name input { height: 38px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 400; font-size: 13.5px; outline: 0; }
+.imp-name input:focus { border-color: var(--accent); }
+
+.imp-done { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
+.imp-done > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.imp-done small { color: var(--muted); font-size: 12.5px; }
+.imp-done .imp-path { color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
+.imp-ok { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); }
+.imp-warn { font-size: 13px; }
+.imp-warn summary { cursor: pointer; font-weight: 600; }
+.imp-warn ul { max-height: 220px; overflow-y: auto; margin-bottom: 8px; }
+
+@media (max-width: 760px) { .imp-apps { grid-template-columns: repeat(3, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .imp-wait.unknown .ob-bar span { animation: none; } }
