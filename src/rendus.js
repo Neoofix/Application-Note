@@ -1645,8 +1645,8 @@ function rdSettings(d) {
   box.innerHTML = `<h4>${svg("sigma")} Schémas et formules (Markdown)</h4>
     <div class="s-row"><div><b>Afficher les formules</b><small>$…$ et $$…$$ s'affichent comme de vraies formules. Clique sur une formule pour la modifier.</small></div>${sw("math")}</div>
     <div class="s-row"><div><b>Afficher les schémas</b><small>Les blocs \`\`\`mermaid s'affichent en schéma (organigramme, planning, carte mentale…). Sans Internet, le fichier ne change pas.</small></div>${sw("mermaid")}</div>`;
-  const preview = panel.querySelector(".s-preview");
-  if (preview) preview.before(box); else panel.appendChild(box);
+  const preview = panel.querySelector("#sFocus") || panel.querySelector(".s-preview");
+  if (preview) preview.after(box); else panel.appendChild(box);
   const render = () => box.querySelectorAll("[data-rendu]").forEach((b) => { const on = !!rdPrefs[b.dataset.rendu]; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
   box.addEventListener("click", (e) => { const b = e.target.closest("[data-rendu]"); if (b) { rdSetPref(b.dataset.rendu, !rdPrefs[b.dataset.rendu]); render(); } });
   render();

@@ -224,7 +224,7 @@ function focusSettings(d) {
     <div class="s-row"><div><b>Minuteur</b><small>Pomodoro : un temps de travail puis une courte pause, et on recommence. Clic sur le minuteur pour le mettre en pause.</small></div>
       <div class="seg" id="sFocusTimer"><button data-v="off">Aucun</button><button data-v="25">25 + 5 min</button><button data-v="50">50 + 10 min</button></div></div>`;
   const preview = panel.querySelector(".s-preview");
-  if (preview) preview.before(box); else panel.appendChild(box);
+  if (preview) preview.after(box); else panel.appendChild(box);
   const render = () => {
     box.querySelectorAll("[data-focus]").forEach((b) => b.classList.toggle("on", !!focusPrefs[b.dataset.focus]));
     box.querySelectorAll("#sFocusTimer button").forEach((b) => b.classList.toggle("on", b.dataset.v === String(focusPrefs.timer)));

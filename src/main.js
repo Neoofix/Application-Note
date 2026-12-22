@@ -1492,6 +1492,7 @@ function autoLink(addSpace) {
 /* ================== Liens ================== */
 async function linkDialog(existing = null) {
   if (!state.activeId || plainMode()) return;
+  if (!el.editor.isContentEditable) { toast("Cette note est en lecture seule.", "info"); return; }
   const sel = getSelection();
   if (!existing && !(sel.rangeCount && inEditor(sel.anchorNode))) restoreSelection();
   if (!sel.rangeCount || !inEditor(sel.anchorNode)) placeCaret(el.editor, true);

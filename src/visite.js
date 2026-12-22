@@ -67,7 +67,7 @@ const TOUR_STEPS = [
   {
     target: ["#btnSettings"],
     title: "Paramètres et extensions",
-    text: "Ctrl+, ouvre les Paramètres : apparence, dossier d'enregistrement, Cloud et NAS, programmation, mises à jour… Tu peux aussi y changer la disposition, devenir bêta-testeur, importer tes coffres Obsidian ou signaler un bug. L'onglet Extensions ajoute des thèmes, Claude, les diagrammes draw.io et Excalidraw, et d'autres.",
+    text: "Ctrl+, ouvre les Paramètres : apparence, dossier d'enregistrement, Cloud et NAS, programmation, mises à jour… Tu peux aussi y changer la disposition, devenir bêta-testeur, importer tes notes (Obsidian, Notion, Evernote…) ou signaler un bug. L'onglet Extensions ajoute des thèmes, Claude, les diagrammes draw.io et Excalidraw, et d'autres.",
   },
   {
     title: "C'est parti !",
@@ -335,6 +335,10 @@ function runTour(steps, opts = {}) {
   if (tour) return tour.done;
   if (typeof closeMenu === "function") closeMenu();
   if (typeof hideTip === "function") hideTip();
+  // ce que la visite montre doit être à l'écran : ni mode focus, ni tableau Kanban, ni barre latérale masquée
+  if (typeof exitFocus === "function") exitFocus();
+  noteToFront();
+  if (typeof lay !== "undefined" && lay.sideHidden) laySetSideHidden(false);
   const root = document.createElement("div");
   root.className = "tour";
   root.innerHTML = `
