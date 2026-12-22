@@ -94,9 +94,20 @@ function extSettleCaret() {
   if (s.rangeCount) { state.lastRange = s.getRangeAt(0).cloneRange(); elOf(s.anchorNode)?.scrollIntoView({ block: "nearest" }); }
 }
 
+/** Curseur sur une ligne vide au premier niveau de la note : celle en cours si elle est vide, sinon une nouvelle, dessous. */
+function extNewLine() {
+  let top = elOf(getSelection().anchorNode);
+  while (top && top !== el.editor && top.parentElement !== el.editor) top = top.parentElement;
+  if (!top || top === el.editor) { top = el.editor.lastElementChild; if (!top) return; }
+  if (top.tagName === "DIV" && !top.className && !top.dataset.src && !top.textContent.replace(/\u200b/g, "").trim() && !top.querySelector("img")) { placeCaret(top); return; }
+  const line = emptyLine();
+  top.after(line);
+  placeCaret(line);
+}
+
 /** `notes.notes` pour une extension. */
 function extNotesApi(rt, alive) {
-  const out = (n) => ({ id: n.id, title: n.title, path: n.path || null, markdown: isMdNote(n), locked: !!n.sealed, updated: n.updated || 0 });
+  const out = (n) => ({ id: n.id, title: n.title, path: n.path || null, markdown: isMdNote(n), locked: !!n.sealed, project: inAnyProject(n), updated: n.updated || 0 });
   const format = (f) => {
     if (f === "md" || f === "markdown") return true;
     if (f === "txt") return false;
@@ -186,7 +197,11 @@ function extNotesApi(rt, alive) {
         else {
           // une note vide reçoit les blocs tels quels ; sinon, comme un collage
           const empty = !domToBlocks(el.editor).some((b) => b.kind !== "p" || (b.runs || []).length);
-          if (empty) { el.editor.replaceChildren(blocksToDom(fit)); checkEmpty(); markDirty(); } else insertBlocks(fit);
+          if (empty) { el.editor.replaceChildren(blocksToDom(fit)); checkEmpty(); markDirty(); } else {
+            // plusieurs lignes : sur une nouvelle ligne, jamais à l'intérieur d'une liste, d'une tâche ou d'un titre
+            if (fit.length > 1) extNewLine();
+            insertBlocks(fit);
+          }
         }
         extSettleCaret();
         refreshToolbarSoon();

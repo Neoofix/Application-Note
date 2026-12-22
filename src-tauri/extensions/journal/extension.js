@@ -90,7 +90,7 @@ const titreJour = (d) => (notes.settings.get("titre") === "iso" ? iso(d) : majus
 /** Note du jour gardée dans Notes (hors projet), retrouvée par son titre. */
 function noteDuJour(d, liste = notes.notes.list()) {
   const noms = [plier(longue(d)), iso(d)];
-  return liste.find((n) => noms.includes(plier(n.title))) || null;
+  return liste.find((n) => !n.project && noms.includes(plier(n.title))) || null;
 }
 const memeChemin = (a, b) => String(a || "").replace(/\\/g, "/").toLowerCase() === String(b || "").replace(/\\/g, "/").toLowerCase();
 /** Jour de la note ouverte, si c'est une note du jour. */

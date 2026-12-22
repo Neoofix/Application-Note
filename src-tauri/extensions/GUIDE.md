@@ -143,7 +143,7 @@ item.update({ text: "24:59", active: true });  // active : s'allume en couleur
 item.hide(); item.show(); item.dispose();
 ```
 
-Icônes : `timer`, `clock`, `pause`, `coffee`, `chart`, `target`, `globe`, `book`, `zap`, `type`, `flag`, `shield`, et celles de Notes :
+Icônes : `calendar`, `calendarCheck`, `timer`, `clock`, `pause`, `coffee`, `chart`, `target`, `globe`, `book`, `zap`, `type`, `flag`, `shield`, et celles de Notes :
 `check`, `info`, `alert`, `play`, `stop`, `code`, `terminal`, `folder`, `fileText`, `sparkle`, `heart`, `puzzle`,
 `rocket`, `bell`, `sun`, `moon`, `keyboard`, `link`, `graph`, `box`, `sliders`, `gear`, `search`, `refresh`…
 
@@ -251,6 +251,7 @@ notes.on("open", (note) => { /* note.id, note.title, note.path, note.ext */ });
 | `change` | on tape dans la note (regroupé : 350 ms après la dernière touche) | `{ id, title, path, ext }` |
 | `project` | un projet (dossier) est ouvert | le chemin du dossier |
 | `settings` | un réglage de l'extension change | `(id, valeur)` |
+| `start` | Notes vient de démarrer et sa première note est affichée (une seule fois, jamais quand on active l'extension) | `{ opened, first }` : un fichier a été ouvert avec Notes ; premier lancement de cette version |
 
 `notes.on` renvoie `{ dispose() }`. `notes.onDeactivate(fonction)` est une autre façon d'écrire `deactivate`.
 
@@ -258,7 +259,7 @@ notes.on("open", (note) => { /* note.id, note.title, note.path, note.ext */ });
 
 | Fonction | Rôle |
 | --- | --- |
-| `note()` | `{ id, title, path, ext, code, markdown }` ou `null`. `code` : fichier de code / texte brut. |
+| `note()` | `{ id, title, path, ext, code, markdown, locked, readonly }` ou `null`. `code` : fichier de code / texte brut ; `locked` : note verrouillée par un mot de passe ; `readonly` : lecture seule. |
 | `getText()` | Tout le texte de la note (sans la mise en forme). |
 | `getSelection()` | Le texte sélectionné (`""` si rien). |
 | `insert(texte)` | Écrit à la place du curseur (ou de la sélection). |
@@ -268,6 +269,33 @@ notes.on("open", (note) => { /* note.id, note.title, note.path, note.ext */ });
 Les commandes lancées depuis la palette travaillent sur la sélection d'avant l'ouverture de la palette.
 Pour un fichier ouvert dans l'éditeur d'une extension (`notes.editors`), `getText` / `setText` lisent et
 remplacent le texte du fichier (l'éditeur est rouvert avec le nouveau texte) ; `insert` est refusé.
+
+### Les notes et leur mise en forme : notes.notes
+
+Pour créer, ouvrir ou remplir des notes **avec leur mise en forme**. Le contenu d'une note est une liste de
+**blocs** : `{ kind: "p" | "ul" | "ol" | "task" | "table", align, runs, checked, rows, header }`, où `runs` sont des
+morceaux de texte `{ text, b, i, u, color, size, font, link }`. Le plus simple est de partir de Markdown :
+
+```js
+const blocs = await notes.notes.parse(`# Courses\n\n- [ ] Lait${notes.notes.CARET}\n- [ ] Pain`);
+await notes.notes.create({ title: "Courses", blocks: blocs });   // le curseur est placé après « Lait »
+```
+
+| Fonction | Rôle |
+| --- | --- |
+| `list()` | Les notes de Notes : `[{ id, title, path, markdown, locked, project, updated }]` (`project` : elle fait partie d'un projet). Jamais leur contenu. |
+| `open(id)` | Affiche une note. |
+| `create({ title, blocks, markdown, focus })` | Nouvelle note hors projet, affichée. Aucun fichier n'est créé avant « Enregistrer ». `markdown` : `true` / `false` (sinon le réglage de l'utilisateur). |
+| `createFile(chemin, { blocks, eol, focus })` | Crée un fichier `.md` ou `.txt` (et ses dossiers) et l'ouvre. Refusé s'il existe déjà. `eol` : `"crlf"` (défaut) ou `"lf"` (coffre Obsidian). |
+| `blocks()` | Blocs de la note ouverte (`null` : fichier de code). Refusé pour une note verrouillée. |
+| `insert(blocs)` | Insère des blocs à la place du curseur (dans une note vide : ils la remplissent). |
+| `parse(texte, format)` | Texte → blocs. `format` : `"md"` (défaut) ou `"txt"` (format de Notes avec ses marqueurs, qui garde aussi les couleurs, tailles et alignements). |
+| `format(blocs, format)` | Blocs → texte, dans l'autre sens. |
+| `preview(élément, blocs)` | Affiche des blocs dans un élément de ta fenêtre ou de ton panneau, comme dans l'éditeur. |
+| `CARET` | Caractère à mettre dans le texte d'un bloc : le curseur ira là. Il n'est jamais enregistré. |
+
+Dans une note en Markdown, ce que le Markdown ne sait pas garder (couleurs, alignement…) est retiré. Les images
+ne sont pas insérées. Toutes ces fonctions sont asynchrones, sauf `list`, `blocks` et `preview`.
 
 ### Éditeur de fichiers : notes.editors
 
@@ -336,6 +364,7 @@ ed.dispose();                          // retire l'éditeur (fait tout seul quan
 | `prompt(texte, { title, value, placeholder, type })` | le texte tapé, ou `null` (Annuler) |
 | `pick(liste, { placeholder, value, preview })` | l'élément choisi, ou `null`. Liste de textes, ou d'objets `{ label, description, value }` (renvoie `value`). `value` : élément sélectionné à l'ouverture ; `preview(valeur)` : appelée chaque fois que la sélection change (↑ ↓, recherche), pour un aperçu en direct. |
 | `ask({ title, text, fields })` | plusieurs champs d'un coup : `fields` = `[{ id, label, value, placeholder, options }]` ; renvoie `{ id: valeur }` ou `null` |
+| `dialog({ title, width, render, actions, focus, validate })` | une fenêtre que tu remplis : `render(el, fermer)`. `actions` = `[{ label, value, primary, danger }]` (les boutons du bas) ; renvoie la `value` du bouton cliqué, celle de `fermer(value)`, ou `null` (Annuler, Échap). `focus` : sélecteur CSS du champ actif au départ ; `validate(value)` : `false` empêche de fermer. Une fenêtre à la fois : attends sa réponse avant d'en ouvrir une autre. |
 | `pickFolder(titre)` | le chemin d'un dossier, ou `null` |
 | `addStyle(css)` | ajoute une feuille de style à Notes ; renvoie `{ update(css), dispose() }`. Retirée toute seule quand l'extension s'arrête. |
 
@@ -389,6 +418,7 @@ Le code de la page peut aussi écouter l'évènement `notes-theme` de `window` (
 | Fonction | Rôle |
 | --- | --- |
 | `root()` | Dossier du projet ouvert, ou `null`. |
+| `shown()` | Pareil, mais `null` si l'onglet Projets n'est pas affiché (là où « Nouvelle note » créerait un fichier). |
 | `open(chemin)` | Ouvre un fichier dans Notes. |
 | `refresh()` | Actualise l'arborescence du projet. |
 | `run(ligne, { cwd, tools })` | Lance une ligne de commande dans la console de Notes (dans le projet). Renvoie le code de sortie (`0` = réussi). `tools` : outils nécessaires, ex. `["java", "maven"]`. |
@@ -444,6 +474,19 @@ et `v.paquet`. Il renvoie `{ "chemin/du/fichier": "contenu" }`. `open` : fichier
 `.notes/projet.json` donne les commandes du bouton **Lancer le projet** (F6).
 Un modèle sans code (des notes et des dossiers) peut ajouter `group: "notes"` : il est alors rangé dans la
 section « Notes et organisation » de la fenêtre « Nouveau projet » (sinon : « Programmation »).
+
+**Modèle de note** : `addNote` ajoute une ligne à la fenêtre « Nouvelle note » (section « Modèles de note »).
+
+```js
+notes.templates.addNote({
+  id: "courses", name: "Liste de courses", description: "Par rayon", icon: "fileText", color: "#e0607e",
+  async create({ name, dir }) {   // dir : dossier du projet (et name : le nom tapé), ou null hors projet
+    const blocks = await notes.notes.parse("- [ ] ");
+    if (dir) await notes.notes.createFile(notes.fs.join(dir, `${name}.md`), { blocks });
+    else await notes.notes.create({ title: "Courses", blocks });
+  },
+});
+```
 
 ### Outils à télécharger : notes.tools
 
@@ -546,6 +589,8 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
   (`fetch` + flux), sélection et insertion dans la note, stockage d'une clé, `deactivate`.
 - **Excalidraw** : éditeur pour un type de fichier (`notes.editors`), bibliothèque chargée depuis un CDN
   dans une `<iframe>` isolée qui parle avec l'extension par `postMessage`, commandes, `notes.fs`.
+- **Note du jour et modèles** : notes et blocs (`notes.notes`), fenêtres (`notes.ui.dialog`), modèles dans
+  « Nouvelle note » (`notes.templates.addNote`), panneau, évènement `start`, fichiers du projet.
 - **draw.io** : éditeur de fichiers (`notes.editors`) dans une `<iframe>` avec `postMessage`, thème suivi,
   message hors connexion, export d'images (`notes.fs.writeBytes`).
 

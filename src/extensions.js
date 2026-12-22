@@ -974,6 +974,7 @@ function makeApi(rt) {
     /** Dossier du projet si l'onglet Projets est affiché, sinon null (là où irait une « Nouvelle note »). */
     shown: () => (state.settings.tab === "projet" && state.settings.project) || null,
     async open(path) {
+      await flush(); // les dernières lettres tapées sont enregistrées avant de changer de note
       const n = await invoke("open_path_cmd", { path });
       await openNoteQuiet(n);
       return n ? { id: n.id, title: n.title, path: n.path || null } : null;

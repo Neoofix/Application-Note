@@ -89,7 +89,7 @@ function pickType({ title = "Nouvelle note", current = null, dir = null } = {}) 
         idx = Math.max(0, items.findIndex((t) => t.ext === current));
         if (f) idx = 0;
         const row = (t, i) => `<button class="tp-item${t.ext === current ? " current" : ""}" data-i="${i}">${typeBadge(t)}<span class="tp-name">${esc(t.name)}</span><span class="tp-desc">${esc(t.desc)}</span></button>`;
-        list.innerHTML = (top.length ? `<div class="tp-sec">Les plus utilisés</div><div class="tp-grid">${top.map(row).join("")}</div>${models.length ? `<div class="tp-sec">Modèles de note</div><div class="tp-rows">${models.map((t) => row(t, items.indexOf(t))).join("")}</div>` : ""}<div class="tp-sec">Tous les types</div>` : "")
+        list.innerHTML = (top.length ? `<div class="tp-sec">Les plus utilisés</div><div class="tp-grid">${top.map(row).join("")}</div>${models.length ? `<div class="tp-sec">Modèles de note</div><div class="tp-rows" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${models.map((t) => row(t, items.indexOf(t))).join("")}</div>` : ""}<div class="tp-sec">Tous les types</div>` : "")
           + `<div class="tp-rows">${(top.length ? rest : items).map((t) => row(t, items.indexOf(t))).join("")}</div>`
           + (items.length ? "" : `<div class="tp-none">Aucun type ne correspond.</div>`);
         mark();
