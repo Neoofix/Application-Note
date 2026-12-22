@@ -841,7 +841,7 @@ function makeApi(rt) {
       if (opts.key) {
         const k = extNormKey(opts.key);
         if (!k) rt.warnings.push(`Raccourci « ${opts.key} » illisible (ex. : Ctrl+Alt+P).`);
-        else if (EXT_RESERVED_KEYS.has(k)) rt.warnings.push(`Raccourci ${extKeyLabel(k)} déjà utilisé par Notes : ignoré.`);
+        else if (EXT_RESERVED_KEYS.has(k) || (typeof pkBuiltinKey === "function" && pkBuiltinKey(k))) rt.warnings.push(`Raccourci ${extKeyLabel(k)} déjà utilisé par Notes : ignoré.`);
         else if (!/^(ctrl|alt)\+|^f([1-9]|1[0-2])$|^(ctrl|alt|shift)\+.*f([1-9]|1[0-2])$/.test(k)) rt.warnings.push(`Raccourci ${extKeyLabel(k)} ignoré : il faut Ctrl ou Alt (ou une touche F1…F12).`);
         else if (exts.keys.has(k)) rt.warnings.push(`Raccourci ${extKeyLabel(k)} déjà pris par une autre extension : ignoré.`);
         else key = k;

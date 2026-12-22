@@ -585,6 +585,11 @@ function pkActions() {
   }
   return out;
 }
+/** Combinaison déjà prise par Notes (rappels, verrou, tags, dictée…) : une extension ne peut pas la reprendre. */
+function pkBuiltinKey(key) {
+  const combo = pkParse(key);
+  return !!combo && (PK_KNOWN.has(combo) || BUILTIN_COMMANDS.some(([, title]) => pkTitle(title).combo === combo));
+}
 /** Ligne de l'aide : « Ctrl + B / I / U » -> [ctrl+b, ctrl+i, ctrl+u]. */
 function pkRowCombos(text) {
   const parts = String(text).split(" / ");

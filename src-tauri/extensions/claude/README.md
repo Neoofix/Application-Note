@@ -59,7 +59,7 @@ ou utilise **Dans mon navigateur** pour ouvrir claude.ai dans ton navigateur hab
 | --- | --- |
 | Claude : ouvrir le panneau | Ouvre ou ferme le panneau (**Ctrl+Alt+C**) |
 | Claude : améliorer la sélection | Orthographe, clarté, style ; puis « Remplacer la sélection » (**Ctrl+Alt+A**) |
-| Claude : résumer la note | Les points clés de la note ouverte (**Ctrl+Alt+R**) |
+| Claude : résumer la note | Les points clés de la note ouverte (**Ctrl+Alt+Q**) |
 | Claude : expliquer le code | Le fichier de code ouvert, ou le passage sélectionné (**Ctrl+Alt+X**) |
 | Claude : corriger l'erreur | Le fichier de code + la sortie de la console d'exécution, si elle est ouverte |
 | Claude : ouvrir claude.ai | claude.ai dans une fenêtre à part |
