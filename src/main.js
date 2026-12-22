@@ -550,8 +550,10 @@ function renderFileChip() {
     el.btnSave.dataset.tip = `Enregistrer en .${ext} ${saveDest()} (Ctrl+S)`;
   }
 }
-let saveHideTimer;
+let saveHideTimer, saveKind = null;
 function setSave(kind) {
+  if (kind === "pending" && saveKind === kind) return; // à chaque touche : rien à redessiner
+  saveKind = kind;
   const s = el.saveState;
   clearTimeout(saveHideTimer);
   s.className = "save-state" + (kind ? " show " + kind : "");
@@ -560,8 +562,11 @@ function setSave(kind) {
   if (kind === "saved") saveHideTimer = setTimeout(() => s.classList.remove("show"), 1800);
 }
 function checkEmpty() {
-  const empty = el.editor.textContent.replace(/​/g, "") === "" && !el.editor.querySelector("li, table, .img-block, .task");
-  el.editor.classList.toggle("is-empty", empty);
+  // s'arrête au premier texte trouvé : appelé à chaque touche, même dans une très longue note
+  const w = document.createTreeWalker(el.editor, NodeFilter.SHOW_TEXT);
+  let empty = true;
+  for (let t = w.nextNode(); t && empty; t = w.nextNode()) empty = /^​*$/.test(t.data);
+  el.editor.classList.toggle("is-empty", empty && !el.editor.querySelector("li, table, .img-block, .task"));
 }
 /** Note normale : éditeur avec mise en forme. Fichier de code ou texte brut : éditeur de code. */
 function applyMode() {
@@ -1205,7 +1210,8 @@ el.editor.addEventListener("beforeinput", (e) => {
 });
 el.editor.addEventListener("keydown", onEditorKey);
 el.editor.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== el.editor) hideWikiPop(); }, 100));
-el.editor.addEventListener("keyup", refreshToolbarSoon);
+// une lettre tapée déplace le curseur : `selectionchange` s'en est déjà chargé
+el.editor.addEventListener("keyup", (e) => { if (e.key.length > 1 || e.ctrlKey || e.metaKey || e.altKey) refreshToolbarSoon(); });
 el.editor.addEventListener("mouseup", refreshToolbarSoon);
 el.title.addEventListener("input", () => {
   const n = active();
