@@ -6,18 +6,36 @@
 const nombre = (n) => n.toLocaleString("fr-FR");
 const pluriel = (n, mot) => `${nombre(n)} ${mot}${n > 1 ? "s" : ""}`;
 
+const MOTS = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
+/** Nombre de caractères (un émoji = un seul), sans les fins de ligne. */
+function caracteres(texte) {
+  let n = 0;
+  for (let i = 0; i < texte.length; i++) {
+    const c = texte.charCodeAt(i);
+    if (c === 10) continue;
+    n++;
+    if (c >= 0xd800 && c < 0xdc00) { const d = texte.charCodeAt(i + 1); if (d >= 0xdc00 && d < 0xe000) i++; }
+  }
+  return n;
+}
+/** Pour la barre du haut : appelé pendant la frappe, donc seulement ce qui s'y affiche. */
+const compter = (texte) => ({ mots: (texte.match(MOTS) || []).length, caracteres: caracteres(texte) });
+
 /** Mots, caractères, phrases… d'un texte. */
-function compter(texte) {
-  const mots = texte.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || [];
+function detailler(texte) {
+  const mots = texte.match(MOTS) || [];
   const lignes = texte ? texte.split("\n") : [];
+  // phrase = un bout de ligne qui contient un mot et finit par . ! ? ou … (découpé, jamais une seule grande
+  // expression régulière : sur une longue ligne sans point, elle bloquait Notes pendant des secondes)
+  const phrases = lignes.reduce((n, l) => n + l.split(/[.!?…]+/).slice(0, -1).filter((p) => /[\p{L}\p{N}]/u.test(p)).length, 0);
   return {
     mots: mots.length,
     liste: mots,
-    caracteres: [...texte.replace(/\n/g, "")].length,
+    caracteres: caracteres(texte),
     sansEspaces: [...texte.replace(/\s/g, "")].length,
     lignes: lignes.length,
     paragraphes: lignes.filter((l) => l.trim()).length,
-    phrases: (texte.match(/[^.!?…\n]*[\p{L}\p{N}][^.!?…\n]*[.!?…]+/gu) || []).length || (mots.length ? 1 : 0),
+    phrases: phrases || (mots.length ? 1 : 0),
   };
 }
 
@@ -52,7 +70,6 @@ function ajouterAujourdhui(n) {
 /* ---------- barre d'état ---------- */
 const item = notes.statusBar.add({ icon: "chart", priority: 5, onClick: () => notes.commands.run("details") });
 let derniere = { id: null, mots: 0 };
-let stats = null;
 
 function compte() {
   const note = notes.editor.note();
@@ -62,9 +79,8 @@ function compte() {
 
 function maj(raison) {
   const c = compte();
-  if (!c) { item.hide(); stats = null; derniere = { id: null, mots: 0 }; return; }
+  if (!c) { item.hide(); derniere = { id: null, mots: 0 }; return; }
   const { note, s } = c;
-  stats = c;
   // seuls les mots tapés dans la même note comptent pour la journée
   if (raison === "change" && derniere.id === note.id && s.mots > derniere.mots) ajouterAujourdhui(s.mots - derniere.mots);
   derniere = { id: note.id, mots: s.mots };
@@ -116,9 +132,9 @@ function frequents(liste) {
 
 /* ---------- commandes ---------- */
 notes.commands.register("details", "Statistiques : détails de la note", () => {
-  const c = compte() || (notes.editor.note() ? { note: notes.editor.note(), s: compter(notes.editor.getText()) } : null);
-  if (!c) { notes.toast("Ouvre d'abord une note.", "info"); return; }
-  const { s, note } = c;
+  const note = notes.editor.note();
+  if (!note) { notes.toast("Ouvre d'abord une note.", "info"); return; }
+  const s = detailler(notes.editor.getText());
   const vitesse = notes.settings.get("vitesse");
   const j = aujourdhui();
   const objJour = notes.settings.get("objectifJour");

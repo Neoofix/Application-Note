@@ -1,7 +1,7 @@
 {
   "id": "neoofix.statistiques",
   "name": "Statistiques d'écriture",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Neoofix",
   "description": "Compte les mots, les caractères et le temps de lecture de la note ouverte, dans la barre du haut. Objectif de mots par note et objectif de mots écrits par jour.",
   "main": "extension.js",
