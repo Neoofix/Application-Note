@@ -8,6 +8,8 @@
   .toolbar.md .group + .group { margin-left: 2px; padding-left: 3px; }
 }
 
+@container outils (max-width: 560px) { .toolbar.md .tb:not(#btnMd) { width: 26px; } }
+
 /* texte d'origine caché : la première ligne (le texte nu) à une taille nulle, le reste retiré */
 .editor .rd-on::first-line { font-size: 0; line-height: 0; }
 .editor .rd-on > :not(.rd-view) { display: none; }

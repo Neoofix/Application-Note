@@ -107,7 +107,7 @@ svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none
 }
 .search svg.ic { width: 16px; height: 16px; }
 .search:focus-within { border-color: var(--accent); background: var(--surface); }
-.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
+.search input { text-overflow: ellipsis; flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
 .search input::placeholder { color: var(--faint); }
 
 .list-head { padding: 16px 10px 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
@@ -195,7 +195,7 @@ svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none
 .chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.linked { border-style: solid; border-color: transparent; background: var(--accent-soft); color: var(--text); cursor: pointer; }
 .chip.linked svg.ic { color: var(--accent-text); }
-.chip.linked .where { color: var(--muted); white-space: nowrap; flex: 0 .3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chip.linked .where { color: var(--muted); white-space: nowrap; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chip.linked:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .chip[hidden] { display: none; }
 
@@ -778,16 +778,17 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .side-tabs button.on svg.ic { color: var(--accent-text); }
 .side-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 
-.proj-head { display: flex; align-items: center; gap: 4px; padding: 12px 2px 6px 4px; }
+/* le nom du projet reste lisible : s'il ne tient pas à côté des boutons, ceux-ci passent dessous */
+.proj-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 12px 2px 6px 4px; }
 .proj-name {
-  display: inline-flex; align-items: center; gap: 7px; flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: 9px;
+  display: inline-flex; align-items: center; gap: 7px; flex: 1 0 auto; max-width: 100%; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: 9px;
   background: transparent; color: var(--text); font-weight: 700; font-size: 13.5px; text-align: left;
 }
 .proj-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proj-name svg.ic { width: 16px; height: 16px; color: var(--accent-text); }
+.proj-name svg.ic { flex: none; width: 16px; height: 16px; color: var(--accent-text); }
 .proj-name .chev { width: 13px; height: 13px; color: var(--muted); }
 .proj-name:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
-.proj-actions { display: flex; gap: 1px; }
+.proj-actions { display: flex; gap: 1px; margin-left: auto; }
 .mini-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); transition: background .15s var(--ease), color .15s var(--ease); }
 .mini-btn svg.ic { width: 16px; height: 16px; }
 .mini-btn:hover { background: var(--surface-2); color: var(--text); }
