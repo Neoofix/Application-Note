@@ -2,6 +2,8 @@
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
+// raccourcis choisis par l'utilisateur (perso.js) : enregistré en premier pour passer avant tous les autres
+window.addEventListener("keydown", (e) => { if (typeof persoKeydown === "function") persoKeydown(e); }, true);
 
 /* ================== Icônes ================== */
 const ICONS = {
@@ -417,6 +419,8 @@ function blocksToDom(blocks) {
 }
 
 /* ================== Liste des notes ================== */
+/** Date d'une note : « il y a 2 h » ou date complète (perso.js). */
+const noteDate = (ms) => (typeof persoDate === "function" ? persoDate(ms) : relTime(ms));
 function buildCard(n) {
   const li = document.createElement("li");
   li.className = "card";
@@ -430,8 +434,8 @@ function fillCard(li, n) {
   li.querySelector(".c-title").textContent = n.title.trim() || "Sans titre";
   // fichier ouvert par l'éditeur d'une extension (diagramme…) : son nom plutôt que le texte brut (XML…)
   const ed = isPlainNote(n) && typeof extEditorByExt === "function" ? extEditorByExt(noteExt(n)) : null;
-  li.querySelector(".c-prev").textContent = ed ? ed.label : plain(n.blocks).slice(0, 140) || "Aucun contenu";
-  li.querySelector(".c-date").textContent = relTime(n.updated);
+  li.querySelector(".c-prev").textContent = ed ? ed.label : plain(n.blocks).slice(0, 240) || "Aucun contenu";
+  li.querySelector(".c-date").textContent = noteDate(n.updated);
   const foot = li.querySelector(".c-foot");
   let badge = foot.querySelector(".c-file");
   const ext = n.path ? extOf(n.path) || "fichier" : n.ext;
@@ -1913,7 +1917,7 @@ document.addEventListener("pointerover", (e) => {
   tipTarget = t;
   tipTimer = setTimeout(() => {
     const tip = el.tooltip;
-    tip.textContent = t.dataset.tip;
+    tip.textContent = typeof persoKeyText === "function" ? persoKeyText(t.dataset.tip) : t.dataset.tip;
     tip.style.whiteSpace = "pre-line";
     const r = t.getBoundingClientRect();
     tip.style.left = "0px"; tip.style.top = "0px";
@@ -2140,6 +2144,9 @@ const SHORTCUTS = [
   ["# puis espace", "Titre"], ["[[", "Relier une autre note"], ["Ctrl + Maj + F", "Rechercher dans le projet"], ["Ctrl + Maj + P", "Palette de commandes"], ["F6", "Lancer le projet"], ["Maj + F5 / F6", "Lancer dans une fenêtre de console"],
 ];
 
+/** Raccourcis à afficher : ceux choisis par l'utilisateur à la place de ceux d'origine (perso.js). */
+const shortcutRows = () => (typeof persoShortcuts === "function" ? persoShortcuts() : SHORTCUTS);
+
 let settingsPanel = null;
 function switchHtml(key) {
   return `<button class="switch" role="switch" data-key="${key}"><span class="knob"></span></button>`;
@@ -2178,7 +2185,7 @@ function openSettings(tab = "general") {
         <div class="s-row"><div><b>Correcteur d'orthographe</b><small>Souligne les fautes pendant que tu écris.</small></div>${switchHtml("spellcheck")}</div>
         <div class="s-row"><div><b>Nouvelles notes en Markdown</b><small>Les notes .txt sont écrites en Markdown (# titre, **gras**, - liste…) au lieu du format de Notes. Moins d'options, mais lisible partout. Chaque note peut changer avec le bouton M↓.</small></div>${switchHtml("markdown")}</div>
         <h4>${svg("keyboard")} Raccourcis</h4>
-        <div class="keys">${SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join("")}</div>
+        <div class="keys">${shortcutRows().map(([k, d]) => `<div class="key-row"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join("")}</div>
       </section>
 
       <section data-panel="look">
@@ -2548,7 +2555,7 @@ setInterval(() => {
   // rafraîchit les « il y a 5 min »
   el.notes.querySelectorAll(".card").forEach((li) => {
     const n = state.notes.find((x) => x.id === +li.dataset.id);
-    if (n) li.querySelector(".c-date").textContent = relTime(n.updated);
+    if (n) li.querySelector(".c-date").textContent = noteDate(n.updated);
   });
   renderMeta();
 }, 30000);
@@ -2567,6 +2574,7 @@ async function start() {
   state.settings = { ...state.settings, ...boot.settings };
   state.version = boot.version || "";
   state.desktop = boot.desktop || null;
+  if (typeof persoStart === "function") persoStart();
   applySettings();
   applyTheme(false);
   renderConfirmBtn();
@@ -2576,7 +2584,9 @@ async function start() {
   if (typeof initProjects === "function") initProjects();
   renderList(true);
   // sans fichier passé au lancement : la note de l'onglet actif au dernier lancement (onglets.js)
-  const first = boot.opened ?? ((typeof tabsStartNote === "function" && tabsStartNote()) || (state.notes.find((n) => !inAnyProject(n)) || state.notes[0] || {}).id);
+  const auto = (typeof tabsStartNote === "function" && tabsStartNote()) || (state.notes.find((n) => !inAnyProject(n)) || state.notes[0] || {}).id;
+  // réglage « Au démarrage » (perso.js) : dernière note, écran vide ou nouvelle note
+  const first = boot.opened ?? (typeof persoStartNote === "function" ? await persoStartNote(auto, boot) : auto);
   if (first) await selectNote(first, false);
   else showEditor(false);
   invoke("app_ready");

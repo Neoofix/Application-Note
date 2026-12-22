@@ -1553,7 +1553,8 @@ const BUILTIN_COMMANDS = [
 
 function allCommands() {
   const base = BUILTIN_COMMANDS.map(([id, title, run]) => ({ id: "notes." + id, title, run, from: "" }));
-  return [...base, ...exts.commands.values()];
+  const all = [...base, ...exts.commands.values()];
+  return typeof persoCommands === "function" ? persoCommands(all) : all; // raccourcis choisis (perso.js)
 }
 function runCommand(id) {
   const c = allCommands().find((x) => x.id === id);
