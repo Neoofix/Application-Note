@@ -1409,6 +1409,8 @@ fn place_note(
     if n.sealed.is_some() {
         n.blocks.clear();
     }
+    // comme à chaque enregistrement : pas de lien javascript: venu d'une sauvegarde fabriquée
+    crate::txt::sanitize_blocks(&mut n.blocks);
     // copie du document d'origine : toujours dans le dossier de Notes de cet ordinateur
     n.original = n.original.as_deref().and_then(|o| o.rsplit(['/', '\\']).next()).and_then(|name| {
         let name = safe_parts(name)?.pop()?;
@@ -1768,6 +1770,8 @@ mod tests {
         let t = tmp("ajouter");
         let (store, _, projet) = sample(&t.0);
         let app = t.0.join("appli");
+        // sauvegarde fabriquée : lien qui lancerait du code
+        store.lock().unwrap().data.notes.iter_mut().find(|n| n.title == "Sans fichier").unwrap().blocks[0].runs[0].link = Some("javascript:alert(1)".into());
         let d = go(&store).unwrap();
         // rien ne manque
         let p = preview(&store, Path::new(&d.file)).unwrap();
@@ -1802,6 +1806,7 @@ mod tests {
             assert_eq!(plain(s.data.notes.iter().find(|n| n.id == ids["Sans fichier"]).unwrap()), "changé");
             let copy = get("Sans fichier (sauvegarde du ");
             assert_eq!(plain(copy), "bonjour");
+            assert!(copy.blocks.iter().all(|b| b.runs.iter().all(|r| r.link.is_none())));
             assert_ne!(copy.id, ids["Sans fichier"]);
             assert_eq!(fs::read(images::pending_dir(&app, copy.id).join("images/chat.png")).unwrap(), PNG);
             let set: HashSet<u64> = s.data.notes.iter().map(|n| n.id).collect();
