@@ -230,6 +230,10 @@ pub fn now_ms() -> i64 {
 /// Racine du disque, du partage réseau ou de la clé qui contient `path` (None : disque du système).
 fn volume_root(path: &Path) -> Option<PathBuf> {
     let parts: Vec<Component> = path.components().collect();
+    #[cfg(test)]
+    if let Some(i) = parts.iter().position(|c| c.as_os_str() == "disque-essai") {
+        return Some(parts.iter().take(i + 1).collect());
+    }
     if let Some(Component::Prefix(_)) = parts.first() {
         return Some(parts.iter().take(2).collect());
     }
@@ -241,10 +245,6 @@ fn volume_root(path: &Path) -> Option<PathBuf> {
         .map(|(_, n)| *n);
     if let Some(i) = parts.iter().position(|c| c.as_os_str() == "gvfs") {
         depth = Some(i + 2);
-    }
-    #[cfg(test)]
-    if let Some(i) = parts.iter().position(|c| c.as_os_str() == "disque-essai") {
-        depth = Some(i + 1);
     }
     depth.filter(|n| parts.len() > *n).map(|n| parts.iter().take(n).collect())
 }
@@ -530,6 +530,12 @@ impl Store {
         for n in old {
             let _ = fs::remove_dir_all(dir.join("originaux").join(n.id.to_string()));
             let _ = fs::remove_dir_all(crate::images::pending_dir(&dir, n.id));
+        }
+        // adresses réseau des versions d'avant (`\\?\UNC\nas\…`) : écrites comme celles des projets
+        for n in data.notes.iter_mut().chain(&mut data.trash) {
+            if let Some(p) = n.path.take() {
+                n.path = Some(simplify_path(PathBuf::from(p)).to_string_lossy().into_owned());
+            }
         }
         Store { dir, data, recovered, conflict: None, keys: HashMap::new() }
     }
@@ -1055,13 +1061,17 @@ impl Store {
     /// Ouvre un fichier : s'il est déjà lié à une note, la recharge ; sinon crée une note liée.
     pub fn open_file(&mut self, path: &Path) -> Result<Note, String> {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let path = fs::canonicalize(path).map(simplify_path).unwrap_or_else(|_| path.to_path_buf());
+        let real = fs::canonicalize(path).map(simplify_path).unwrap_or_else(|_| path.to_path_buf());
+        let path = kept_path(path, &real);
         if let Some(n) = self
             .data
             .notes
             .iter_mut()
-            .find(|n| n.path.as_deref().is_some_and(|p| same_path(Path::new(p), &path)))
+            .find(|n| n.path.as_deref().map(Path::new).is_some_and(|p| same_path(p, &path) || same_path(p, &real)))
         {
+            if path != real {
+                n.path = Some(path.to_string_lossy().into_owned());
+            }
             n.synced = None;
             let id = n.id;
             return self.refresh_from_disk(id);
@@ -1341,13 +1351,25 @@ pub fn starter_blocks(ext: &str) -> Vec<Block> {
     }
 }
 
-/// `\\?\C:\...` (canonicalize sous Windows) -> `C:\...`
+/// `\\?\C:\...` (canonicalize sous Windows) -> `C:\...` ; `\\?\UNC\nas\notes` -> `\\nas\notes`
 fn simplify_path(p: PathBuf) -> PathBuf {
     let s = p.to_string_lossy();
-    match s.strip_prefix(r"\\?\") {
-        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
-        _ => p,
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
     }
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => p,
+    }
+}
+
+/// Adresse gardée pour un fichier : la vraie, sauf pour un lecteur réseau (`Z:\...`), dont la vraie
+/// adresse (`\\nas\...`) ne serait plus dans le dossier du projet ouvert.
+fn kept_path(given: &Path, real: &Path) -> PathBuf {
+    let g = given.to_string_lossy();
+    let drive = g.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && g.as_bytes().get(1) == Some(&b':');
+    let plain = !g.split(['/', '\\']).any(|c| c == ".." || c == ".");
+    if drive && plain && real.to_string_lossy().starts_with(r"\\") { given.to_path_buf() } else { real.to_path_buf() }
 }
 
 /// Écrit la note dans `path`, en renommant le fichier si le titre a changé.
@@ -1475,7 +1497,8 @@ mod tests {
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("notes-test-{name}-{}-{}", std::process::id(), now_ms()));
         fs::create_dir_all(&d).unwrap();
-        d
+        // sous Windows, le dossier temporaire peut être donné en nom court (RUNNER~1)
+        fs::canonicalize(&d).map(simplify_path).unwrap()
     }
 
     fn para(t: &str, b: bool) -> Block {
@@ -2034,6 +2057,30 @@ mod tests {
         for w in [&b"Mot de passe du coffre"[..], b"coffre", b"1234-ABCD"] {
             assert!(!bytes.windows(w.len()).any(|x| x == w), "texte en clair trouvé : {}", String::from_utf8_lossy(w));
         }
+    }
+
+    /// Fichiers d'un NAS : même adresse que le projet ouvert, par `\\nas` ou par un lecteur `Z:`.
+    #[test]
+    fn adresses_reseau() {
+        let s = |p: &str| simplify_path(PathBuf::from(p)).to_string_lossy().into_owned();
+        assert_eq!(s(r"\\?\C:\Notes\a.md"), r"C:\Notes\a.md");
+        assert_eq!(s(r"\\?\UNC\nas\notes\a.md"), r"\\nas\notes\a.md");
+        assert_eq!(s(r"\\nas\notes\a.md"), r"\\nas\notes\a.md");
+        let k = |g: &str, r: &str| kept_path(Path::new(g), Path::new(r)).to_string_lossy().into_owned();
+        assert_eq!(k(r"Z:\Notes\a.md", r"\\nas\notes\Notes\a.md"), r"Z:\Notes\a.md");
+        assert_eq!(k(r"\\nas\notes\a.md", r"\\nas\notes\a.md"), r"\\nas\notes\a.md");
+        assert_eq!(k(r"C:\PROGRA~1\a.md", r"C:\Program Files\a.md"), r"C:\Program Files\a.md");
+        assert_eq!(k(r"Z:\Notes\..\a.md", r"\\nas\notes\a.md"), r"\\nas\notes\a.md");
+
+        // notes d'une version d'avant : l'adresse est remise au propre au lancement
+        let dir = tmp("reseau");
+        let mut st = Store::load(dir.join("data"));
+        let id = st.create(None).id;
+        st.find_mut(id).unwrap().path = Some(r"\\?\UNC\nas\notes\a.md".into());
+        st.save().unwrap();
+        let st = Store::load(dir.join("data"));
+        assert_eq!(st.data.notes[0].path.as_deref(), Some(r"\\nas\notes\a.md"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Clé retirée ou NAS éteint : la note garde son fichier, et l'écrit quand le disque revient.
