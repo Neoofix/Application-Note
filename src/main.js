@@ -729,6 +729,7 @@ async function newNote() {
   await flush();
   const t = await pickType({ title: "Nouvelle note" });
   if (!t) return;
+  if (t.template) return void t.template.create({ name: t.name, dir: t.project ? t.dir : null });
   if (t.project) return projectNewFile(t);
   await createNote(t.ext === "txt" ? null : t.ext);
 }
@@ -2001,7 +2002,8 @@ function modal({ title, text, html, check, actions, className = "", build, focus
     back.addEventListener("mousedown", (e) => { if (e.target === back) done(actions[0].value); });
     const onKey = (e) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(actions[0].value); }
-      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); (primary || row.lastChild).click(); }
+      // une zone de texte garde son retour à la ligne, un bouton d'une fenêtre d'extension son clic
+      if (e.key === "Enter" && !(e.target.closest && e.target.closest("textarea, .ext-dialog-body button"))) { e.preventDefault(); e.stopPropagation(); (primary || row.lastChild).click(); }
     };
     document.addEventListener("keydown", onKey, true);
     el.modalRoot.appendChild(back);
@@ -2580,6 +2582,8 @@ async function start() {
   if (first) await selectNote(first, false);
   else showEditor(false);
   invoke("app_ready");
+  // les extensions peuvent agir une fois Notes prête (ex. ouvrir la note du jour) ; opened : un fichier a été ouvert avec Notes
+  if (typeof emitExt === "function") emitExt("start", { opened: !!boot.opened, first: !!boot.tour });
   (async () => {
     await new Promise((r) => setTimeout(r, 450));
     if (boot.welcome) await showWelcome();

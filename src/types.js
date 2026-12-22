@@ -81,14 +81,16 @@ function pickType({ title = "Nouvelle note", current = null, dir = null } = {}) 
         const match = (t) => !f || fold(`${t.name} ${t.ext} ${t.words} ${t.desc}`).includes(f);
         const top = f ? [] : TYPES.filter((t) => t.top);
         const rest = TYPES.filter((t) => (f ? match(t) : !t.top));
+        // modèles de note des extensions (notes.templates.addNote)
+        const models = current || typeof extNoteTemplates === "undefined" ? [] : extNoteTemplates.filter((t) => !f || fold(`${t.name} ${t.words} ${t.desc}`).includes(f));
         // extension inconnue tapée (ex. « .vue ») : on la propose quand même
         const typed = f.match(/^[a-z0-9]{1,10}$/) && !TYPES.some((t) => t.ext === f) ? [{ ext: f, name: `.${f}`, desc: "Fichier texte", kind: "code" }] : [];
-        items = [...top, ...rest, ...typed];
+        items = f ? [...rest, ...models, ...typed] : [...top, ...models, ...rest];
         idx = Math.max(0, items.findIndex((t) => t.ext === current));
         if (f) idx = 0;
         const row = (t, i) => `<button class="tp-item${t.ext === current ? " current" : ""}" data-i="${i}">${typeBadge(t)}<span class="tp-name">${esc(t.name)}</span><span class="tp-desc">${esc(t.desc)}</span></button>`;
-        list.innerHTML = (top.length ? `<div class="tp-sec">Les plus utilisés</div><div class="tp-grid">${top.map(row).join("")}</div><div class="tp-sec">Tous les types</div>` : "")
-          + `<div class="tp-rows">${(top.length ? rest : [...rest, ...typed]).map((t) => row(t, items.indexOf(t))).join("")}</div>`
+        list.innerHTML = (top.length ? `<div class="tp-sec">Les plus utilisés</div><div class="tp-grid">${top.map(row).join("")}</div>${models.length ? `<div class="tp-sec">Modèles de note</div><div class="tp-rows">${models.map((t) => row(t, items.indexOf(t))).join("")}</div>` : ""}<div class="tp-sec">Tous les types</div>` : "")
+          + `<div class="tp-rows">${(top.length ? rest : items).map((t) => row(t, items.indexOf(t))).join("")}</div>`
           + (items.length ? "" : `<div class="tp-none">Aucun type ne correspond.</div>`);
         mark();
       };
@@ -126,6 +128,6 @@ function pickType({ title = "Nouvelle note", current = null, dir = null } = {}) 
     if (!res.value) return null;
     const t = res.dialog.pick();
     const name = res.dialog.querySelector("#tpName");
-    return { ext: t.ext, project: !!inProj, name: name ? name.value.trim() : "", dir: folder };
+    return { ext: t.ext, template: t.create ? t : null, project: !!inProj, name: name ? name.value.trim() : "", dir: folder };
   });
 }

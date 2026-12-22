@@ -1171,6 +1171,18 @@ fn blocks_to_md(blocks: Vec<Block>) -> String {
     export::blocks_md(blocks)
 }
 
+/// Blocs -> texte `.md` ou `.txt` (extensions : `notes.notes`).
+#[tauri::command]
+fn blocks_to_text(blocks: Vec<Block>, md: bool) -> String {
+    export::blocks_text(blocks, md)
+}
+
+/// Texte `.md` ou `.txt` -> blocs (extensions : `notes.notes`).
+#[tauri::command]
+fn text_to_blocks(text: String, md: bool) -> Vec<Block> {
+    export::text_blocks(&text, md)
+}
+
 #[tauri::command]
 fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>, path: Option<String>) -> Result<Saved, String> {
     let mut store = lock(&db);
@@ -1698,6 +1710,8 @@ fn main() {
             project_export_notes,
             export_site,
             blocks_to_md,
+            blocks_to_text,
+            text_to_blocks,
             unlock_note,
             set_note_ext,
             save_to_desktop,

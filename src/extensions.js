@@ -25,7 +25,7 @@ const exts = {
   /** Modèles de projet ajoutés par les extensions (lus par projet.js). */
   templates: [],
   /** Évènements : nom -> [{ ext, fn }] */
-  listeners: { open: [], save: [], project: [], change: [], settings: [] },
+  listeners: { open: [], save: [], project: [], change: [], settings: [], start: [] },
   /** Erreurs : id -> { message, line, col, where } */
   errors: new Map(),
   /** Extensions lancées : id -> exécution (voir extActivate). */
@@ -66,6 +66,8 @@ const EXT_LINE_SHIFT = (() => {
 
 /** Icônes en plus de celles de Notes (barre d'état, boutons des extensions). */
 const EXT_ICONS = {
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  calendarCheck: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8.5 16l2.5 2.5 4.5-5"/>',
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M10 2h4M12 2v3"/>',
   chart: '<path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-9"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
@@ -895,6 +897,8 @@ function makeApi(rt) {
       exts.templates.push(tpl);
       return extTrack(rt, () => { const i = exts.templates.indexOf(tpl); if (i >= 0) exts.templates.splice(i, 1); });
     },
+    /** Modèle de note, proposé dans « Nouvelle note » (ext-notes.js). */
+    addNote: (t) => extAddNoteTemplate(rt, t),
   };
 
   const tools = {
@@ -911,7 +915,7 @@ function makeApi(rt) {
   const editor = {
     note() {
       const n = cur();
-      return n ? { id: n.id, title: n.title, path: n.path || null, ext: noteExt(n), code: isPlainNote(n), markdown: isMdNote(n) } : null;
+      return n ? { id: n.id, title: n.title, path: n.path || null, ext: noteExt(n), code: isPlainNote(n), markdown: isMdNote(n), locked: !!n.sealed, readonly: !!n.readonly } : null;
     },
     getText() {
       const n = cur();
@@ -967,9 +971,11 @@ function makeApi(rt) {
 
   const project = {
     root: () => state.settings.project || null,
+    /** Dossier du projet si l'onglet Projets est affiché, sinon null (là où irait une « Nouvelle note »). */
+    shown: () => (state.settings.tab === "projet" && state.settings.project) || null,
     async open(path) {
       const n = await invoke("open_path_cmd", { path });
-      openNoteQuiet(n);
+      await openNoteQuiet(n);
       return n ? { id: n.id, title: n.title, path: n.path || null } : null;
     },
     refresh: () => { if (state.settings.project) loadTree(); },
@@ -1039,6 +1045,8 @@ function makeApi(rt) {
       fields.forEach((f, i) => { out[f.id] = res.dialog.querySelector(`[data-f="${i}"]`).value; });
       return out;
     },
+    /** Fenêtre remplie par l'extension : render(el, close) ; renvoie la valeur du bouton, ou null (ext-notes.js). */
+    dialog: (o) => extDialog(rt, o),
     pickFolder: (title = "Choisir un dossier") => invoke("pick_folder", { title }).catch(() => null),
   };
 
@@ -1374,8 +1382,9 @@ function makeApi(rt) {
       return invoke("open_url", { url: String(url) }).catch((e) => toast(String(e), "error"));
     },
     commands, snippets, templates, tools, editor, editors, project, fs, ui, statusBar, toolbar, panels, browser, settings, storage, themes,
+    notes: extNotesApi(rt, alive),
     on(event, fn) {
-      if (!exts.listeners[event]) throw new Error(`Évènement inconnu : « ${event} » (open, save, project, change, settings).`);
+      if (!exts.listeners[event]) throw new Error(`Évènement inconnu : « ${event} » (open, save, project, change, settings, start).`);
       fnOk(fn, `on("${event}")`);
       if (!alive()) return EXT_NOOP;
       const entry = { ext, fn: extGuard(rt, fn, `évènement « ${event} »`) };
@@ -1770,12 +1779,14 @@ function extContribHtml(e, installed) {
   if (c.commands.length) groups.push([svg("command"), "Commandes", c.commands.map((x) => `<li><span>${esc(x.title)}</span>${extKbd(x.key)}</li>`).join(""), "Palette Ctrl+Maj+P"]);
   if (c.templates.length) groups.push([svg("folderPlus"), "Modèles de projet", c.templates.map((t) => `<li><span>${esc(t.name)}</span>${t.description ? `<small>${esc(t.description)}</small>` : ""}</li>`).join(""), "Nouveau projet"]);
   const sn = Object.entries(c.snippets);
+  const nt = typeof extNoteTemplates === "undefined" ? [] : extNoteTemplates.filter((t) => t.extId === e.id);
+  if (nt.length) groups.push([svg("filePlus"), "Modèles de note", nt.map((t) => `<li><span>${esc(t.name)}</span></li>`).join(""), "Aussi dans « Nouvelle note »"]);
   if (sn.length) groups.push([svg("code"), "Extraits de code", sn.map(([lang, names]) => `<li><span>${esc((NotesCode.LANGS[lang] || { name: lang }).name)}</span><small class="ext-mono">${names.map(esc).join(" · ")}</small></li>`).join(""), "Tape le nom dans un fichier"]);
   if (c.tools.length) groups.push([svg("box"), "Outils", c.tools.map((t) => `<li><span>${esc(t.name)}</span>${t.langs ? `<small>${esc(t.langs)}</small>` : ""}</li>`).join(""), "Paramètres › Programmation"]);
   if (c.themes.length) groups.push([svg("palette"), "Thèmes", c.themes.map((t) => `<li><span>${esc(t.name)}</span><small>${t.dark ? "sombre" : "clair"}</small></li>`).join(""), "Bouton soleil / lune"]);
   if (c.editors.length) groups.push([svg("fileText"), "Ouvre les fichiers", c.editors.map((x) => `<li><span>${esc(x.label)}</span><small class="ext-mono">.${x.exts.map(esc).join(" · .")}</small></li>`).join(""), extEditorsHint(c.editors)]);
   if (c.items.length) groups.push([svg("sliders"), "Interface", c.items.map((i) => `<li><span>${esc(i.kind === "bouton" ? "Bouton en haut à droite" : i.kind === "panneau" ? "Panneau à droite de la note" : "Barre d'état (en haut)")}</span>${i.label() ? `<small>${esc(i.label())}</small>` : ""}</li>`).join(""), ""]);
-  if (c.events.length) groups.push([extSvg("zap"), "Réagit à", `<li><span>${c.events.map((k) => ({ open: "note ouverte", save: "note enregistrée", project: "projet ouvert", change: "frappe", settings: "réglages" })[k] || k).join(", ")}</span></li>`, ""]);
+  if (c.events.length) groups.push([extSvg("zap"), "Réagit à", `<li><span>${c.events.map((k) => ({ open: "note ouverte", save: "note enregistrée", project: "projet ouvert", change: "frappe", settings: "réglages", start: "démarrage de Notes" })[k] || k).join(", ")}</span></li>`, ""]);
   const warn = c.warnings.length ? `<div class="ext-warnbox">${svg("info")}<div>${c.warnings.map((w) => `<div>${esc(w)}</div>`).join("")}</div></div>` : "";
   if (!groups.length) return warn + `<div class="ext-empty">Cette extension n'ajoute rien de visible pour l'instant.</div>`;
   return warn + `<div class="ext-contrib">${groups.map(([ic, title, items, hint]) => `<div class="ext-group"><div class="ext-group-h">${ic}<b>${title}</b>${hint ? `<small>${esc(hint)}</small>` : ""}</div><ul>${items}</ul></div>`).join("")}</div>`;

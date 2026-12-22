@@ -243,6 +243,20 @@ pub fn blocks_md(mut blocks: Vec<Block>) -> String {
     crate::md::to_md(&blocks)
 }
 
+/// Blocs -> texte d'un fichier `.md` ou `.txt` (`notes.notes` des extensions).
+pub fn blocks_text(mut blocks: Vec<Block>, md: bool) -> String {
+    if md {
+        return blocks_md(blocks);
+    }
+    txt::sanitize_blocks(&mut blocks);
+    txt::to_txt(&blocks)
+}
+
+/// Texte d'un fichier `.md` ou `.txt` -> blocs.
+pub fn text_blocks(text: &str, md: bool) -> Vec<Block> {
+    if md { crate::md::from_md(text) } else { txt::from_txt(text) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -382,5 +396,33 @@ mod tests {
         let md = blocks_md(blocks);
         assert!(md.starts_with("# Titre"), "{md}");
         assert!(md.contains("- un **gras**") || md.contains("- un **gras**"), "{md}");
+    }
+
+    /// Blocs <-> texte pour les extensions (`notes.notes.parse` / `format`), en Markdown et en `.txt`.
+    #[test]
+    fn texte_et_blocs_des_extensions() {
+        let md = "# {{titre}}\n\n**Sujet :** {{question:Sujet}}\n\n- [ ] {{curseur}}\n- [ ]\n\n| a | b |\n| --- | --- |\n|  |  |\n\n[[{{hier}}]]";
+        let blocks = text_blocks(md, true);
+        assert_eq!(blocks_text(blocks.clone(), true).replace("\r\n", "\n").trim_end(), md.trim_end());
+        assert!(blocks.iter().any(|b| b.runs.iter().any(|r| r.link.as_deref() == Some("wiki:{{hier}}"))));
+        let color = vec![Block { runs: vec![Run { text: "Rouge {{date}}".into(), color: Some("#ff0000".into()), ..Default::default() }], ..Default::default() }];
+        let txt = blocks_text(color.clone(), false);
+        assert!(txt.contains("[COULEUR:#ff0000]Rouge {{date}}[/COULEUR]"), "{txt}");
+        assert_eq!(text_blocks(&txt, false), color);
+    }
+
+    /// Essai de l'interface avec les vraies conversions : `NOTES_TEXTE_JSON=fichier` contient
+    /// `{ "text", "md" }` ou `{ "blocks", "md" }` ; le résultat va dans `fichier.out`.
+    #[test]
+    #[ignore]
+    fn essai_texte_blocs() {
+        let Ok(path) = std::env::var("NOTES_TEXTE_JSON") else { return };
+        let v: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let md = v["md"].as_bool().unwrap();
+        let out = match v["text"].as_str() {
+            Some(t) => serde_json::to_string(&text_blocks(t, md)).unwrap(),
+            None => serde_json::to_string(&blocks_text(serde_json::from_value(v["blocks"].clone()).unwrap(), md)).unwrap(),
+        };
+        fs::write(format!("{path}.out"), out).unwrap();
     }
 }
