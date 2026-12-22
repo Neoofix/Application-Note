@@ -651,11 +651,15 @@ async function unlockNote() {
   } catch (e) { toast(String(e), "error"); }
 }
 
+let selectSeq = 0;
 async function selectNote(id, animate = true) {
+  const seq = ++selectSeq;
   if (id === state.activeId && !el.sheet.hidden) return;
   await flush();
   try {
     const fresh = await invoke("get_note", { id });
+    if (seq !== selectSeq) return; // une autre note a été demandée entre-temps (disque lent, NAS)
+    if (state.dirty) flushNow(); // tapé dans la note affichée pendant l'attente
     upsert(fresh);
     state.activeId = id;
     renderNote(fresh, animate);
