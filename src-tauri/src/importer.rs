@@ -299,7 +299,7 @@ impl<'a> Out<'a> {
     fn file_name(&mut self, name: &str) -> String {
         let ext = source::ext_of(name);
         let ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect();
-        let raw = if ext.is_empty() { name } else { &name[..name.len() - ext.len().min(name.len()) - 1] };
+        let raw = name.rsplit_once('.').map(|(s, _)| s).filter(|_| !ext.is_empty()).unwrap_or(name);
         let stem = safe_stem(raw);
         // « [[liste.txt]] » vise aussi une note « liste » : nom de note réservé
         let stem = if matches!(ext.as_str(), "txt" | "md" | "markdown") { self.name(&stem) } else { stem };

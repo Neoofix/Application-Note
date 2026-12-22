@@ -123,7 +123,7 @@ impl Source {
     fn push(&mut self, path: String, size: u64, mtime: Option<i64>, loc: Loc) {
         let key = path.to_lowercase();
         // même fichier dans deux morceaux d'un export : une seule fois
-        if let Some(&i) = self.index.get(&key) {
+        if let (Some(&i), Loc::Zip(..)) = (self.index.get(&key), &loc) {
             if self.entries[i].size == size && self.entries[i].path == path {
                 return;
             }
@@ -193,7 +193,8 @@ impl Source {
                 Ok(n) => n.to_string(),
                 Err(_) => e.name().map(|n| n.into_owned()).unwrap_or_default(),
             };
-            if e.is_dir() {
+            // dossiers (avec des « \\ » dans les archives faites par certains outils de Windows)
+            if e.is_dir() || raw.ends_with('\\') {
                 continue;
             }
             let Some(path) = safe_path(&raw).filter(|_| !e.is_symlink()) else {

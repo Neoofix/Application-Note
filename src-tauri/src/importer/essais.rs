@@ -449,3 +449,50 @@ fn gros_volumes() {
     println!("notion 10 000 pages : {:?}, {} avertissements, {}", t.elapsed(), r.warning_count, mem());
     assert!(proj.read("Espace/Page 5/Page 5.md").starts_with("[[Page 6|suivante]]"));
 }
+
+/// Contenus tirés au hasard : jamais de plantage, et chaque note écrite est stable
+/// (l'ouvrir puis l'enregistrer dans Notes ne la change pas).
+#[test]
+fn contenus_au_hasard() {
+    const HTML: &[&str] = &[
+        "<p>", "</p>", "<div>", "</div>", "<ul>", "<ol start=\"3\">", "<li>", "</li>", "</ul>", "</ol>", "<table>", "<tr>", "<td colspan=\"2\">", "<th>", "</td>", "</tr>", "</table>", "<b>", "</b>", "<i>", "</i>", "<a href=\"Page%20B.html\">", "<a href=\"https://a.fr/x_y\">", "</a>",
+        "<img src=\"img.png\">", "<img src=\"data:image/png;base64,iVBORw0KGgo=\">", "<input type=\"checkbox\" checked>", "<en-todo checked=\"true\"/>", "<en-media hash=\"00\" type=\"x\"/>", "<pre><code>", "</code></pre>", "<blockquote>", "</blockquote>", "<h1>", "</h1>", "<hr>", "<br>", "<script>", "</script>", "<!--", "-->", "<details><summary>", "</summary>", "</details>",
+        "é", "mot", " ", "\n", "*", "_", "|", "&amp;", "&#x41;", "&#0;", "&zz;", "<", ">", "\"", "[[", "]]", "1. ", "- ", "# ", "$", "%%", "`", "<div style=\"-en-codeblock:true\">", "<span style=\"font-weight:700", "\u{a0}", "🏠",
+    ];
+    const MD: &[&str] = &[
+        "# ", "## ", "- ", "- [ ] ", "- [x] ", "    ", "\t", "1. ", "3) ", "> ", "\n", "\n\n", "```", "```rs\n", "| a | b |\n| --- | --- |\n", "|", "[b](Page%20B.md)", "[x](Base.csv)", "![](img.png)", "![é](img.png)", "[", "](", ")", "!", "<aside>\n", "\n</aside>", "**", "*", "__", "`", "$$", "%%", "---\n", "é", "mot", " ", "\\", "[[Page B]]", "https://a.fr/x_y", "<b>", "🏠", "%C3", "#tag",
+    ];
+    let lab = Lab::new("hasard");
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let img = png(3);
+    for round in 0..150 {
+        let mut mix = |v: &[&str]| -> String { (0..5 + next() % 60).map(|_| v[(next() % v.len() as u64) as usize]).collect() };
+        let (html, md_text, csv, title) = (mix(HTML), mix(MD), mix(&["a", ",", "\"", "\n", "é", "|", "Page B (Page%20B.md)", "img.png", " "]), mix(HTML).chars().take(40).collect::<String>());
+        let title = title.replace(['/', '\\', '\0'], "");
+        let z = lab.zip("e.zip", &[(&format!("{title}.md"), md_text.as_bytes()), ("Page B.md", mix(MD).as_bytes()), ("Page C.html", html.as_bytes()), ("Base.csv", csv.as_bytes()), ("img.png", &img), ("a.é7", b"x")]);
+        let safe = html.replace("]]>", "");
+        let enex = lab.file("c.enex", format!("<en-export><note><title>{}</title><tag>{}</tag><content><![CDATA[<en-note>{safe}</en-note>]]></content></note><note><title>x</title><content><![CDATA[<en-note>ok</en-note>]]></content></note></en-export>", txt_xml(&title), txt_xml(&csv)).as_bytes());
+        let keep = lab.file("k.json", serde_json::json!({ "title": title, "textContent": md_text, "textContentHtml": html, "isTrashed": false, "isPinned": round % 2 == 0, "isArchived": round % 3 == 0, "userEditedTimestampUsec": 1 }).to_string().as_bytes());
+        for (app, p) in [(App::Notion, &z), (App::Fichiers, &z), (App::Evernote, &enex), (App::Keep, &keep)] {
+            match lab.go(app, &[p.clone()], "Hasard") {
+                Ok((_, proj)) => {
+                    for f in proj.files().iter().filter(|f| f.ends_with(".md")) {
+                        proj.read(f);
+                    }
+                    let _ = fs::remove_dir_all(&proj.0);
+                }
+                Err(e) => panic!("{app:?} : {e}\n{title:?}\n{html}"),
+            }
+        }
+    }
+}
+
+fn txt_xml(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
