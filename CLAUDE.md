@@ -112,4 +112,4 @@ Essai sur de vrais documents : `NOTES_OFFICE_DIR=dossier cargo test essai_reel -
 ## Publier une version
 
 Change `version` dans `src-tauri/tauri.conf.json` **et** `src-tauri/Cargo.toml`, puis pousse sur `main` : le workflow crée le brouillon `vX.Y.Z` avec les installeurs Windows, macOS et Linux. Ensuite, l'utilisateur le publie lui-même depuis l'onglet Releases.
-Préversion pour le programme bêta : version du type `1.7.0-1`, `1.7.0-2`… (suffixe **numérique seulement** : l'installeur MSI refuse `-beta.1`), publiée en cochant « Set as a pre-release » : les testeurs du programme bêta la reçoivent, les autres non. La `1.7.0` finale passe ensuite devant ses préversions.
+Préversion pour le programme bêta : version du type `1.7.0-1`, `1.7.0-2`… (suffixe **numérique seulement** : l'installeur MSI refuse `-beta.1`), publiée avec « Set as a pre-release » coché (`release.yml` le coche tout seul quand la version contient un `-`) : les testeurs du programme bêta la reçoivent, les autres non. La `1.7.0` finale passe ensuite devant ses préversions.

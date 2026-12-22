@@ -59,7 +59,7 @@ jobs:
               ].join("\n");
               rel = (await github.rest.repos.createRelease({
                 owner, repo, tag_name: tag, name: `Notes v${version}`, body,
-                draft: true, prerelease: false, target_commitish: context.sha,
+                draft: true, prerelease: version.includes("-"), target_commitish: context.sha,
               })).data;
               core.info(`Brouillon créé : ${tag}`);
             } else {
