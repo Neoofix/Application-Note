@@ -221,6 +221,7 @@ function domToBlocks(root) {
     if (!cur) {
       cur = { kind: ctx.kind, align: ctx.align, runs: [] };
       if (ctx.kind === "task" && ctx.checked) cur.checked = true;
+      if (ctx.kind === "task" && ctx.doing) cur.doing = true;
       if (ctx.src) cur.src = ctx.src;
       if (ctx.lock) cur.lock = true;
       blocks.push(cur);
@@ -265,7 +266,7 @@ function domToBlocks(root) {
           const before = blocks.length;
           const sub = { kind: ctx.kind, align: alignOf(ch) || ctx.align, src: ch.dataset.src || null, lock: ch.dataset.lock === "1" };
           // tâche (case à cocher, taches.js)
-          if (ch.classList.contains("task")) { sub.kind = "task"; sub.checked = ch.dataset.task === "1"; }
+          if (ch.classList.contains("task")) { sub.kind = "task"; sub.checked = ch.dataset.task === "1"; sub.doing = ch.dataset.task === "/"; }
           walk(ch, sub, readFmt(ch, f));
           // bloc verrouillé vide (ligne de séparation) : on le garde
           if (sub.lock && blocks.length === before) ensure(sub);
@@ -385,7 +386,7 @@ function blocksToDom(blocks) {
       list = null;
       node = document.createElement("div");
       frag.appendChild(node);
-      if (b.kind === "task") { node.className = "task"; node.dataset.task = b.checked ? "1" : "0"; }
+      if (b.kind === "task") { node.className = "task"; node.dataset.task = b.checked ? "1" : b.doing ? "/" : "0"; }
     }
     if (b.align && b.align !== "left") node.style.textAlign = b.align;
     if (b.src) node.dataset.src = b.src;

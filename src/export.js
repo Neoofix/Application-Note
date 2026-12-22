@@ -233,7 +233,7 @@ function discordChunks(n) {
     }
     if (src === "md:hr") { chunks.push({ text: "───────────────" }); continue; }
     if (b.kind === "img") { chunks.push({ text: `🖼️ ${discordLineEsc(b.alt || fileName(b.img || "") || "image")}` }); continue; }
-    if (b.kind === "task") { chunks.push({ text: `${b.checked ? "☑" : "☐"} ` + discordLineEsc(discordRuns(b.runs)) }); continue; }
+    if (b.kind === "task") { chunks.push({ text: `${b.checked ? "☑" : b.doing ? "◐" : "☐"} ` + discordLineEsc(discordRuns(b.runs)) }); continue; }
     if (b.lock) continue;
     const level = headingLevel(b);
     let line;

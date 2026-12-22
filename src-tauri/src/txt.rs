@@ -10,7 +10,7 @@
 //!   [POLICE:Georgia]texte[/POLICE]
 //!   [LIEN:https://exemple.fr]texte[/LIEN]
 //!   | a | b |                tableau (une ligne par rangée, `| --- |` sous l'en-tête)
-//!   "☐ " / "☑ "              tâche à faire / faite (échéance dans le texte : `📅 2026-12-20`)
+//!   "☐ " / "◐ " / "☑ "       tâche à faire / en cours / faite (échéance dans le texte : `📅 2026-12-20`)
 //!   [IMAGE:images/x.png|320] image seule sur sa ligne (chemin relatif au dossier de la note,
 //!                            largeur en pixels facultative)
 //!   \*  \_  \[  \|  \\        caractères littéraux
@@ -94,6 +94,9 @@ pub struct Block {
     /// Tâche : cochée.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub checked: bool,
+    /// Tâche : en cours (`- [/]` en Markdown, `◐` en .txt) ; jamais en même temps que `checked`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub doing: bool,
     /// Image : chemin relatif au dossier du fichier de la note (séparateur `/`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub img: Option<String>,
@@ -113,6 +116,7 @@ impl Block {
             && self.runs == o.runs
             && self.rows == o.rows
             && self.checked == o.checked
+            && self.doing == o.doing
             && self.img == o.img
             && self.width == o.width
             && self.alt == o.alt
@@ -138,16 +142,16 @@ fn clean_alt(a: &str) -> Option<String> {
     (!a.is_empty()).then(|| a.to_string())
 }
 
-/// Documents Office : les tâches deviennent des lignes « ☐ … » / « ☑ … »
+/// Documents Office : les tâches deviennent des lignes « ☐ … » / « ◐ … » / « ☑ … »
 /// et les images de Notes une ligne « [Image : chemin] » (Notes ne les insère pas dans le document).
 pub fn for_office(blocks: &[Block]) -> Vec<Block> {
     blocks
         .iter()
         .map(|b| match b.kind {
             Kind::Task => {
-                let mut runs = vec![Run { text: if b.checked { "☑ ".into() } else { "☐ ".into() }, ..Default::default() }];
+                let mut runs = vec![Run { text: format!("{} ", task_mark(b)), ..Default::default() }];
                 runs.extend(b.runs.iter().cloned());
-                Block { kind: Kind::P, runs, checked: false, ..b.clone() }
+                Block { kind: Kind::P, runs, checked: false, doing: false, ..b.clone() }
             }
             Kind::Img => Block {
                 align: b.align,
@@ -166,7 +170,9 @@ pub fn sanitize_blocks(blocks: &mut [Block]) {
         sanitize_runs(&mut b.runs);
         if b.kind != Kind::Task {
             b.checked = false;
+            b.doing = false;
         }
+        b.doing &= !b.checked;
         if b.kind == Kind::Img {
             b.img = b.img.as_deref().and_then(clean_image_path);
             b.width = clean_width(b.width);
@@ -311,6 +317,16 @@ const TAGS: [&str; 13] = [
 
 const TASK_OPEN: char = '☐';
 const TASK_DONE: char = '☑';
+const TASK_DOING: char = '◐';
+
+/// Case d'une tâche : `☐` à faire, `◐` en cours, `☑` faite.
+fn task_mark(b: &Block) -> char {
+    match (b.checked, b.doing) {
+        (true, _) => TASK_DONE,
+        (_, true) => TASK_DOING,
+        _ => TASK_OPEN,
+    }
+}
 
 /// `[IMAGE:chemin]` ou `[IMAGE:chemin|largeur]` (toute la ligne).
 fn parse_image_line(s: &str) -> Option<(String, Option<u32>)> {
@@ -489,7 +505,7 @@ pub fn to_txt(blocks: &[Block]) -> String {
         match b.kind {
             Kind::Task => {
                 n = 0;
-                line.push(if b.checked { TASK_DONE } else { TASK_OPEN });
+                line.push(task_mark(b));
                 line.push(' ');
             }
             Kind::Img => {}
@@ -504,10 +520,10 @@ pub fn to_txt(blocks: &[Block]) -> String {
             Kind::P | Kind::Table => {
                 n = 0;
                 // « \ » devant « • », une case ou un chiffre serait pris pour l'échappement d'une liste
-                let backslash = body.strip_prefix('\\').is_some_and(|r| r.starts_with(['•', TASK_OPEN, TASK_DONE, '☒']) || r.starts_with(|c: char| c.is_ascii_digit()));
+                let backslash = body.strip_prefix('\\').is_some_and(|r| r.starts_with(['•', TASK_OPEN, TASK_DOING, TASK_DONE, '☒']) || r.starts_with(|c: char| c.is_ascii_digit()));
                 if body.starts_with("• ")
                     || body.starts_with('|')
-                    || body.starts_with([TASK_OPEN, TASK_DONE, '☒'])
+                    || body.starts_with([TASK_OPEN, TASK_DOING, TASK_DONE, '☒'])
                     || looks_like_number_prefix(&body).is_some()
                     || backslash
                 {
@@ -676,27 +692,28 @@ pub fn from_txt(text: &str) -> Vec<Block> {
             continue;
         }
         let mut kind = Kind::P;
-        let mut checked = false;
+        let (mut checked, mut doing) = (false, false);
         if let Some(r) = rest.strip_prefix("• ") {
             kind = Kind::Ul;
             rest = r;
-        } else if let Some(c) = rest.chars().next().filter(|c| matches!(*c, TASK_OPEN | TASK_DONE | '☒')) {
+        } else if let Some(c) = rest.chars().next().filter(|c| matches!(*c, TASK_OPEN | TASK_DOING | TASK_DONE | '☒')) {
             let r = &rest[c.len_utf8()..];
             // « ☐ texte », ou « ☐ » seul (espace de fin retirée par un autre éditeur)
             if r.is_empty() || r.starts_with(' ') {
                 kind = Kind::Task;
-                checked = c != TASK_OPEN;
+                checked = matches!(c, TASK_DONE | '☒');
+                doing = c == TASK_DOING;
                 rest = r.strip_prefix(' ').unwrap_or(r);
             }
         } else if let Some(n) = looks_like_number_prefix(rest) {
             kind = Kind::Ol;
             rest = &rest[n..];
         } else if let Some(r) = rest.strip_prefix('\\') {
-            if r.starts_with(['•', TASK_OPEN, TASK_DONE, '☒']) || r.starts_with(|c: char| c.is_ascii_digit()) {
+            if r.starts_with(['•', TASK_OPEN, TASK_DOING, TASK_DONE, '☒']) || r.starts_with(|c: char| c.is_ascii_digit()) {
                 rest = r;
             }
         }
-        blocks.push(Block { kind, align, checked, runs: parse_inline(rest), ..Default::default() });
+        blocks.push(Block { kind, align, checked, doing, runs: parse_inline(rest), ..Default::default() });
     }
     if in_table {
         square(blocks.last_mut().expect("tableau en cours"));
@@ -1024,6 +1041,29 @@ mod tests {
         // anciens fichiers : rien ne change
         let old = "• puce\r\n1. un\r\n[CENTRE] titre\r\n";
         assert_eq!(to_txt(&from_txt(old)), old);
+    }
+
+    #[test]
+    fn taches_en_cours() {
+        let blocks = vec![
+            Block { kind: Kind::Task, doing: true, runs: vec![run("Rapport 📅 2026-12-20")], ..Default::default() },
+            Block { kind: Kind::Task, doing: true, align: Align::Center, ..Default::default() },
+            Block { runs: vec![run("◐ pas une tâche")], ..Default::default() },
+            Block { runs: vec![run("\\◐ barre")], ..Default::default() },
+            Block { runs: vec![run("au milieu ◐ du texte")], ..Default::default() },
+        ];
+        let txt = to_txt(&blocks);
+        assert_eq!(txt, "◐ Rapport 📅 2026-12-20\r\n[CENTRE] ◐ \r\n\\◐ pas une tâche\r\n\\\\◐ barre\r\nau milieu ◐ du texte\r\n");
+        roundtrip(blocks.clone());
+        assert_eq!(from_txt("◐")[0], Block { kind: Kind::Task, doing: true, ..Default::default() });
+        assert_eq!(from_txt("◐x")[0].kind, Kind::P);
+        assert_eq!(plain_text(&for_office(&blocks[..1])), "◐ Rapport 📅 2026-12-20");
+        // « faite » l'emporte, et une ligne normale n'est jamais « en cours »
+        let mut b = vec![Block { kind: Kind::Task, checked: true, doing: true, ..Default::default() }, Block { doing: true, ..Default::default() }];
+        sanitize_blocks(&mut b);
+        assert!(b[0].checked && !b[0].doing && !b[1].doing);
+        // rien de nouveau dans data.json pour les blocs d'avant
+        assert!(!serde_json::to_string(&Block { kind: Kind::Task, ..Default::default() }).unwrap().contains("doing"));
     }
 
     #[test]

@@ -224,7 +224,7 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn mtime_ms(path: &Path) -> Option<i64> {
+pub(crate) fn mtime_ms(path: &Path) -> Option<i64> {
     let t = fs::metadata(path).ok()?.modified().ok()?;
     Some(t.duration_since(UNIX_EPOCH).ok()?.as_millis() as i64)
 }

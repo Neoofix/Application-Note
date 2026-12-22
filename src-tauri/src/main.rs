@@ -7,6 +7,7 @@ mod cloud;
 mod export;
 mod ext;
 mod images;
+mod kanban;
 mod md;
 mod obsidian;
 mod office;
@@ -430,6 +431,41 @@ async fn tasks_scan(root: String) -> Result<Vec<taches::TaskHit>, String> {
 #[tauri::command]
 fn task_toggle(path: String, line: usize, raw: String, checked: bool) -> Result<(), String> {
     taches::toggle(Path::new(&path), line, &raw, checked)
+}
+
+/// Tableau Kanban : toutes les tâches du projet `root` et des notes `files`.
+#[tauri::command]
+async fn kanban_scan(root: Option<String>, files: Vec<String>) -> Result<kanban::Board, String> {
+    let root = root.map(PathBuf::from);
+    if root.as_deref().is_some_and(|r| !r.is_dir()) {
+        return Err("Ce dossier n'existe plus.".into());
+    }
+    let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || kanban::board(root.as_deref(), &files)).await.map_err(|e| e.to_string())
+}
+
+/// Change l'état d'une tâche dans son fichier (sa ligne seulement, si elle n'a pas changé).
+#[tauri::command]
+fn kanban_set(path: String, line: usize, raw: String, state: taches::TaskState) -> Result<(), String> {
+    kanban::set(Path::new(&path), line, &raw, state)
+}
+
+/// Change le texte d'une tâche dans son fichier ; renvoie le texte écrit.
+#[tauri::command]
+fn kanban_edit(path: String, line: usize, raw: String, text: String) -> Result<String, String> {
+    kanban::edit(Path::new(&path), line, &raw, &text)
+}
+
+/// Ajoute une tâche dans une note .md / .txt ; renvoie sa ligne.
+#[tauri::command]
+fn kanban_add(path: String, text: String, state: taches::TaskState, md: Option<bool>) -> Result<usize, String> {
+    kanban::add(Path::new(&path), &text, state, md)
+}
+
+/// Note « Tâches » du projet, créée si besoin.
+#[tauri::command]
+fn kanban_note(root: String) -> Result<String, String> {
+    kanban::tasks_note(&ok_dir(&root)?).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Fichiers déposés sur l'arbre d'un projet : copiés dans le dossier visé.
@@ -1713,6 +1749,11 @@ fn main() {
             image_pick,
             tasks_scan,
             task_toggle,
+            kanban_scan,
+            kanban_set,
+            kanban_edit,
+            kanban_add,
+            kanban_note,
             open_url,
             window_effect,
             set_fullscreen,

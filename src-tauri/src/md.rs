@@ -526,15 +526,15 @@ pub fn to_md(blocks: &[Block]) -> String {
                 } else {
                     line.push_str(&format!("{n}. "));
                 }
-                // case à cocher « [ ] » / « [x] » gardée telle quelle
-                for t in ["\\[ ]", "\\[x]", "\\[X]"] {
+                // case à cocher « [ ] » / « [/] » / « [x] » gardée telle quelle
+                for t in ["\\[ ]", "\\[/]", "\\[x]", "\\[X]"] {
                     if let Some(rest) = body.strip_prefix(t) {
                         body = format!("{}{rest}", &t[1..]);
                     }
                 }
             }
             Kind::Task => {
-                line.push_str(if b.checked { "- [x]" } else { "- [ ]" });
+                line.push_str(if b.checked { "- [x]" } else if b.doing { "- [/]" } else { "- [ ]" });
                 if !body.is_empty() {
                     line.push(' ');
                 }
@@ -651,9 +651,10 @@ fn clean_alt(a: &str) -> Option<String> {
     ok.then(|| a.to_string())
 }
 
-/// `[ ] texte` / `[x] texte` au début d'un élément de liste -> (cochée, texte).
-fn task_item(rest: &str) -> Option<(bool, &str)> {
-    for (m, done) in [("[ ]", false), ("[x]", true), ("[X]", true)] {
+/// `[ ] texte` / `[/] texte` (en cours, comme Obsidian Tasks) / `[x] texte` au début
+/// d'un élément de liste -> (case, texte).
+fn task_item(rest: &str) -> Option<(char, &str)> {
+    for (m, done) in [("[ ]", ' '), ("[/]", '/'), ("[x]", 'x'), ("[X]", 'x')] {
         if let Some(r) = rest.strip_prefix(m) {
             if r.is_empty() {
                 return Some((done, r));
@@ -1017,10 +1018,10 @@ pub fn from_md(text: &str) -> Vec<Block> {
             continue;
         }
         if let Some((kind, rest)) = list_item(t) {
-            // case à cocher « - [ ] » / « - [x] » sans retrait : tâche (une sous-liste garde le texte « [ ] »)
-            if let Some((checked, text)) = (kind == Kind::Ul && line.len() == t.len()).then(|| task_item(rest)).flatten() {
+            // case à cocher « - [ ] » / « - [/] » / « - [x] » sans retrait : tâche (une sous-liste garde le texte « [ ] »)
+            if let Some((mark, text)) = (kind == Kind::Ul && line.len() == t.len()).then(|| task_item(rest)).flatten() {
                 nums = Numbers::default();
-                blocks.push(Block { kind: Kind::Task, checked, runs: parse_inline(text), ..Default::default() });
+                blocks.push(Block { kind: Kind::Task, checked: mark == 'x', doing: mark == '/', runs: parse_inline(text), ..Default::default() });
                 continue;
             }
             // retrait (sous-liste) et numéro d'origine gardés dans `src`
@@ -1064,6 +1065,7 @@ pub fn detect(text: &str) -> Option<bool> {
             || t.starts_with("[CENTRE]")
             || t.starts_with("☐ ")
             || t.starts_with("☑ ")
+            || t.starts_with("◐ ")
             || t.starts_with("[IMAGE:")
             || t.starts_with("[DROITE]")
             || ["[COULEUR:", "[TAILLE:", "[POLICE:", "[LIEN:", "[COLOR:"].iter().any(|m| line.contains(m))
@@ -1261,6 +1263,24 @@ mod aller_retour_au_hasard {
             }
         }
         assert_eq!(fails, 0);
+    }
+
+    #[test]
+    fn taches_en_cours() {
+        let src = "- [/] En cours 📅 2026-12-20\r\n- [/]\r\n- [ ] À faire\r\n\t- [/] sous-tâche\r\n- [/]collé\r\n- [-] annulée\r\n";
+        let b = from_md(src);
+        assert_eq!((b[0].kind, b[0].doing, b[0].checked), (Kind::Task, true, false));
+        assert_eq!((b[1].kind, b[1].doing), (Kind::Task, true));
+        assert_eq!((b[2].kind, b[2].doing), (Kind::Task, false));
+        assert_eq!(b[3].kind, Kind::Ul);
+        assert_eq!(b[4].kind, Kind::Ul);
+        assert_eq!(b[5].kind, Kind::Ul);
+        assert_eq!(to_md(&b), src);
+        // `clean` (note qui passe en Markdown) garde l'état, et un .txt « ◐ » n'est pas pris pour du Markdown
+        let mut c = b.clone();
+        clean(&mut c);
+        assert_eq!(c, b);
+        assert_eq!(detect("◐ a\n- b\n- c\n"), Some(false));
     }
 
     #[test]

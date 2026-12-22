@@ -1,8 +1,9 @@
 "use strict";
 /* ================== Tâches (cases à cocher) et panneau « Tâches » ==================
-   Bloc { kind: "task", checked, runs } : <div class="task" data-task="0|1"> dans l'éditeur,
-   case dessinée en CSS (::before), clic dessus = cocher.
-   Fichiers : « - [ ] texte » / « - [x] texte » en Markdown, « ☐ texte » / « ☑ texte » en .txt.
+   Bloc { kind: "task", checked, doing, runs } : <div class="task" data-task="0|/|1"> dans l'éditeur,
+   case dessinée en CSS (::before), clic dessus = cocher, clic droit = à faire / en cours / faite.
+   Fichiers : « - [ ] texte » / « - [/] texte » (en cours) / « - [x] texte » en Markdown,
+   « ☐ texte » / « ◐ texte » / « ☑ texte » en .txt.
    Échéance facultative dans le texte : « 📅 2026-12-20 » (comme Obsidian Tasks) ou « @2026-12-20 ».
    Panneau « Tâches » (à droite, comme les panneaux des extensions) : tâches non faites des notes
    et des fichiers .md / .txt du projet ouvert (commande tasks_scan), triées par échéance. */
@@ -13,15 +14,17 @@ const taskToday = () => { const d = new Date(), z = (x) => String(x).padStart(2,
 
 Object.assign(ICONS, { checkSquare: ICONS.checkSquare || '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m8 12 3 3 5-6"/>' });
 if (typeof SHORTCUTS !== "undefined") {
-  SHORTCUTS.push(["Ctrl + Maj + 9", "Liste de tâches (cases à cocher)"], ["[ ] puis espace", "Tâche"], ["Ctrl + Entrée", "Cocher / décocher la tâche"], ["Ctrl + Maj + L", "Panneau des tâches"]);
+  SHORTCUTS.push(["Ctrl + Maj + 9", "Liste de tâches (cases à cocher)"], ["[ ] puis espace", "Tâche"], ["Ctrl + Entrée", "Cocher / décocher la tâche"], ["Ctrl + Maj + Entrée", "Tâche en cours / à faire (ou clic droit sur la case)"], ["Ctrl + Maj + L", "Panneau des tâches"]);
 }
 
 const isTaskDiv = (node) => !!node && node.nodeType === 1 && node.classList.contains("task") && node.parentNode === el.editor;
 const tasksAllowed = (n = active()) => !!n && !n.readonly && !isPlainNote(n) && !officeKind(n) && !customEditorShown();
 
 /** Coche ou décoche une tâche de l'éditeur. */
-function setTaskChecked(div, on) {
-  div.dataset.task = on ? "1" : "0";
+function setTaskChecked(div, on) { setTaskMark(div, on ? "1" : "0"); }
+/** État d'une tâche de l'éditeur : "0" à faire, "/" en cours, "1" faite. */
+function setTaskMark(div, mark) {
+  div.dataset.task = mark;
   markDirty();
   tasksPanelSoon();
 }
@@ -73,23 +76,33 @@ el.editor.addEventListener("mousedown", (e) => {
   setTaskChecked(div, div.dataset.task !== "1");
 }, true);
 
+// clic droit sur la case : à faire, en cours, faite
+el.editor.addEventListener("contextmenu", (e) => {
+  const div = e.target;
+  if (!isTaskDiv(div) || !tasksAllowed() || e.clientX - div.getBoundingClientRect().left > 28) return;
+  e.preventDefault();
+  openMenu([["0", "À faire"], ["/", "En cours"], ["1", "Faite"]].map(([k, label]) => (
+    { label, check: (div.dataset.task || "0") === k, fn: () => { if (div.isConnected) setTaskMark(div, k); } })), { x: e.clientX, y: e.clientY });
+});
+
 el.editor.addEventListener("keydown", (e) => {
   if (!tasksAllowed()) return;
   const sel = getSelection();
   if (!sel.rangeCount) return;
   const block = blockOf(sel.anchorNode);
   // Ctrl+Entrée : cocher la tâche du curseur
-  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && isTaskDiv(block)) {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && isTaskDiv(block)) {
     e.preventDefault();
-    setTaskChecked(block, block.dataset.task !== "1");
+    if (e.shiftKey) setTaskMark(block, block.dataset.task === "/" ? "0" : "/"); // en cours
+    else setTaskChecked(block, block.dataset.task !== "1");
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey || !sel.isCollapsed) return;
-  // « [ ] » ou « [x] » + espace en début de ligne : tâche
+  // « [ ] », « [/] » ou « [x] » + espace en début de ligne : tâche
   if (e.key === " " && block && (block.tagName === "DIV" || block.tagName === "UL") && !block.dataset.src && !block.classList.contains("task")) {
     const li = block.tagName === "UL" ? elOf(sel.anchorNode).closest("li") : null;
     const { range, text } = textBeforeCaret(li || block);
-    const m = text.match(/^\[( |x|X)?\]$/);
+    const m = text.match(/^\[( |x|X|\/)?\]$/);
     if (!m) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -98,7 +111,7 @@ el.editor.addEventListener("keydown", (e) => {
     document.execCommand("delete");
     if (li) document.execCommand("insertUnorderedList");
     const b = blockOf(getSelection().anchorNode);
-    if (b && b.tagName === "DIV") { b.classList.add("task"); b.dataset.task = m[1] && m[1] !== " " ? "1" : "0"; }
+    if (b && b.tagName === "DIV") { b.classList.add("task"); b.dataset.task = !m[1] || m[1] === " " ? "0" : m[1] === "/" ? "/" : "1"; }
     syncTaskButton();
     markDirty();
     tasksPanelSoon();
@@ -180,11 +193,11 @@ function syncTaskButton() {
   el.editor.addEventListener("input", syncTaskButton);
 })();
 
-/** Copie HTML d'une note (impression, export) : « ☐ » / « ☑ » devant chaque tâche. */
+/** Copie HTML d'une note (impression, export) : « ☐ » / « ◐ » / « ☑ » devant chaque tâche. */
 function exportTasks(box) {
   box.querySelectorAll(".task").forEach((d) => {
     const done = d.dataset.task === "1";
-    d.insertBefore(document.createTextNode(done ? "☑ " : "☐ "), d.firstChild);
+    d.insertBefore(document.createTextNode(done ? "☑ " : d.dataset.task === "/" ? "◐ " : "☐ "), d.firstChild);
     if (done) d.style.textDecoration = "line-through";
     d.removeAttribute("data-task");
   });
@@ -202,9 +215,11 @@ function tasksPanelObj() {
   body.className = "side-panel-body tasks-panel";
   body.hidden = true;
   body.innerHTML = `<div class="tk-head"><span class="tk-count"></span>
+      <button type="button" class="mini-btn tk-board" data-tip="Tableau des tâches (Ctrl+Alt+K)">${svg("columns")}</button>
       <button type="button" class="mini-btn tk-refresh" data-tip="Actualiser">${svg("refresh")}</button></div>
     <div class="tk-list" role="list"></div>`;
   document.querySelector("#sidePanel .side-panel-bodies").appendChild(body);
+  body.querySelector(".tk-board").addEventListener("click", () => openKanban());
   body.querySelector(".tk-refresh").addEventListener("click", () => refreshTasks(true));
   const p = {
     id: "notes.taches", title: "Tâches", icon: "checkSquare", body, button: null,
@@ -243,7 +258,7 @@ function tasksPanelSoon() {
 function noteTasks() {
   const out = [];
   for (const n of state.notes) {
-    if (isPlainNote(n) || officeKind(n)) continue;
+    if (n.sealed || isPlainNote(n) || officeKind(n)) continue; // note verrouillée : jamais, même ouverte
     const blocks = n.id === state.activeId && !el.sheet.hidden && !customEditorShown() ? domToBlocks(el.editor) : n.blocks || [];
     let idx = -1;
     for (const b of blocks) {
@@ -251,7 +266,7 @@ function noteTasks() {
       idx++;
       if (b.checked) continue;
       const text = runsText(b.runs).replace(/\u200b/g, "").trim();
-      out.push({ note: n.id, idx, text, due: dueOf(text), where: n.title.trim() || "Sans titre", path: n.path || null });
+      out.push({ note: n.id, idx, doing: !!b.doing, text, due: dueOf(text), where: n.title.trim() || "Sans titre", path: n.path || null });
     }
   }
   return out;
@@ -272,7 +287,7 @@ async function refreshTasks(rescan) {
   // fichiers ouverts dans Notes : leur version dans Notes (plus récente que le fichier)
   const known = new Set(state.notes.filter((n) => n.path).map((n) => normPath(n.path)));
   const fromFiles = (tasksPanel.scan || []).filter((t) => !known.has(normPath(t.path)))
-    .map((t) => ({ file: t.path, line: t.line, raw: t.raw, text: t.text, due: t.due || null, where: fileName(t.path).replace(/\.(md|markdown|txt)$/i, "") }));
+    .map((t) => ({ file: t.path, line: t.line, raw: t.raw, text: t.text, doing: t.state === "doing", due: t.due || null, where: fileName(t.path).replace(/\.(md|markdown|txt)$/i, "") }));
   renderTasks([...fromNotes, ...fromFiles]);
 }
 
@@ -320,6 +335,7 @@ function renderTasks(items) {
       row.setAttribute("role", "listitem");
       row.innerHTML = `<button type="button" class="tk-box" role="checkbox" aria-checked="false" data-tip="Marquer comme faite"></button>
         <button type="button" class="tk-main"><span class="tk-text"></span><span class="tk-meta"><span class="tk-where"></span><span class="tk-due"></span></span></button>`;
+      if (t.doing) { const box = row.querySelector(".tk-box"); box.classList.add("doing"); box.dataset.tip = "En cours — marquer comme faite"; }
       row.querySelector(".tk-text").textContent = t.text || "(tâche vide)";
       row.querySelector(".tk-where").textContent = t.where;
       const due = row.querySelector(".tk-due");
@@ -346,7 +362,7 @@ async function checkTask(t, row) {
       } else {
         const n = await invoke("get_note", { id: t.note });
         let k = -1;
-        const blocks = (n.blocks || []).map((b) => (b.kind === "task" && ++k === t.idx ? { ...b, checked: true } : b));
+        const blocks = (n.blocks || []).map((b) => (b.kind === "task" && ++k === t.idx ? { ...b, checked: true, doing: false } : b));
         if (k < t.idx) throw new Error("Cette tâche n'existe plus.");
         const res = await invoke("update_note", { id: n.id, title: n.title, blocks });
         upsert({ ...n, blocks, path: res && res.path !== undefined ? res.path : n.path });
@@ -355,6 +371,7 @@ async function checkTask(t, row) {
       await invoke("task_toggle", { path: t.file, line: t.line, raw: t.raw, checked: true });
     }
     setTimeout(() => refreshTasks(t.note == null), 350);
+    if (typeof kanbanChanged === "function") kanbanChanged();
   } catch (e) {
     row.classList.remove("done");
     toast(String(e.message || e), "error");

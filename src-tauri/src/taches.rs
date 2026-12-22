@@ -1,13 +1,24 @@
 //! Tâches (cases à cocher) des fichiers d'un projet, pour le panneau « Tâches ».
 //!
-//! Une tâche s'écrit `- [ ] texte` (Markdown) ou `☐ texte` (format .txt de Notes).
+//! Une tâche s'écrit `- [ ] texte` (Markdown) ou `☐ texte` (format .txt de Notes) ;
+//! en cours : `- [/] texte` ou `◐ texte`.
 //! Échéance facultative dans le texte : `📅 2026-12-20` (comme le module Tasks d'Obsidian)
 //! ou `@2026-12-20`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskState {
+    #[default]
+    Todo,
+    Doing,
+    Done,
+}
+use TaskState::{Doing, Done, Todo};
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct TaskHit {
@@ -21,13 +32,14 @@ pub struct TaskHit {
     /// Échéance AAAA-MM-JJ.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due: Option<String>,
+    pub state: TaskState,
 }
 
 /// Nombre maximal de tâches renvoyées.
 const MAX_TASKS: usize = 5000;
 
-/// Ligne de tâche -> (cochée, position du marqueur dans la ligne, texte).
-pub fn task_line(line: &str) -> Option<(bool, usize, &str)> {
+/// Ligne de tâche -> (état, position du marqueur dans la ligne, texte).
+pub fn task_line(line: &str) -> Option<(TaskState, usize, &str)> {
     let lead = line.len() - line.trim_start().len();
     let mut t = &line[lead..];
     let mut at = lead;
@@ -38,7 +50,7 @@ pub fn task_line(line: &str) -> Option<(bool, usize, &str)> {
             at += tag.len();
         }
     }
-    for (m, done) in [("☐", false), ("☑", true), ("☒", true)] {
+    for (m, done) in [("☐", Todo), ("◐", Doing), ("☑", Done), ("☒", Done)] {
         if let Some(r) = t.strip_prefix(m) {
             if r.is_empty() || r.starts_with(' ') {
                 return Some((done, at, r.strip_prefix(' ').unwrap_or(r)));
@@ -47,7 +59,7 @@ pub fn task_line(line: &str) -> Option<(bool, usize, &str)> {
     }
     for bullet in ["- ", "* ", "+ "] {
         if let Some(r) = t.strip_prefix(bullet) {
-            for (m, done) in [("[ ]", false), ("[x]", true), ("[X]", true)] {
+            for (m, done) in [("[ ]", Todo), ("[/]", Doing), ("[x]", Done), ("[X]", Done)] {
                 if let Some(rest) = r.strip_prefix(m) {
                     if rest.is_empty() || rest.starts_with(' ') {
                         return Some((done, at + bullet.len(), rest.strip_prefix(' ').unwrap_or(rest)));
@@ -120,7 +132,7 @@ pub fn display_text(raw: &str) -> String {
     out.trim().to_string()
 }
 
-fn is_note_file(p: &Path) -> bool {
+pub(crate) fn is_note_file(p: &Path) -> bool {
     p.extension().is_some_and(|e| ["md", "markdown", "txt"].contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))
 }
 
@@ -133,17 +145,9 @@ pub fn scan(root: &Path) -> Vec<TaskHit> {
     let mut out = Vec::new();
     for p in files.iter().take(5000) {
         let Some(text) = crate::project::read_small(p) else { continue };
-        let mut fence = false;
-        for (n, line) in text.strip_prefix('\u{feff}').unwrap_or(&text).lines().enumerate() {
-            if line.trim_start().starts_with("```") {
-                fence = !fence;
-                continue;
-            }
-            if fence {
-                continue;
-            }
-            if let Some((false, _, raw)) = task_line(line) {
-                out.push(TaskHit { path: p.to_string_lossy().into_owned(), line: n, raw: raw.to_string(), text: display_text(raw), due: due_of(raw) });
+        for hit in file_tasks(p, &text) {
+            if hit.state != Done {
+                out.push(hit);
                 if out.len() >= MAX_TASKS {
                     return out;
                 }
@@ -153,35 +157,79 @@ pub fn scan(root: &Path) -> Vec<TaskHit> {
     out
 }
 
+/// Toutes les tâches d'un fichier, dans l'ordre (les blocs de code sont sautés).
+pub(crate) fn file_tasks(path: &Path, text: &str) -> Vec<TaskHit> {
+    let mut fence = false;
+    let mut out = Vec::new();
+    for (n, line) in text.strip_prefix('\u{feff}').unwrap_or(text).lines().enumerate() {
+        if line.trim_start().starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if fence {
+            continue;
+        }
+        if let Some((state, _, raw)) = task_line(line) {
+            out.push(TaskHit { path: path.to_string_lossy().into_owned(), line: n, raw: raw.to_string(), text: display_text(raw), due: due_of(raw), state });
+        }
+    }
+    out
+}
+
 /// Coche (ou décoche) la tâche de la ligne `line`, si elle a toujours le texte `raw`.
 pub fn toggle(path: &Path, line: usize, raw: &str, checked: bool) -> Result<(), String> {
-    let bytes = fs::read(path).map_err(|e| format!("Impossible de lire « {} » : {e}", path.display()))?;
-    let (bom, body) = match bytes.strip_prefix(b"\xEF\xBB\xBF") {
-        Some(b) => (true, b),
-        None => (false, &bytes[..]),
-    };
-    let text = std::str::from_utf8(body).map_err(|_| "Ce fichier n'est pas en UTF-8 : ouvre la note pour cocher la tâche.".to_string())?;
-    let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
-    let cur = lines.get(line).ok_or("Cette tâche n'existe plus : le fichier a changé.")?;
-    let cur_trim = cur.strip_suffix('\r').unwrap_or(cur);
-    let (_, at, now) = task_line(cur_trim).ok_or("Cette tâche n'existe plus : le fichier a changé.")?;
-    if now != raw {
-        return Err("Cette tâche a changé dans le fichier : actualise la liste.".into());
+    set_state(path, line, raw, if checked { Done } else { Todo })
+}
+
+/// Change l'état de la tâche de la ligne `line`, si elle a toujours le texte `raw`.
+pub fn set_state(path: &Path, line: usize, raw: &str, state: TaskState) -> Result<(), String> {
+    edit_line(path, line, raw, |cur, at| {
+        let after = &cur[at..];
+        if after.starts_with('[') {
+            let mark = match state { Todo => "[ ]", Doing => "[/]", Done => "[x]" };
+            format!("{}{mark}{}", &cur[..at], &after[3..])
+        } else {
+            let old = after.chars().next().map_or(0, char::len_utf8);
+            let mark = match state { Todo => '☐', Doing => '◐', Done => '☑' };
+            format!("{}{mark}{}", &cur[..at], &after[old..])
+        }
+    })
+}
+
+/// Contenu d'un fichier de notes en UTF-8 : (BOM, texte).
+pub(crate) fn read_utf8(path: &Path) -> Result<(bool, String), String> {
+    let mut bytes = fs::read(path).map_err(|e| format!("Impossible de lire « {} » : {e}", path.display()))?;
+    let bom = bytes.starts_with(b"\xEF\xBB\xBF");
+    if bom {
+        bytes.drain(..3);
     }
-    let after = &cur[at..];
-    let new = if after.starts_with('[') {
-        format!("{}{}{}", &cur[..at], if checked { "[x]" } else { "[ ]" }, &after[3..])
-    } else {
-        let mark = after.chars().next().unwrap_or('☐');
-        format!("{}{}{}", &cur[..at], if checked { '☑' } else { '☐' }, &after[mark.len_utf8()..])
-    };
-    lines[line] = new;
-    let mut out = Vec::with_capacity(bytes.len());
+    let text = String::from_utf8(bytes).map_err(|_| "Ce fichier n'est pas en UTF-8 : ouvre la note pour changer la tâche.".to_string())?;
+    Ok((bom, text))
+}
+
+pub(crate) fn write_utf8(path: &Path, bom: bool, text: &str) -> Result<(), String> {
+    let mut out = Vec::with_capacity(text.len() + 3);
     if bom {
         out.extend_from_slice(b"\xEF\xBB\xBF");
     }
-    out.extend_from_slice(lines.join("\n").as_bytes());
+    out.extend_from_slice(text.as_bytes());
     fs::write(path, out).map_err(|e| format!("Impossible d'écrire « {} » : {e}", path.display()))
+}
+
+/// Réécrit une seule ligne du fichier (la tâche `raw` de la ligne `line`, si elle n'a pas changé
+/// entre-temps). `f(ligne sans fin de ligne, position de la case)` renvoie la nouvelle ligne.
+pub(crate) fn edit_line(path: &Path, line: usize, raw: &str, f: impl FnOnce(&str, usize) -> String) -> Result<(), String> {
+    let (bom, text) = read_utf8(path)?;
+    let start = if line == 0 { Some(0) } else { text.match_indices('\n').nth(line - 1).map(|(i, _)| i + 1) };
+    let start = start.ok_or("Cette tâche n'existe plus : le fichier a changé.")?;
+    let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+    let cur = text[start..end].strip_suffix('\r').unwrap_or(&text[start..end]);
+    let (_, at, now) = task_line(cur).ok_or("Cette tâche n'existe plus : le fichier a changé.")?;
+    if now != raw {
+        return Err("Cette tâche a changé dans le fichier : la liste est actualisée.".into());
+    }
+    let new = f(cur, at);
+    write_utf8(path, bom, &format!("{}{new}{}", &text[..start], &text[start + cur.len()..]))
 }
 
 #[cfg(test)]
@@ -190,10 +238,13 @@ mod tests {
 
     #[test]
     fn lignes_et_echeances() {
-        assert_eq!(task_line("- [ ] lait"), Some((false, 2, "lait")));
-        assert_eq!(task_line("  * [x] fait"), Some((true, 4, "fait")));
-        assert_eq!(task_line("[CENTRE] ☐ centré"), Some((false, 9, "centré")));
-        assert_eq!(task_line("☑"), Some((true, 0, "")));
+        assert_eq!(task_line("- [ ] lait"), Some((Todo, 2, "lait")));
+        assert_eq!(task_line("  * [x] fait"), Some((Done, 4, "fait")));
+        assert_eq!(task_line("[CENTRE] ☐ centré"), Some((Todo, 9, "centré")));
+        assert_eq!(task_line("☑"), Some((Done, 0, "")));
+        assert_eq!(task_line("- [/] en cours"), Some((Doing, 2, "en cours")));
+        assert_eq!(task_line("◐ en cours"), Some((Doing, 0, "en cours")));
+        assert_eq!(task_line("- [-] annulée"), None);
         assert_eq!(task_line("- [ ]x"), None);
         assert_eq!(task_line("☐x"), None);
         assert_eq!(task_line("- puce"), None);
