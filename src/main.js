@@ -478,7 +478,8 @@ function renderList(animate = false) {
   const list = visibleNotes();
   el.notes.replaceChildren(...list.map((n, i) => {
     const li = buildCard(n);
-    if (animate) { li.classList.add("enter"); li.style.setProperty("--i", Math.min(i, 14)); }
+    // 40 premières cartes : de quoi remplir l'écran (une animation par note coûtait cher au démarrage)
+    if (animate && i < 40) { li.classList.add("enter"); li.style.setProperty("--i", Math.min(i, 14)); }
     return li;
   }));
   if (!list.length) {
