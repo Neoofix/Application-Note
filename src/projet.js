@@ -732,7 +732,8 @@ proj.tree.addEventListener("pointerdown", (e) => {
 function dropDirAt(pos) {
   const root = state.settings.project;
   if (!root || !pos || proj.panePro.hidden || proj.tree.hidden) return null;
-  const x = pos.x / devicePixelRatio, y = pos.y / devicePixelRatio;
+  const dpr = typeof persoPxRatio === "function" ? persoPxRatio() : devicePixelRatio; // taille de l'interface comprise
+  const x = pos.x / dpr, y = pos.y / dpr;
   const r = proj.tree.getBoundingClientRect();
   if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
   const row = document.elementsFromPoint(x, y).map((n) => n.closest && n.closest(".tn[data-path]")).find(Boolean);

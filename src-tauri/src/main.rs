@@ -11,6 +11,7 @@ mod kanban;
 mod md;
 mod obsidian;
 mod office;
+mod perso;
 mod project;
 mod rappels;
 mod run;
@@ -1294,6 +1295,43 @@ fn window_effect(window: tauri::WebviewWindow, effect: String, dark: Option<bool
     windows::set_effect(&window, windows::Effect::parse(&effect)?, dark.unwrap_or(true))
 }
 
+/// Taille de l'interface (zoom de la webview, `perso.js`) ; renvoie le zoom vraiment appliqué,
+/// réduit si la fenêtre est trop petite.
+#[tauri::command]
+fn ui_zoom(window: WebviewWindow, scale: f64) -> Result<f64, String> {
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    if size.width == 0 || size.height == 0 {
+        return Ok(scale); // fenêtre réduite : rien à changer
+    }
+    let dpi = window.scale_factor().unwrap_or(1.0);
+    let zoom = perso::fit_zoom(scale, f64::from(size.width) / dpi, f64::from(size.height) / dpi);
+    window.set_zoom(zoom).map_err(|e| e.to_string())?;
+    Ok(zoom)
+}
+
+/// Enregistre « mes réglages » (JSON préparé par l'interface) dans un fichier choisi.
+#[tauri::command]
+async fn prefs_export(app: AppHandle, text: String) -> Result<Option<String>, String> {
+    perso::check_prefs(&text)?;
+    let mut dialog = app.dialog().file().set_title("Exporter mes réglages").set_file_name("Réglages de Notes.json").add_filter("Réglages de Notes", &["json"]);
+    if let Some(d) = dirs::desktop_dir() {
+        dialog = dialog.set_directory(d);
+    }
+    let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("Impossible d'enregistrer les réglages : {e}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Fait choisir un fichier de réglages et renvoie son texte (None si annulé).
+#[tauri::command]
+async fn prefs_import(app: AppHandle) -> Result<Option<String>, String> {
+    let dialog = app.dialog().file().set_title("Importer des réglages").add_filter("Réglages de Notes", &["json"]);
+    let Some(file) = dialog.blocking_pick_file() else { return Ok(None) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    perso::read_prefs(&path).map(Some)
+}
+
 /// Plein écran de la fenêtre principale (mode focus de l'interface, F11).
 #[tauri::command]
 fn set_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
@@ -1756,6 +1794,9 @@ fn main() {
             kanban_note,
             open_url,
             window_effect,
+            ui_zoom,
+            prefs_export,
+            prefs_import,
             set_fullscreen,
             open_web_window,
             close_web_window,

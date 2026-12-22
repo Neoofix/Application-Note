@@ -227,7 +227,7 @@ function openMenu(items, at, align = "right") {
     if (it.head) return `<div class="np-head">${esc(it.head)}</div>`;
     const radio = it.check !== undefined;
     return `<button class="tm-item ${it.kind || ""}" role="${radio ? "menuitemradio" : "menuitem"}"${radio ? ` aria-checked="${!!it.check}"` : ""} data-i="${i}"${it.disabled ? " disabled" : ""}>`
-      + `${svg(it.icon || (it.check ? "check" : "none"))}<span>${esc(it.label)}</span>${it.key ? `<span class="np-key">${esc(it.key)}</span>` : ""}</button>`;
+      + `${svg(it.icon || (it.check ? "check" : "none"))}<span>${esc(it.label)}</span>${it.key ? `<span class="np-key">${esc(typeof persoKeyText === "function" ? persoKeyText(it.key) : it.key)}</span>` : ""}</button>`;
   }).join("");
   document.body.appendChild(m);
   const w = m.offsetWidth, h = m.offsetHeight;
@@ -924,13 +924,15 @@ function showShortcuts() {
   if (document.querySelector(".shortcuts-dialog")) return;
   modal({
     className: "shortcuts-dialog",
-    html: `<h3>Raccourcis clavier</h3><div class="keys">${SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join("")}</div>`,
+    html: `<h3>Raccourcis clavier</h3><div class="keys">${shortcutRows().map(([k, d]) => `<div class="key-row"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join("")}</div>`,
     // « Fermer » en premier : Échap et un clic à côté donnent la première action
-    actions: [{ label: "Fermer", kind: "primary", value: false, primary: true }, { label: "Visite rapide", value: "tour" }, { label: "Tutoriel interactif", value: "tuto" }, { label: "Signaler un bug", value: "bug" }],
+    actions: [{ label: "Fermer", kind: "primary", value: false, primary: true }, { label: "Visite rapide", value: "tour" }, { label: "Tutoriel interactif", value: "tuto" }, { label: "Signaler un bug", value: "bug" },
+      ...(typeof openShortcutEditor === "function" ? [{ label: "Personnaliser…", value: "perso" }] : [])],
   }).then((r) => {
     if (r && r.value === "tour") startTour();
     else if (r && r.value === "tuto") startTutorial();
     else if (r && r.value === "bug") openBugReport();
+    else if (r && r.value === "perso") openShortcutEditor();
   });
 }
 

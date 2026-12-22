@@ -209,7 +209,8 @@ document.addEventListener("paste", (e) => {
 listen("images-dropped", (e) => {
   const { paths = [], x, y } = e.payload || {};
   let at = null;
-  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+  const z = typeof persoZoom === "function" ? persoZoom() : 1; // taille de l'interface
+  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x / z, y / z) : null;
   if (r && inEditor(r.startContainer)) at = blockOf(r.startContainer);
   addImages(paths, at);
 });
