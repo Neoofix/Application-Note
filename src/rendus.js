@@ -804,6 +804,8 @@ forgetSealed = function (...args) {
   rdSvgCache.clear();
   rdx.svg.clear();
   if (rdLiveBox.hidden) rdL.body.replaceChildren();
+  // le moteur des schémas garde les derniers textes lus : il est relancé au besoin
+  if (rdWorker) rdWorker.then((w) => { if (w && !rdSvgWait.size) { w.terminate(); rdWorker = null; } }, () => {});
   rd.dirty = true;
   rdSoon();
   return r;
