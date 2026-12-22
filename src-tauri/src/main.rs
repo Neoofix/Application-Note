@@ -4,12 +4,14 @@
 mod bug;
 mod chiffre;
 mod cloud;
+mod dictee;
 mod export;
 mod ext;
 mod images;
 mod kanban;
 mod md;
 mod obsidian;
+mod ocr;
 mod office;
 mod perso;
 mod project;
@@ -950,6 +952,8 @@ fn hide_to_tray(app: &AppHandle) -> bool {
     if !on || app.tray_by_id(TRAY).is_none() {
         return false;
     }
+    // plus de fenêtre : plus d'écoute
+    dictee::stop(true);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }
@@ -1320,6 +1324,88 @@ async fn pick_save_dir(app: AppHandle) -> Option<String> {
 fn open_url(url: String) -> Result<(), String> {
     let url = txt::normalize_link(&url).ok_or("Ce lien n'est pas valide.")?;
     windows::open_url(&url).map_err(|e| format!("Impossible d'ouvrir le lien : {e}"))
+}
+
+/// Dictée vocale : système, langues installées (rien n'est écouté).
+#[tauri::command]
+async fn dictation_info() -> dictee::Info {
+    tauri::async_runtime::spawn_blocking(dictee::info).await.unwrap_or_default()
+}
+
+/// Commence à écouter ; la suite arrive par l'évènement `dictation` (voir `dictee.rs`).
+#[tauri::command]
+fn dictation_start(app: AppHandle, session: u64, lang: Option<String>) -> Result<(), String> {
+    dictee::start(app, session, lang)
+}
+
+/// Arrête d'écouter ; `cancel` : sans attendre la fin de la phrase en cours.
+#[tauri::command]
+fn dictation_stop(cancel: bool) {
+    dictee::stop(cancel);
+}
+
+/// Lecture du texte des images : langues installées, ou pourquoi elle n'est pas possible.
+#[tauri::command]
+async fn ocr_info() -> dictee::Info {
+    tauri::async_runtime::spawn_blocking(ocr::info).await.unwrap_or_default()
+}
+
+/// Lit le texte d'une image (note, fichier, données ou presse-papiers). Rien n'est gardé.
+#[tauri::command]
+async fn ocr_read(db: State<'_, Db>, source: ocr::Source, lang: Option<String>) -> Result<ocr::Text, dictee::Problem> {
+    let fail = |message: String| dictee::Problem { code: "file", message, page: None };
+    let input = match source {
+        ocr::Source::Note { id, src, root } => {
+            if src.starts_with("http://") || src.starts_with("https://") {
+                return Err(fail("Cette image est sur Internet, pas dans tes fichiers : copie-la, puis lis l'image du presse-papiers.".into()));
+            }
+            let (_, base, _) = image_places(&db, id, root.as_deref()).map_err(fail)?;
+            let path = images::resolve(&src, &base, root.as_deref().map(Path::new)).ok_or_else(|| fail(format!("Image introuvable : {src}")))?;
+            ocr::Input::File(path)
+        }
+        ocr::Source::File { path } => ocr::Input::File(path.into()),
+        ocr::Source::Data { data } => ocr::Input::Bytes(images::decode_base64(&data).map_err(fail)?),
+        ocr::Source::Clipboard => ocr::Input::Clipboard,
+    };
+    tauri::async_runtime::spawn_blocking(move || ocr::read(input, lang.as_deref()))
+        .await
+        .unwrap_or_else(|_| Err(fail("La lecture de l'image s'est arrêtée.".into())))
+}
+
+/// Images des notes et du projet ouvert, pour « Rechercher dans les images ». Jamais celles des notes verrouillées.
+#[tauri::command]
+async fn ocr_images(db: State<'_, Db>, root: Option<String>) -> Result<ocr::Images, String> {
+    let known: Vec<ocr::Known> = {
+        let store = lock(&db);
+        let clear = store.data.notes.iter().filter(|n| n.sealed.is_none());
+        clear
+            .filter_map(|n| {
+                let images: Vec<String> = n.blocks.iter().filter(|b| b.kind == txt::Kind::Img).filter_map(|b| b.img.clone()).collect();
+                let path = n.path.as_ref().map(PathBuf::from);
+                let (_, base) = images::target(path.as_deref(), None, &images::pending_dir(store.app_dir(), n.id));
+                (!images.is_empty()).then(|| ocr::Known { id: n.id, path, title: n.title.clone(), base, images })
+            })
+            .collect()
+    };
+    tauri::async_runtime::spawn_blocking(move || ocr::list(&known, root.as_deref().map(Path::new))).await.map_err(|e| e.to_string())
+}
+
+/// Fenêtre « Choisir une image » (texte des images).
+#[tauri::command]
+async fn ocr_pick(app: AppHandle) -> Option<String> {
+    let types = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"];
+    let file = app.dialog().file().set_title("Lire le texte d'une image").add_filter("Images", types).blocking_pick_file()?;
+    Some(file.into_path().ok()?.to_string_lossy().into_owned())
+}
+
+/// Ouvre une page des Paramètres de Windows : « microphone », « speech » ou « language », rien d'autre.
+#[tauri::command]
+fn open_windows_settings(page: String) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("Cette page n'existe que sous Windows.".into());
+    }
+    let uri = dictee::settings_uri(&page).ok_or("Page de réglages inconnue.")?;
+    windows::open_url(uri).map_err(|e| format!("Impossible d'ouvrir les Paramètres de Windows : {e}"))
 }
 
 /// Effet de fond de la fenêtre (`notes.window.setEffect`) : "none", "mica", "acrylic" ou "blur".
@@ -1831,6 +1917,14 @@ fn main() {
             kanban_add,
             kanban_note,
             open_url,
+            dictation_info,
+            dictation_start,
+            dictation_stop,
+            ocr_info,
+            ocr_read,
+            ocr_images,
+            ocr_pick,
+            open_windows_settings,
             window_effect,
             ui_zoom,
             prefs_export,

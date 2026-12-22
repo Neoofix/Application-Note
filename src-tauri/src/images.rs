@@ -136,7 +136,7 @@ pub fn add(dir: &Path, base: &Path, name: &str, bytes: &[u8]) -> Result<String, 
 }
 
 /// Décode le texte d'un chemin écrit dans un lien Markdown (`mon%20chat.png`).
-fn percent_decode(s: &str) -> String {
+pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

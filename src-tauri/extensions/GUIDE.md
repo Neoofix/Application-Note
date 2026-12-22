@@ -145,7 +145,7 @@ item.hide(); item.show(); item.dispose();
 
 Icônes : `timer`, `clock`, `pause`, `coffee`, `chart`, `target`, `globe`, `book`, `zap`, `type`, `flag`, `shield`, et celles de Notes :
 `check`, `info`, `alert`, `play`, `stop`, `code`, `terminal`, `folder`, `fileText`, `sparkle`, `heart`, `puzzle`,
-`rocket`, `bell`, `sun`, `moon`, `keyboard`, `link`, `graph`, `box`, `sliders`, `gear`, `search`, `refresh`…
+`rocket`, `scan`, `insertBelow`, `bell`, `sun`, `moon`, `keyboard`, `link`, `graph`, `box`, `sliders`, `gear`, `search`, `refresh`…
 
 ### Bouton en haut à droite : notes.toolbar
 
@@ -251,6 +251,7 @@ notes.on("open", (note) => { /* note.id, note.title, note.path, note.ext */ });
 | `change` | on tape dans la note (regroupé : 350 ms après la dernière touche) | `{ id, title, path, ext }` |
 | `project` | un projet (dossier) est ouvert | le chemin du dossier |
 | `settings` | un réglage de l'extension change | `(id, valeur)` |
+| `lock` | une note vient d'être verrouillée (efface ce que tu avais gardé d'elle) | `{ id, title, path }` |
 
 `notes.on` renvoie `{ dispose() }`. `notes.onDeactivate(fonction)` est une autre façon d'écrire `deactivate`.
 
@@ -407,6 +408,48 @@ Le code de la page peut aussi écouter l'évènement `notes-theme` de `window` (
 
 Toutes ces fonctions sont asynchrones (sauf `join`) : utilise `await`.
 
+### Images des notes : notes.images
+
+```js
+notes.images.addAction({
+  id: "decrire",
+  label: "Décrire",               // texte du bouton (facultatif si tooltip)
+  tooltip: "Décrire cette image", // facultatif
+  icon: "sparkle",
+  edits: true,                    // écrit dans la note : caché en lecture seule
+  async run(image) {              // image : { noteId, src, alt, readonly, insertBelow(texte) }
+    image.insertBelow("Un chat sur un toit");  // false si l'image ou la note n'est plus là
+  },
+});
+```
+
+| Fonction | Rôle |
+| --- | --- |
+| `addAction({ … })` | Ajoute un bouton à la barre affichée quand on clique sur une image. Il est grisé pendant que `run` travaille. |
+| `await list({ root })` | Images des notes et du projet ouvert (`root` : un autre projet, ou `null` pour aucun) : `{ images, locked, cut }`. Chaque image : `{ path, name, stamp, size, note }`, où `stamp` est sa date de modification et `note` = `{ id, path, title, src }`, ou `null`. |
+| `await reveal(image)` | Ouvre la note à cette image (une image de `list`), ou montre le fichier dans son dossier. |
+
+`list` ne donne **jamais** les images des notes verrouillées. Dans un projet qui a une note verrouillée, les images
+qu'aucune note en clair ne montre sont laissées de côté (`locked` = leur nombre). Si tu gardes quelque chose sur
+les images, écoute l'évènement `lock` et oublie celles qui ne sont plus dans la liste.
+
+### Texte d'une image : notes.ocr
+
+```js
+const { text, lang } = await notes.ocr.read("clipboard");
+```
+
+| Fonction | Rôle |
+| --- | --- |
+| `await info()` | `{ platform, supported, languages, problem }`. `supported` : `true` sous Windows seulement ; `languages` : langues installées, `[{ tag, name }]` ; `problem` : `{ code, message, page }` si la lecture n'est pas possible. |
+| `await read(image, { lang })` | Lit une image : celle donnée par `images.addAction`, un chemin de fichier, un `Blob`, une adresse `data:` ou `"clipboard"`. Renvoie `{ text, lang }` (`text` vide : aucun texte trouvé). `lang` : ex. `"fr-FR"`, sinon la langue de Windows. |
+| `await pickFile()` | Fenêtre « Choisir une image » : le chemin, ou `null`. |
+| `openLanguageSettings()` | Ouvre la page des langues dans les Paramètres de Windows. |
+
+Windows lit l'image sur l'ordinateur : rien n'est envoyé. Si `read` échoue, l'erreur a un `message` à montrer et un
+`code` : `platform` (pas sous Windows), `language` (langue pas installée), `empty` (pas d'image dans le
+presse-papiers), `format`, `size`, `file`, `timeout`, `memory`…
+
 ### Extraits de code : notes.snippets
 
 ```js
@@ -546,6 +589,8 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
   (`fetch` + flux), sélection et insertion dans la note, stockage d'une clé, `deactivate`.
 - **Excalidraw** : éditeur pour un type de fichier (`notes.editors`), bibliothèque chargée depuis un CDN
   dans une `<iframe>` isolée qui parle avec l'extension par `postMessage`, commandes, `notes.fs`.
+- **Texte des images (OCR)** : boutons sur les images (`notes.images`), lecture du texte (`notes.ocr`), travail de
+  fond annulable, index gardé dans `notes.storage` sans dépasser sa limite, évènement `lock`.
 - **draw.io** : éditeur de fichiers (`notes.editors`) dans une `<iframe>` avec `postMessage`, thème suivi,
   message hors connexion, export d'images (`notes.fs.writeBytes`).
 

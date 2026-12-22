@@ -66,6 +66,15 @@ pub const OFFICIAL: &[(&str, Files)] = &[
         ],
     ),
     (
+        "neoofix.ocr",
+        &[
+            ("manifest.json", include_str!("../extensions/ocr/manifest.json")),
+            ("extension.js", include_str!("../extensions/ocr/extension.js")),
+            ("README.md", include_str!("../extensions/ocr/README.md")),
+            ("icon.svg", include_str!("../extensions/ocr/icon.svg")),
+        ],
+    ),
+    (
         "neoofix.pomodoro",
         &[
             ("manifest.json", include_str!("../extensions/pomodoro/manifest.json")),

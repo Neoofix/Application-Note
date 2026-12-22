@@ -1,0 +1,16 @@
+{
+  "id": "neoofix.ocr",
+  "name": "Texte des images (OCR)",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Lit le texte des photos et des captures d'écran : copie-le, écris-le sous l'image, ou cherche un mot dans toutes les images de tes notes. Tout se fait sur ton ordinateur, avec Windows : rien n'est envoyé.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.7.0" },
+  "contributes": {
+    "settings": [
+      { "id": "paragraphes", "type": "boolean", "label": "Réunir les lignes d'un paragraphe", "description": "Pratique pour une page de livre : les lignes coupées par la largeur de la page sont recollées.", "default": false },
+      { "id": "copier", "type": "boolean", "label": "Copier tout de suite", "description": "Le texte lu dans le presse-papiers ou dans un fichier est copié sans avoir à cliquer sur « Copier ».", "default": false }
+    ]
+  }
+}
