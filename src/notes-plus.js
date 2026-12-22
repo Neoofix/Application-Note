@@ -822,6 +822,41 @@ function fitBlocks(blocks, md = isMdNote(active())) {
   return blocks;
 }
 /** Insère des blocs là où est le curseur (une seule ligne : dans la ligne en cours). */
+/**
+ * Écrit plusieurs lignes à la place d'une ligne vide (annulable). Avec le curseur dans la ligne vide, le navigateur
+ * les mettrait à l'intérieur de cette ligne : schémas pas dessinés, cases à cocher sans effet. On part donc de la fin
+ * de la ligne d'avant ; s'il n'y en a pas (tableau, image, haut de la note), du début de la ligne, qui reste dessous.
+ */
+function insertOnEmptyLine(top, html) {
+  const prev = top.previousElementSibling, sel = getSelection();
+  if (prev && typeof rdClose === "function") rdClose(prev);
+  el.editor.focus({ preventScroll: true });
+  if (prev && prev.tagName === "DIV" && !prev.dataset.src && !prev.className && prev.contentEditable !== "false") {
+    if (!prev.textContent) prev.replaceChildren("\u200b");
+    const r = document.createRange();
+    r.selectNodeContents(prev);
+    r.collapse(false);
+    r.setEnd(top, 0);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    document.execCommand("insertHTML", false, `<div>&#8203;</div>${html}`);
+    return;
+  }
+  top.replaceChildren("\u200b");
+  placeCaret(top);
+  document.execCommand("insertHTML", false, `${html}<div><br></div>`);
+  const extra = top.previousElementSibling;
+  if (extra && extra.tagName === "DIV" && !extra.textContent && extra.previousElementSibling) {
+    placeCaret(extra.previousElementSibling, true);
+    extra.remove();
+  }
+}
+/** Ligne vide ordinaire où se trouve le curseur (sinon null). */
+function caretEmptyLine() {
+  const sel = getSelection();
+  const top = sel.rangeCount && sel.isCollapsed && inEditor(sel.anchorNode) ? blockOf(sel.anchorNode) : null;
+  return top && top.tagName === "DIV" && !top.dataset.src && !top.className && !top.textContent.replace(/\u200b/g, "").trim() && !top.querySelector("img, table") ? top : null;
+}
 function insertBlocks(blocks) {
   if (!blocks.length) return;
   const one = blocks.length === 1 && blocks[0].kind === "p" && blocks[0].align === "left" && !blocks[0].src;
@@ -832,7 +867,8 @@ function insertBlocks(blocks) {
     html = box.innerHTML;
   } else html = blocksHtml(blocks);
   if (!html) return;
-  document.execCommand("insertHTML", false, html);
+  const line = one ? null : caretEmptyLine();
+  if (line) insertOnEmptyLine(line, html); else document.execCommand("insertHTML", false, html);
   checkEmpty();
   markDirty();
   updateTableBarSoon();

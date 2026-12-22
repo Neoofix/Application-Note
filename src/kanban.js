@@ -461,6 +461,8 @@ function kbShow() {
   kbBuild();
   if (kb.shown) return;
   hideLinkCard();
+  // la dictée écrirait dans la note cachée
+  if (typeof dictStop === "function") dictStop(true);
   if (el.editor.contains(document.activeElement)) document.activeElement.blur();
   kb.scroll = el.page.scrollTop;
   kb.open = kb.shown = true;

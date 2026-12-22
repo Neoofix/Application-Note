@@ -1270,6 +1270,7 @@ function rdCanInsert() {
   const n = active();
   if (!n || !editorOpen() || n.readonly || isPlainNote(n) || officeKind(n) || customEditorShown()) { toast(n ? "Les schémas et les formules vont dans les notes Markdown." : "Ouvre d'abord une note.", "info"); return false; }
   if (!isMdNote(n)) { toast("Les schémas et les formules vont dans les notes Markdown.", "info", { label: "Passer en Markdown", fn: () => toggleMd() }); return false; }
+  noteToFront();
   return true;
 }
 const rdBlock = (src, text) => ({ kind: "p", align: "left", src, runs: text ? [{ text, b: false, i: false, u: false }] : [] });
@@ -1285,13 +1286,22 @@ function rdInsertBlocks(blocks) {
   else if (top && top.dataset.src && /^md:(code|math|comment|front|quote)/.test(top.dataset.src)) {
     while (top.nextElementSibling && top.nextElementSibling.dataset.src === top.dataset.src) top = top.nextElementSibling;
   }
-  const empty = top && top.tagName === "DIV" && !top.dataset.src && !top.className && rdText(top) === "";
+  let empty = top && top.tagName === "DIV" && !top.dataset.src && !top.className && rdText(top) === "";
+  // ligne déjà écrite : une ligne vide dessous reçoit les blocs, pour que Ctrl+Z les enlève aussi
+  if (top && !empty) {
+    const line = emptyLine();
+    top.after(line);
+    // après un bloc du même genre : une ligne les sépare, sinon ils n'en feraient plus qu'un
+    if (top.dataset.src === blocks[0].src) line.after(emptyLine());
+    top = top.dataset.src === blocks[0].src ? line.nextElementSibling : line;
+    empty = true;
+  }
+  if (empty && !top.nextElementSibling) top.after(emptyLine());
   let nodes;
-  if (empty && top.nextElementSibling) {
+  if (empty) {
     // ligne vide : par une commande de l'éditeur, que Ctrl+Z annule
-    placeCaret(top);
     const mark = new Set(el.editor.children);
-    document.execCommand("insertHTML", false, blocksHtml([...blocks, { kind: "p", align: "left", runs: [] }]));
+    insertOnEmptyLine(top, blocksHtml(blocks));
     nodes = [...el.editor.children].filter((x) => (x.dataset.src || "") === blocks[0].src && (!mark.has(x) || x === top));
   }
   if (!nodes || nodes.length !== blocks.length) {
@@ -1385,7 +1395,7 @@ async function rdInsertFormula() {
   if (!tex || !rdCanInsert()) return;
   const block = res.dialog.dataset.block === "1";
   localStorage.setItem("notes.rendus.bloc", block ? "1" : "0");
-  if (range && inEditor(range.startContainer)) state.lastRange = range;
+  if (range && inEditor(range.startContainer)) { getSelection().removeAllRanges(); state.lastRange = range; }
   restoreSelection();
   const cell = currentCell();
   const top = getSelection().rangeCount ? blockOf(getSelection().anchorNode) : null;

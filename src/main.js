@@ -514,6 +514,8 @@ function showEditor(show) {
     el.page.classList.remove("code");
   }
 }
+/** La note revient devant (le tableau Kanban la cache) : à appeler avant d'y écrire. */
+function noteToFront() { if (typeof kbHide === "function") kbHide(); }
 function renderMeta() {
   const n = active();
   if (!n) return;
@@ -996,6 +998,9 @@ document.addEventListener("selectionchange", () => {
   updateTableBarSoon();
 });
 function restoreSelection() {
+  // le curseur est encore dans la note : c'est lui qui compte (`lastRange` n'est mis à jour qu'un peu après)
+  const cur = getSelection();
+  if (cur.rangeCount && inEditor(cur.anchorNode)) state.lastRange = cur.getRangeAt(0).cloneRange();
   el.editor.focus({ preventScroll: true });
   const r = state.lastRange;
   if (r && inEditor(r.startContainer)) {

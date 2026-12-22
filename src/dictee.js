@@ -245,6 +245,7 @@ async function dictStart() {
   if (dict.state || dict.asking) return;
   const why = dictBlocked();
   if (why) { toast(why, "info"); return; }
+  noteToFront();
   const id = state.activeId;
   dict.asking = true;
   try {

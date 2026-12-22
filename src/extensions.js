@@ -951,6 +951,7 @@ function makeApi(rt) {
       if (!n) return;
       if (n.readonly) throw new Error("editor.insert : cette note est en lecture seule.");
       if (extEditorText(n) != null) throw new Error("editor.insert : ce fichier est ouvert dans l'éditeur d'une extension (utilise editor.setText).");
+      noteToFront();
       if (isPlainNote(n)) code.insert(String(text));
       else {
         const sel = window.getSelection();

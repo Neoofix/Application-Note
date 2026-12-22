@@ -181,6 +181,7 @@ function extNotesApi(rt, alive) {
       if (!known() || !alive()) throw new Error("Ouvre d'abord une note.");
       if (n.readonly) throw new Error("Cette note est en lecture seule.");
       const clean = extCleanBlocks(extClone(blocks));
+      noteToFront();
       if (isPlainNote(n)) {
         if (extEditorText(n) != null) throw new Error("Ce fichier est ouvert dans l'éditeur d'une extension.");
         extTakeCaret(clean);
