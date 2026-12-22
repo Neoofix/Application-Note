@@ -813,6 +813,7 @@ function fitBlocks(blocks, md = isMdNote(active())) {
     if (!(b.src || "").startsWith("md:") || !md) { delete b.src; delete b.lock; }
     if (md) b.align = "left";
     const fix = (runs) => runs.forEach((r) => {
+      if (r.link && !SAFE_LINK.test(r.link)) delete r.link; // une page web peut imiter une copie de Notes
       if (!md) return;
       delete r.color; r.u = false;
       if (r.size && !(r.b && TITLE_PX.includes(r.size))) delete r.size;
@@ -989,7 +990,8 @@ async function checkActiveFile() {
       renderNote(fresh, false);
       el.page.scrollTop = top;
       updateCard(n.id);
-      toast(`« ${fileName(n.path)} » a été modifié dans un autre programme : la note est à jour.`, "info");
+      if (n.offline || offlineNotes.has(n.id)) { offlineNotes.add(n.id); offlineToast(n.id, !!fresh.offline); }
+      else toast(`« ${fileName(n.path)} » a été modifié dans un autre programme : la note est à jour.`, "info");
     }
   } catch { /* fichier introuvable : flush() le signalera */ } finally { checking = false; }
 }

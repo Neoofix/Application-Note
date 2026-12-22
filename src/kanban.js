@@ -279,6 +279,17 @@ function kbLoadSoon(ms = 250) { clearTimeout(kb.timer); kb.timer = setTimeout(kb
 /** Appelée quand des tâches changent ailleurs (panneau « Tâches »). */
 function kanbanChanged() { if (kb.shown) kbLoadSoon(); }
 
+/** Note verrouillée : le tableau, même caché, n'en garde rien (il est relu à l'ouverture). */
+function kanbanForget() {
+  if (!kb.el) return;
+  kb.items = [];
+  kb.nodes.clear();
+  kb.edit = null;
+  kbRender();
+  kbSay("");
+  if (kb.shown) kbLoad();
+}
+
 /* ---------- affichage ---------- */
 function kbBuild() {
   if (kb.el) return;

@@ -82,6 +82,8 @@ struct DefaultApp {
 struct Saved {
     path: Option<String>,
     unlinked: bool,
+    /// Le disque du fichier n'est pas branché : gardé dans Notes, écrit à son retour.
+    offline: bool,
     /// Note relue après la création d'un document Office (à réafficher).
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<Note>,
@@ -678,14 +680,22 @@ struct RunInfo {
 
 /// Lance le code de la note. Une note pas encore enregistrée est lancée depuis un fichier temporaire.
 /// `args` : arguments du programme, tapés comme dans une console (`a "b c"`).
+/// Copie des notes de code sans fichier, le temps de les lancer (un dossier par note).
+fn run_dir() -> PathBuf {
+    std::env::temp_dir().join("notes-execution")
+}
+
 #[tauri::command]
 fn run_code(app: AppHandle, db: State<Db>, id: u64, text: String, fenetre: Option<bool>, args: Option<String>) -> Result<RunInfo, String> {
     let (path, ext, title) = {
         let store = lock(&db);
         let n = store.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
+        if n.sealed.is_some() {
+            return Err("Une note verrouillée ne peut pas être lancée : son code serait écrit en clair sur le disque. Retire d'abord le verrou.".into());
+        }
         (n.path.clone(), n.ext.clone(), n.title.clone())
     };
-    let work = std::env::temp_dir().join("notes-execution");
+    let work = run_dir();
     let (file, temp) = match path.map(PathBuf::from).filter(|p| p.exists()) {
         Some(p) => (p, false),
         None => {
@@ -1166,6 +1176,10 @@ async fn seal_note(app: AppHandle, id: u64, password: String) -> Result<Sealed, 
     persist(&store)?;
     // l'ancienne copie de secours contenait la note en clair
     store.save_backup().map_err(|e| format!("Impossible de réécrire la copie de secours : {e}"))?;
+    drop(store);
+    // le reste de ce qui la gardait en clair : annulation des tags, copie lancée (code sans fichier)
+    tags::forget_sealed(id);
+    let _ = std::fs::remove_dir_all(run_dir().join(id.to_string()));
     Ok(Sealed { note, warning })
 }
 
@@ -1217,7 +1231,7 @@ fn update_note(db: State<Db>, id: u64, title: String, blocks: Vec<Block>) -> Res
     let mut store = lock(&db);
     let (path, unlinked) = store.update(id, title, blocks)?;
     persist(&store)?;
-    Ok(Saved { path, unlinked, note: None, conflict: store.conflict.take() })
+    Ok(Saved { path, unlinked, offline: store.is_offline(id), note: None, conflict: store.conflict.take() })
 }
 
 #[tauri::command]
@@ -1408,7 +1422,7 @@ fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>, pa
     let office = office::Format::of(std::path::Path::new(&path)).is_some();
     // relue par l'interface : document Office tout neuf, titre changé par le nom choisi, images rangées
     let note = ((office || chosen || images) && !had_path).then(|| store.data.notes.iter().find(|n| n.id == id).map(|n| store.view(n))).flatten();
-    Ok(Saved { path: Some(path), unlinked: false, note, conflict: store.conflict.take() })
+    Ok(Saved { path: Some(path), unlinked: false, offline: store.is_offline(id), note, conflict: store.conflict.take() })
 }
 
 #[tauri::command]

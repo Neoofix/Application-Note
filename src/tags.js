@@ -66,6 +66,7 @@ function tagScan(segs, markdown) {
     const c = s[i];
     let skip = 0;
     if (c === "h" || (markdown && (c === "$" || c === "%"))) skip = tagVerbatim(s, i);
+    else if (c === "\\" && markdown && /[$%\\]/.test(s[i + 1] || "")) skip = 2; // « \$ » : pas une formule
     else if (c === "`") {
       let n = 1;
       while (s[i + n] === "`") n++;
@@ -279,6 +280,18 @@ function tagsSoon(full = false) {
   tags.wantFull = tags.wantFull || full;
   clearTimeout(tags.timer);
   tags.timer = setTimeout(() => { const f = tags.wantFull; tags.wantFull = false; loadTags(f); }, 250);
+}
+/** Note verrouillée : ses tags et ses extraits disparaissent tout de suite, puis tout est relu. */
+async function tagsForget() {
+  if (!tags.full && !tags.sel.length) return; // rien n'a encore été relevé
+  tags.notes = []; tags.files = []; tags.docs = null; tags.shownDocs = []; tags.full = 0; tags.stale = true;
+  if (tags.body) tags.body.querySelectorAll(".tg-sel, .tg-tree, .tg-docs").forEach((x) => x.replaceChildren());
+  if (!tagsVisible() && !tags.sel.length) return;
+  await loadTags(true);
+  // un tag choisi qui n'existait que dans cette note resterait écrit dans le filtre
+  if (tags.full) tags.sel = tags.sel.filter((k) => tagNodes().has(k));
+  tagsChanged();
+  if (!tags.sel.length) { renderList(); markActiveCard(); }
 }
 function tagsChanged() {
   if (tags.sel.length) { renderList(); markActiveCard(); }

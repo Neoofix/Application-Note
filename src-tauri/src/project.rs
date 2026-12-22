@@ -375,6 +375,20 @@ pub fn create_folder(dir: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Sous Windows et macOS, « note.txt » et « Note.txt » sont le même fichier (on peut juste changer
+/// la casse) ; sous Linux, ce sont souvent deux fichiers, et renommer écraserait l'autre.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        matches!((fs::symlink_metadata(a), fs::symlink_metadata(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    }
+}
+
 /// Renomme un fichier ou un dossier (l'extension est gardée si on ne la retape pas).
 pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
     let mut name = check_name(new_name)?;
@@ -387,9 +401,7 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
     if dest == path {
         return Ok(dest);
     }
-    // sous Windows, « note.txt » → « Note.txt » est le même fichier : on peut juste changer la casse
-    let same_ignoring_case = dest.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
-    if dest.exists() && !same_ignoring_case {
+    if dest.exists() && !same_file(&dest, path) {
         return Err(format!("« {name} » existe déjà dans ce dossier."));
     }
     fs::rename(path, &dest).map_err(|e| io_msg("Impossible de renommer", &e))?;
@@ -1063,6 +1075,15 @@ mod tests {
         // renommer, déplacer, supprimer
         let renamed = rename(&py, "app").unwrap();
         assert_eq!(renamed.file_name().unwrap(), "app.py");
+        // changer seulement la casse, sans jamais écraser un autre fichier (disques qui distinguent la casse)
+        let upper = rename(&renamed, "App.py").unwrap();
+        assert_eq!(upper.file_name().unwrap(), "App.py");
+        fs::write(&renamed, "autre").unwrap();
+        if fs::read_dir(&sub).unwrap().count() > 1 {
+            assert!(rename(&renamed, "App.py").is_err());
+            assert_eq!(fs::read_to_string(&renamed).unwrap(), "autre");
+            fs::remove_file(&upper).unwrap();
+        }
         let moved = move_into(&renamed, &root).unwrap();
         assert!(moved.exists() && !renamed.exists());
         assert!(move_into(&sub, &sub).is_err());

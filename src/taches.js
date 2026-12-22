@@ -291,6 +291,14 @@ async function refreshTasks(rescan) {
   renderTasks([...fromNotes, ...fromFiles]);
 }
 
+/** Note verrouillée : le panneau, même caché, n'en garde rien. */
+function tasksForget() {
+  if (!tasksPanel.p) return;
+  tasksPanel.scan = [];
+  tasksPanel.list.replaceChildren();
+  if (tasksVisible()) refreshTasks(true);
+}
+
 function dueLabel(due, today) {
   if (!due) return "";
   const d = new Date(due + "T00:00:00"), t = new Date(today + "T00:00:00");

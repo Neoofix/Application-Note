@@ -187,6 +187,9 @@ Pour le style, utilise les variables de Notes (elles suivent le thème clair / s
 `--accent-text`, `--accent-ink`, `--danger`, `--code-bg`, `--font`, `--mono`. Mets une `<style>` dans le
 panneau (elle disparaît avec lui) et préfixe tes classes (`.mon-aide-…`) pour ne rien casser ailleurs.
 
+Les attributs `onclick="…"`, `onerror="…"`… écrits dans du HTML sont **ignorés** (sécurité) : utilise
+`el.querySelector("button").addEventListener("click", …)`.
+
 ### Fenêtre web : notes.browser
 
 ```js

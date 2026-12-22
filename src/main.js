@@ -428,7 +428,8 @@ function buildCard(n) {
   li.dataset.id = n.id;
   li.innerHTML = '<div class="c-title"></div><div class="c-prev"></div><div class="c-foot"><span class="c-date"></span></div>';
   fillCard(li, n);
-  li.addEventListener("click", () => selectNote(n.id));
+  const id = n.id; // pas la note elle-même : son contenu resterait en mémoire après un verrouillage
+  li.addEventListener("click", () => selectNote(id));
   return li;
 }
 function fillCard(li, n) {
@@ -444,7 +445,7 @@ function fillCard(li, n) {
     badge = document.createElement("span");
     badge.className = "c-file";
     foot.appendChild(badge);
-  } else if (!ext && badge) badge.remove();
+  } else if (!ext && badge) { badge.remove(); badge = null; }
   if (badge) {
     badge.innerHTML = svg(n.path || OFFICE[ext] ? "fileText" : "code") + esc(ext.toUpperCase().slice(0, 5));
     badge.classList.toggle("unsaved", !n.path);
@@ -730,6 +731,7 @@ function flushNow() {
       n.path = res.path;
       if (res.unlinked) toast("Le fichier .txt a été déplacé ou supprimé : la note n'y est plus liée.", "info");
       if (res.conflict) conflictToast(res.conflict);
+      offlineToast(id, res.offline);
       if (changed) { updateCard(id); if (id === state.activeId) renderFileChip(); }
       resortIfNeeded();
       if (n.path && typeof projectSaved === "function") projectSaved(n, changed);
@@ -738,6 +740,15 @@ function flushNow() {
     })
     .catch((e) => { setSave("error"); toast(String(e), "error"); });
   return state.queue;
+}
+
+/** Disque débranché, NAS éteint : dit une fois par note, puis quand le fichier est de nouveau à jour. */
+const offlineNotes = new Set();
+function offlineToast(id, off, always) {
+  if (off) {
+    if (!offlineNotes.has(id) || always) toast("Le disque de ce fichier n'est pas branché. Ta note est gardée dans Notes, le fichier sera mis à jour quand il reviendra.", "info");
+    offlineNotes.add(id);
+  } else if (offlineNotes.delete(id)) toast("Le disque est revenu : le fichier est à jour.", "ok");
 }
 
 /** Le fichier avait été modifié par un autre programme : sa version est gardée de côté. */
@@ -886,6 +897,7 @@ async function saveToDesktop(opts) {
     const res = await state.queue;
     n.path = res.path;
     if (res.conflict) conflictToast(res.conflict);
+    offlineToast(id, res.offline, true);
     if (res.note) {
       const same = !officeKind(res.note) && !customEditorShown() && !!res.note.md === !!n.md && !blocks.some((b) => b.kind === "img");
       upsert(res.note);
@@ -898,7 +910,7 @@ async function saveToDesktop(opts) {
     renderFileChip();
     updateCard(id);
     setSave("saved");
-    if (state.settings.confirmations || !wasLinked) {
+    if (!res.offline && (state.settings.confirmations || !wasLinked)) {
       toast(wasLinked ? `Enregistré dans ${fileName(res.path)}` : path ? `Enregistré : ${fileName(res.path)}` : `Créé ${saveDest()} : ${fileName(res.path)}`, "ok",
         { label: "Afficher", fn: () => invoke("show_in_folder", { path: res.path }) });
     }

@@ -106,6 +106,20 @@ lockPanel.querySelector(".lp-form").addEventListener("submit", async (e) => {
 });
 sealBar.querySelector(".sb-close").addEventListener("click", () => relockNote(state.activeId));
 
+/** Une note verrouillée remplace sa version précédente : celle-ci ne garde rien de son contenu. */
+const baseUpsert = upsert;
+upsert = function (n) {
+  const old = isSealed(n) && state.notes.find((x) => x.id === n.id);
+  baseUpsert(n);
+  if (old && old !== n) old.blocks = [];
+};
+/** Panneaux, tableau et filtre ne montrent plus rien d'une note verrouillée ou refermée. */
+function sealForget() {
+  if (el.codeHost.hidden) code.setText("", noteLang(active() || {})); // l'éditeur de code caché garderait le dernier texte
+  if (typeof tagsForget === "function") tagsForget();
+  if (typeof tasksForget === "function") tasksForget();
+  if (typeof kanbanForget === "function") kanbanForget();
+}
 /** Note refermée (à la demande, après inactivité ou fenêtre fermée) : son contenu est oublié ici. */
 function forgetSealed(id) {
   const n = state.notes.find((x) => x.id === id);
@@ -118,7 +132,10 @@ function forgetSealed(id) {
     state.dirty = false;
     clearTimeout(state.timer);
     renderNote(n, false);
+    // une fenêtre ouverte sur la note (aperçu de l'export, schéma agrandi…) la montrerait encore : comme Échap
+    if (document.querySelector(".ex-dialog, .discord-dialog, .rd-zoom, .rd-formula")) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
   }
+  sealForget();
 }
 async function relockNote(id) {
   if (id == null) return;
@@ -151,6 +168,12 @@ async function lockNoteDialog(id = state.activeId) {
   if (officeKind(n) || n.readonly) { toast("Les documents Word, Excel, PowerPoint et ceux en lecture seule ne peuvent pas être verrouillés.", "info"); return; }
   if (id !== state.activeId) await selectNote(id, false);
   await flush();
+  // ce que le verrou ne protège pas : dit avant, pas après
+  const saved = await invoke("backup_status").then((s) => !!(s && s.config && s.config.lastOk), () => false);
+  const limits = [
+    ...((state.notes.find((x) => x.id === id) || n).blocks.some((b) => b.kind === "img") ? ["<b>Ses images ne sont pas chiffrées</b> : elles restent lisibles dans leur dossier."] : []),
+    ...(saved ? ["Les sauvegardes déjà faites gardent la note telle qu'elle était, lisible."] : []),
+  ];
   const res = await modal({
     className: "lock-dialog",
     html: `<div class="ld-head"><span class="ld-ic">${svg("lock")}</span><h3>Verrouiller la note</h3></div>
@@ -159,6 +182,7 @@ async function lockNoteDialog(id = state.activeId) {
       <div class="lk-meter" data-level="-1"><span></span><span></span><span></span><span></span><em class="lk-label">Choisis un mot de passe</em></div>
       <label class="field">Confirme le mot de passe<input type="password" class="lk-pw2" autocomplete="new-password" spellcheck="false"></label>
       <div class="lk-warn">${svg("alert")}<span><b>Mot de passe perdu = note perdue.</b> Notes ne le garde nulle part et ne peut pas le retrouver.${n.path ? " Le fichier devient « .notes-verrou » : le fichier en clair est supprimé." : ""}</span></div>
+      ${limits.length ? `<div class="lk-warn lk-limits">${svg("info")}<span>${limits.join("<br>")}</span></div>` : ""}
       <div class="lk-err" role="alert"></div>`,
     focus: ".lk-pw",
     build(d) {
@@ -188,8 +212,7 @@ async function lockNoteDialog(id = state.activeId) {
     upsert(out.note);
     emitExt("lock", { id, title: out.note.title, path: out.note.path || null });
     ocrForget();
-    if (id === state.activeId) renderNote(out.note, false);
-    updateCard(id);
+    forgetSealed(id); // affichage, caches et panneaux : plus rien du contenu
     setSave("saved");
     toast("Note verrouillée", "ok");
     if (out.warning) toast(out.warning, "error");

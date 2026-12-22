@@ -1844,6 +1844,8 @@ html.notes-translucide :is(.lay-hint, .lay-ghost) { --surface-2: var(--o-surface
 .lk-meter[data-level="3"] span:nth-child(-n+3), .lk-meter[data-level="4"] span:nth-child(-n+4) { background: var(--ok); }
 .lk-warn { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 11px 12px; border-radius: 11px; background: var(--danger-soft); color: var(--text); font-size: 12.5px; line-height: 1.45; }
 .lk-warn svg.ic { width: 17px; height: 17px; flex: none; color: var(--danger); margin-top: 1px; }
+.lk-warn.lk-limits { background: var(--surface-2); margin-top: 10px; }
+.lk-warn.lk-limits svg.ic { color: var(--muted); }
 .lk-err { min-height: 18px; margin-top: 8px; color: var(--danger); font-size: 12.5px; }
 .lock-panel { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 56px 20px 40px; }
 .lock-panel[hidden] { display: none; }
