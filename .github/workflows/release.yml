@@ -63,6 +63,8 @@ jobs:
               })).data;
               core.info(`Brouillon créé : ${tag}`);
             } else {
+              // brouillon relancé après une correction : la version pointera sur le bon commit
+              if (rel.draft) await github.rest.repos.updateRelease({ owner, repo, release_id: rel.id, target_commitish: context.sha });
               core.info(`Release ${tag} retrouvée (${rel.draft ? "brouillon" : "publiée"})`);
             }
             core.setOutput("id", String(rel.id));
