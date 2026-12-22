@@ -620,6 +620,18 @@ function renderNote(n, animate = true) {
   }
 }
 
+/** Premier enregistrement : seuls le fichier et le titre changent. Le texte n'est pas refait : curseur, annulation et frappe en cours gardés. */
+function noteSaved(n, before) {
+  if (el.title.value === before) el.title.value = n.title;
+  if (typeof emitExt === "function") emitExt("open", { id: n.id, title: n.title, path: n.path || null, ext: noteExt(n) });
+  if (typeof renderBacklinks === "function") renderBacklinks(n);
+  applyMode();
+  renderMeta();
+  showEditor(true);
+  renderCodeStatus();
+  noteOpened(n);
+}
+
 /** Bandeau des documents Office : type, message, lecture seule, copie de l'original. */
 function renderDocBar(n) {
   const kind = officeKind(n);
@@ -869,9 +881,13 @@ async function saveToDesktop(opts) {
     n.path = res.path;
     if (res.conflict) conflictToast(res.conflict);
     if (res.note) {
-      // document Office tout neuf : relu pour garder le lien avec chaque élément
+      const same = !officeKind(res.note) && !customEditorShown() && !!res.note.md === !!n.md && !blocks.some((b) => b.kind === "img");
       upsert(res.note);
-      if (state.activeId === id) renderNote(res.note, false);
+      if (state.activeId === id) {
+        if (same) noteSaved(res.note, title);
+        // document Office tout neuf (relu pour garder le lien avec chaque élément), images rangées
+        else renderNote(res.note, false);
+      }
     }
     renderFileChip();
     updateCard(id);
