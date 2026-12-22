@@ -335,10 +335,9 @@ function runTour(steps, opts = {}) {
   if (tour) return tour.done;
   if (typeof closeMenu === "function") closeMenu();
   if (typeof hideTip === "function") hideTip();
-  // ce que la visite montre doit être à l'écran : ni mode focus, ni tableau Kanban, ni barre latérale masquée
+  // ce que la visite montre doit être à l'écran : ni mode focus, ni tableau Kanban (barre latérale : disposition.js)
   if (typeof exitFocus === "function") exitFocus();
   noteToFront();
-  if (typeof lay !== "undefined" && lay.sideHidden) laySetSideHidden(false);
   const root = document.createElement("div");
   root.className = "tour";
   root.innerHTML = `
