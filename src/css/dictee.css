@@ -1,1 +1,43 @@
-/* Dictée vocale. */
+/* Dictée vocale : témoin d'écoute, boutons micro, fenêtres. */
+.dict-bar {
+  --rec: var(--danger);
+  position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 65; display: flex; align-items: center; gap: 12px;
+  box-sizing: border-box; width: max-content; max-width: min(720px, calc(100vw - 24px)); padding: 8px 8px 8px 12px;
+  border: 2px solid var(--rec); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow);
+  animation: dictIn .22s var(--ease);
+}
+.dict-bar[hidden] { display: none; }
+.dict-bar[data-state="starting"], .dict-bar[data-state="stopping"] { --rec: var(--muted); }
+.dict-dot { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--rec); color: #fff; }
+.dict-dot svg.ic { width: 17px; height: 17px; }
+.dict-bar[data-state="listening"] .dict-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--rec); animation: dictPulse 1.5s ease-out infinite; }
+.dict-text { display: flex; flex-direction: column; gap: 2px; min-width: 120px; overflow: hidden; }
+.dict-state { font-size: 13px; }
+.dict-heard { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: 13px; font-style: italic; overflow-wrap: anywhere; }
+.dict-heard:empty { display: none; }
+.dict-heard.hint { font-style: normal; color: var(--accent-text); }
+.dict-bar .mini-btn { flex: none; }
+.dict-stop { flex: none; gap: 8px; }
+.dict-stop kbd { min-width: 0; font-size: 11px; }
+html.notes-translucide .dict-bar { --surface: var(--o-surface); --surface-2: var(--o-surface-2); --surface-3: var(--o-surface-3); }
+/* messages au-dessus du témoin, objectif du mode focus décalé */
+html.notes-dictee .toasts { bottom: 116px; }
+html.notes-dictee .focus-bar { bottom: 116px; }
+.tb.dict-on, .cs-custom.dict-on { color: var(--danger); border-color: var(--danger); }
+.tb.dict-on { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.cs-dict { margin-right: 2px; }
+@keyframes dictIn { from { opacity: 0; transform: translate(-50%, 10px); } }
+@keyframes dictPulse { to { transform: scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dict-bar, .dict-bar .dict-dot::after { animation: none; } }
+
+.dict-dialog { width: min(500px, 100%); }
+.dialog p.dict-lead { margin: 0 0 12px; color: var(--text); }
+.dict-list { margin: 0 0 12px; padding-left: 20px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.dict-list li { margin: 4px 0; }
+.dialog p.dict-alt { font-size: 13px; }
+.dict-err:empty { display: none; }
+.dict-keys { grid-template-columns: 1fr; margin-bottom: 14px; }
+.dict-keys kbd { min-width: 44px; }
+.dict-keys .key-row { justify-content: space-between; }
+#sDictee a { color: var(--accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+#sDictee .di-side { flex: none; max-width: 260px; }

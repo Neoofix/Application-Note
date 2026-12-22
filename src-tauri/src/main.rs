@@ -4,6 +4,7 @@
 mod bug;
 mod chiffre;
 mod cloud;
+mod dictee;
 mod export;
 mod ext;
 mod images;
@@ -879,6 +880,8 @@ fn hide_to_tray(app: &AppHandle) -> bool {
     if !on || app.tray_by_id(TRAY).is_none() {
         return false;
     }
+    // plus de fenêtre : plus d'écoute
+    dictee::stop(true);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }
@@ -1249,6 +1252,34 @@ async fn pick_save_dir(app: AppHandle) -> Option<String> {
 fn open_url(url: String) -> Result<(), String> {
     let url = txt::normalize_link(&url).ok_or("Ce lien n'est pas valide.")?;
     windows::open_url(&url).map_err(|e| format!("Impossible d'ouvrir le lien : {e}"))
+}
+
+/// Dictée vocale : système, langues installées (rien n'est écouté).
+#[tauri::command]
+async fn dictation_info() -> dictee::Info {
+    tauri::async_runtime::spawn_blocking(dictee::info).await.unwrap_or_default()
+}
+
+/// Commence à écouter ; la suite arrive par l'évènement `dictation` (voir `dictee.rs`).
+#[tauri::command]
+fn dictation_start(app: AppHandle, session: u64, lang: Option<String>) -> Result<(), String> {
+    dictee::start(app, session, lang)
+}
+
+/// Arrête d'écouter ; `cancel` : sans attendre la fin de la phrase en cours.
+#[tauri::command]
+fn dictation_stop(cancel: bool) {
+    dictee::stop(cancel);
+}
+
+/// Ouvre une page des Paramètres de Windows : « microphone », « speech » ou « language », rien d'autre.
+#[tauri::command]
+fn open_windows_settings(page: String) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("Cette page n'existe que sous Windows.".into());
+    }
+    let uri = dictee::settings_uri(&page).ok_or("Page de réglages inconnue.")?;
+    windows::open_url(uri).map_err(|e| format!("Impossible d'ouvrir les Paramètres de Windows : {e}"))
 }
 
 /// Effet de fond de la fenêtre (`notes.window.setEffect`) : "none", "mica", "acrylic" ou "blur".
@@ -1714,6 +1745,10 @@ fn main() {
             tasks_scan,
             task_toggle,
             open_url,
+            dictation_info,
+            dictation_start,
+            dictation_stop,
+            open_windows_settings,
             window_effect,
             set_fullscreen,
             open_web_window,
