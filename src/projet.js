@@ -910,13 +910,20 @@ async function deleteEntry(row) {
 }
 /** Après un renommage ou un déplacement : relit les chemins des notes. */
 async function refreshNotesPaths() {
+  const ext = (p) => (/\.[^.\\/]*$/.exec(p || "") || [""])[0];
   try {
+    const cur = active(), before = cur && ext(cur.path);
     for (const [id, path, title] of await invoke("project_note_paths")) {
       const n = state.notes.find((x) => x.id === id);
       if (n) { n.path = path; n.title = title; }
     }
     const a = active();
     if (a) { el.title.value = a.title; renderFileChip(); }
+    // type changé (« note.txt » → « note.py ») : la note affichée est relue dans son nouveau format
+    if (a && a === cur && ext(a.path) !== before) {
+      const fresh = await invoke("check_note", { id: a.id });
+      if (fresh && state.activeId === a.id && !state.dirty) { upsert(fresh); renderNote(fresh, false); }
+    }
   } catch { /* ignoré */ }
 }
 
