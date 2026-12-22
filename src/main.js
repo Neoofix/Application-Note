@@ -434,7 +434,8 @@ function buildCard(n) {
   li.dataset.id = n.id;
   li.innerHTML = '<div class="c-title"></div><div class="c-prev"></div><div class="c-foot"><span class="c-date"></span></div>';
   fillCard(li, n);
-  li.addEventListener("click", () => selectNote(n.id));
+  const id = n.id; // pas la note elle-même : son contenu resterait en mémoire après un verrouillage
+  li.addEventListener("click", () => selectNote(id));
   return li;
 }
 function fillCard(li, n) {
@@ -452,7 +453,7 @@ function fillCard(li, n) {
     badge = document.createElement("span");
     badge.className = "c-file";
     foot.appendChild(badge);
-  } else if (!ext && badge) badge.remove();
+  } else if (!ext && badge) { badge.remove(); badge = null; }
   if (badge) {
     const icon = n.path || OFFICE[ext] ? "fileText" : "code", key = icon + ext;
     if (badge.dataset.k !== key) { badge.dataset.k = key; badge.innerHTML = svg(icon) + esc(ext.toUpperCase().slice(0, 5)); }
@@ -649,6 +650,18 @@ function renderNote(n, animate = true) {
   if (animate) {
     el.sheet.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
   }
+}
+
+/** Premier enregistrement : seuls le fichier et le titre changent. Le texte n'est pas refait : curseur, annulation et frappe en cours gardés. */
+function noteSaved(n, before) {
+  if (el.title.value === before) el.title.value = n.title;
+  if (typeof emitExt === "function") emitExt("open", { id: n.id, title: n.title, path: n.path || null, ext: noteExt(n) });
+  if (typeof renderBacklinks === "function") renderBacklinks(n);
+  applyMode();
+  renderMeta();
+  showEditor(true);
+  renderCodeStatus();
+  noteOpened(n);
 }
 
 /** Bandeau des documents Office : type, message, lecture seule, copie de l'original. */
@@ -900,9 +913,13 @@ async function saveToDesktop(opts) {
     n.path = res.path;
     if (res.conflict) conflictToast(res.conflict);
     if (res.note) {
-      // document Office tout neuf : relu pour garder le lien avec chaque élément
+      const same = !officeKind(res.note) && !customEditorShown() && !!res.note.md === !!n.md && !blocks.some((b) => b.kind === "img");
       upsert(res.note);
-      if (state.activeId === id) renderNote(res.note, false);
+      if (state.activeId === id) {
+        if (same) noteSaved(res.note, title);
+        // document Office tout neuf (relu pour garder le lien avec chaque élément), images rangées
+        else renderNote(res.note, false);
+      }
     }
     renderFileChip();
     updateCard(id);

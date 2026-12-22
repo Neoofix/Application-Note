@@ -6,8 +6,9 @@
 //! se répète. Un rappel passé pendant que Notes était fermée part au lancement suivant
 //! (marqué « manqué »).
 //!
-//! Limite : la répétition ajoute 24 h ou 7 jours ; au changement d'heure (été / hiver),
-//! le rappel suivant est donc décalé d'une heure.
+//! La répétition ajoute ici 24 h ou 7 jours, sans connaître le fuseau de l'ordinateur ; au
+//! changement d'heure (été / hiver), l'interface remet le rappel suivant à la bonne heure
+//! (`nextReminder` de rappels.js).
 
 use serde::{Deserialize, Serialize};
 

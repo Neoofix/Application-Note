@@ -243,13 +243,12 @@ pub fn file_stem_for(title: &str) -> String {
     if stem.is_empty() {
         stem = "Sans titre".into();
     }
-    let upper = stem.to_uppercase();
-    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&upper.as_str())
-        || ((upper.starts_with("COM") || upper.starts_with("LPT"))
-            && upper.len() == 4
-            && upper.as_bytes()[3].is_ascii_digit());
-    if reserved {
-        stem.push('_');
+    // noms réservés par Windows, même suivis d'une extension (« nul.backup »)
+    let base = stem.find('.').unwrap_or(stem.len());
+    let upper = stem[..base].trim_end().to_uppercase();
+    let port = |p: &str| upper.strip_prefix(p).is_some_and(|n| n.chars().count() == 1 && n.starts_with(|c: char| c.is_ascii_digit() || "¹²³".contains(c)));
+    if ["CON", "PRN", "AUX", "NUL"].contains(&upper.as_str()) || port("COM") || port("LPT") {
+        stem.insert(base, '_');
     }
     stem
 }
@@ -266,12 +265,9 @@ fn same_path(a: &Path, b: &Path) -> bool {
 pub fn stem_for(title: &str, ext: &str) -> String {
     let t = title.trim();
     let suffix = format!(".{ext}");
-    let t = if !ext.is_empty() && t.len() > suffix.len() && t.to_lowercase().ends_with(&suffix.to_lowercase()) {
-        &t[..t.len() - suffix.len()]
-    } else {
-        t
-    };
-    file_stem_for(t)
+    let cut = t.len().saturating_sub(suffix.len());
+    let has_ext = !ext.is_empty() && cut > 0 && t.get(cut..).is_some_and(|e| e.eq_ignore_ascii_case(&suffix));
+    file_stem_for(if has_ext { &t[..cut] } else { t })
 }
 
 /// Extension valide pour une note de code (lettres et chiffres, 10 au plus).
@@ -447,6 +443,20 @@ fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
     })
 }
 
+/// Lit un fichier que l'antivirus ou OneDrive tient peut-être un instant : nouveaux essais pendant 2 s.
+fn read_patiently(file: &Path) -> io::Result<Vec<u8>> {
+    let mut tries = 0;
+    loop {
+        match fs::read(file) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound && tries < 10 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            r => return r,
+        }
+    }
+}
+
 fn read_data(file: &Path) -> Option<Data> {
     serde_json::from_slice(&fs::read(file).ok()?).ok()
 }
@@ -457,7 +467,7 @@ impl Store {
         let file = dir.join("data.json");
         let backup = dir.join("data.bak");
         let mut recovered = false;
-        let mut data = match fs::read(&file) {
+        let mut data = match read_patiently(&file) {
             Ok(bytes) => match serde_json::from_slice::<Data>(&bytes) {
                 Ok(d) => {
                     // copie de secours de la dernière version qui se lisait bien
@@ -472,7 +482,14 @@ impl Store {
                 }
             },
             // data.json disparu (écriture interrompue…) : la copie de secours, si elle existe
-            Err(_) => read_data(&backup).inspect(|_| recovered = true).unwrap_or_default(),
+            Err(e) => {
+                if e.kind() != io::ErrorKind::NotFound {
+                    // il existe mais ne peut pas être lu : gardé de côté, il ne sera pas écrasé
+                    let _ = fs::rename(&file, dir.join(format!("data-abime-{}.json", now_ms())));
+                    recovered = true;
+                }
+                read_data(&backup).inspect(|_| recovered = true).unwrap_or_default()
+            }
         };
         // la corbeille se vide toute seule après 30 jours
         let limit = now_ms() - TRASH_DAYS * 86_400_000;
@@ -575,10 +592,14 @@ impl Store {
         for n in &mut self.data.notes {
             let Some(p) = n.path.as_deref().map(PathBuf::from) else { continue };
             if is_under(&p, from) {
-                let rest = p.strip_prefix(from).map(Path::to_path_buf).unwrap_or_default();
+                // compté en morceaux : sous Windows, `from` peut avoir d'autres majuscules que `p`
+                let rest: PathBuf = p.components().skip(from.components().count()).collect();
                 let np = if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) };
-                n.synced = mtime_ms(&np);
-                if Format::of(&np).is_none() {
+                // `synced` ne change pas : si le fichier a été modifié ailleurs, il sera relu
+                if np.extension() != p.extension() {
+                    n.synced = None; // autre format : à relire
+                }
+                if np.file_name() != p.file_name() {
                     n.title = stem_of(&np);
                 }
                 n.path = Some(np.to_string_lossy().into_owned());
@@ -887,8 +908,8 @@ impl Store {
         if picked && stem_for(&note.title, &ext) != stem && !stem.is_empty() {
             note.title = stem;
         }
-        note.ext = None;
         write_note_file(note, &path)?;
+        note.ext = None;
         if Format::of(&path).is_some() {
             // document Office tout neuf : on le relit pour pouvoir le modifier élément par élément
             if let Ok(l) = read_file(&path, false) {
@@ -1060,6 +1081,8 @@ impl Store {
     /// (pas dans la Corbeille, où il resterait lisible). La note reste fermée.
     /// Renvoie un avertissement si le fichier en clair n'a pas pu être supprimé.
     pub fn seal(&mut self, id: u64, key: &chiffre::Key) -> Result<(Note, Option<String>), String> {
+        // fichier modifié ailleurs entre-temps : c'est cette version-là qui est chiffrée (l'ancien est supprimé)
+        self.refresh_from_disk(id)?;
         self.check_sealable(id)?;
         let dir = self.dir.clone();
         let note = self.find_mut(id)?;
@@ -1074,7 +1097,10 @@ impl Store {
         if let Some(old) = &old {
             let folder = old.parent().ok_or("Dossier du fichier introuvable.")?;
             let new = unique_path(folder, &stem_for(&note.title, chiffre::EXT), chiffre::EXT, None);
-            fs::write(&new, &bytes).map_err(|e| format!("Impossible d'écrire « {} » : {e}", new.display()))?;
+            fs::write(&new, &bytes).map_err(|e| {
+                let _ = fs::remove_file(&new); // disque plein : pas de moitié de fichier
+                format!("Impossible d'écrire « {} » : {e}", new.display())
+            })?;
             if fs::remove_file(old).is_err() {
                 warning = Some(format!("La note est verrouillée, mais « {} » n'a pas pu être supprimé : supprime-le toi-même.", old.display()));
             }
@@ -1303,6 +1329,8 @@ fn write_note_file(note: &mut Note, path: &Path) -> Result<(), String> {
             let new_path = unique_path(dir, &wanted, &ext, Some(path));
             // le renommage peut échouer (fichier ouvert ailleurs) : on garde alors l'ancien nom
             if fs::rename(path, &new_path).is_ok() {
+                // noté tout de suite : l'écriture qui suit peut échouer
+                note.path = Some(new_path.to_string_lossy().into_owned());
                 target = new_path;
             }
         }
@@ -1387,6 +1415,13 @@ mod tests {
         assert_eq!(file_stem_for("   "), "Sans titre");
         assert_eq!(file_stem_for("con"), "con_");
         assert_eq!(file_stem_for("fin..."), "fin");
+        // noms réservés avec une extension ou un petit chiffre ; signe « K » (Kelvin) de 3 octets
+        assert_eq!(file_stem_for("nul.backup"), "nul_.backup");
+        assert_eq!(file_stem_for("COM¹"), "COM¹_");
+        assert_eq!(file_stem_for("Conseils.v2"), "Conseils.v2");
+        assert_eq!(stem_for("é\u{212A}.mk", "mk"), "é\u{212A}");
+        assert_eq!(stem_for("é.m\u{212A}", "mk"), "é.m\u{212A}");
+        assert_eq!(stem_for("Main.PY", "py"), "Main");
     }
 
     #[test]
@@ -1833,6 +1868,94 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Dossier renommé alors qu'un fichier avait été modifié ailleurs : la version d'ailleurs est relue.
+    #[test]
+    fn fichier_renomme_apres_une_modification_ailleurs() {
+        let dir = tmp("renomme");
+        let mut s = Store::load(dir.join("data"));
+        fs::create_dir_all(dir.join("Cours")).unwrap();
+        let f = dir.join("Cours").join("Plan.md");
+        fs::write(&f, "début\n").unwrap();
+        let id = s.open_file(&f).unwrap().id;
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        fs::write(&f, "écrit ailleurs\n").unwrap();
+        fs::rename(dir.join("Cours"), dir.join("Leçons")).unwrap();
+        s.moved(&dir.join("Cours"), &dir.join("Leçons"));
+        assert_eq!(txt::plain_text(&s.refresh_from_disk(id).unwrap().blocks), "écrit ailleurs");
+
+        // titre qui n'est pas un nom de fichier : gardé si le nom ne change pas
+        s.update(id, "Plan : la suite ?".into(), vec![para("écrit ailleurs", false)]).unwrap();
+        fs::rename(dir.join("Leçons"), dir.join("Cours")).unwrap();
+        s.moved(&dir.join("Leçons"), &dir.join("Cours"));
+        assert_eq!(s.data.notes[0].title, "Plan : la suite ?");
+
+        // un .txt renommé en .py : son texte brut est relu, les marqueurs ne sont pas perdus
+        let f = dir.join("Script.txt");
+        fs::write(&f, "a **b**\r\n").unwrap();
+        let id = s.open_file(&f).unwrap().id;
+        let py = dir.join("Script.py");
+        fs::rename(&f, &py).unwrap();
+        s.moved(&f, &py);
+        assert_eq!(txt::plain_text(&s.refresh_from_disk(id).unwrap().blocks), "a **b**");
+
+        // document Office renommé dans l'arbre : l'enregistrement suivant garde le nouveau nom
+        let (a, b) = (dir.join("Rapport.docx"), dir.join("Bilan.docx"));
+        fs::write(&a, office::write(Format::Docx, None, &[para("texte", false)]).unwrap()).unwrap();
+        let n = s.open_file(&a).unwrap();
+        fs::rename(&a, &b).unwrap();
+        s.moved(&a, &b);
+        let title = s.data.notes.iter().find(|x| x.id == n.id).unwrap().title.clone();
+        s.update(n.id, title, n.blocks).unwrap();
+        assert!(b.exists() && !a.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// data.json présent mais illisible (antivirus, disque…) : jamais écrasé sans copie.
+    #[test]
+    fn data_json_illisible() {
+        let dir = tmp("illisible");
+        // un dossier à la place du fichier : la lecture échoue, mais pas parce qu'il n'existe pas
+        fs::create_dir_all(dir.join("data.json")).unwrap();
+        fs::write(dir.join("data.json").join("temoin"), "notes").unwrap();
+        fs::write(dir.join("data.bak"), "{}").unwrap();
+        let s = Store::load(dir.clone());
+        assert!(s.recovered);
+        s.save().unwrap();
+        let aside = fs::read_dir(&dir).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("data-abime-")).expect("gardé de côté");
+        assert!(aside.path().join("temoin").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Le fichier est renommé d'après le titre, puis l'écriture échoue : la note suit son fichier.
+    #[test]
+    fn renomme_puis_ecriture_impossible() {
+        let dir = tmp("ecriture");
+        let mut s = Store::load(dir.join("data"));
+        let f = dir.join("Avant.txt");
+        fs::write(&f, "texte\r\n").unwrap();
+        let id = s.open_file(&f).unwrap().id;
+        let n = s.find_mut(id).unwrap();
+        n.title = "Après".into();
+        n.sealed = Some("pas du base64 !".into());
+        assert!(write_note_file(n, &f).is_err());
+        assert!(Path::new(n.path.as_deref().unwrap()).exists(), "{:?}", n.path);
+
+        // premier « Enregistrer » impossible : la note reste une note Python
+        let id = s.create(Some("py")).id;
+        s.find_mut(id).unwrap().sealed = None;
+        let blocked = dir.join("bloqué.py");
+        #[cfg(unix)]
+        {
+            // lien vers un dossier absent : l'écriture échoue
+            std::os::unix::fs::symlink(dir.join("absent").join("x.py"), &blocked).unwrap();
+            assert!(s.save_to_desktop(id, "bloqué".into(), vec![para("print(1)", false)], Some(blocked)).is_err());
+            assert_eq!(s.find_mut(id).unwrap().ext.as_deref(), Some("py"));
+        }
+        #[cfg(not(unix))]
+        let _ = blocked;
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Aucun morceau du texte secret dans les octets.
     fn no_secret(bytes: &[u8]) {
         for w in [&b"Mot de passe du coffre"[..], b"coffre", b"1234-ABCD"] {
@@ -1853,8 +1976,19 @@ mod tests {
         let mut s = Store::load(data.clone());
         assert!(fs::read(data.join("data.bak")).unwrap().windows(6).any(|w| w == b"coffre"));
 
-        // verrouiller
+        // modifié dans une autre application juste avant : rien n'est perdu
         let key = chiffre::new_key("bon mot de passe", chiffre::COST_TEST).unwrap();
+        let autre = dir.join("Autre.txt");
+        fs::write(&autre, "avant\r\n").unwrap();
+        let a = s.open_file(&autre).unwrap();
+        fs::write(&autre, "ajout du Bloc-notes\r\n").unwrap();
+        s.data.notes.iter_mut().find(|n| n.id == a.id).unwrap().synced = Some(1);
+        s.seal(a.id, &key).unwrap();
+        let (_, c) = chiffre::open("bon mot de passe", &s.sealed_bytes(a.id).unwrap()).unwrap();
+        assert_eq!(txt::plain_text(&c.blocks), "ajout du Bloc-notes");
+        s.data.notes.retain(|n| n.id != a.id);
+
+        // verrouiller
         let (n, warning) = s.seal(note.id, &key).unwrap();
         assert!(warning.is_none());
         assert!(n.sealed.is_some() && n.blocks.is_empty() && !n.unlocked);

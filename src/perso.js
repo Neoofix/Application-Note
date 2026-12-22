@@ -137,17 +137,20 @@ let persoReady = false;
 let persoZoomNow = 1, persoZoomTimer = null;
 /** Taille vraiment appliquée (1 = normale) ; réduite par le Rust si la fenêtre est trop petite. */
 const persoZoom = () => persoZoomNow;
-/** Pixels de l'écran pour un pixel de la page. Chromium (WebView2) compte déjà le zoom dans
- *  devicePixelRatio, WebKit (macOS, Linux) non. */
+/** Pixels de l'écran pour un pixel de la page. devicePixelRatio compte déjà le zoom dans Chromium
+ *  (WebView2) et WebKitGTK récent, mais pas dans tous les WebKit : comparé à l'échelle de l'écran. */
+let persoScreen = 0;
 function persoPxRatio() {
-  const chromium = /Chrom(e|ium)\//.test(navigator.userAgent);
-  return devicePixelRatio * (chromium ? 1 : persoZoomNow);
+  const dpr = devicePixelRatio, z = persoZoomNow;
+  if (!persoScreen || /Chrom(e|ium)\//.test(navigator.userAgent)) return dpr;
+  return Math.abs(dpr - persoScreen * z) <= Math.abs(dpr - persoScreen) ? dpr : dpr * z;
 }
 function persoApplyZoom() {
   if (perso.taille === 100 && persoZoomNow === 1) return Promise.resolve();
   return invoke("ui_zoom", { scale: perso.taille / 100 }).then((z) => {
     persoZoomNow = typeof z === "number" && z > 0 ? z : perso.taille / 100;
     persoZoomNote();
+    return Promise.resolve().then(() => window.__TAURI__.window.getCurrentWindow().scaleFactor()).then((s) => { persoScreen = s; }, () => {});
   }).catch(() => { persoZoomNow = 1; });
 }
 /** Petite fenêtre : la taille est moins grande que demandé, on le dit dans les Paramètres. */

@@ -213,7 +213,14 @@ pub(crate) fn write_utf8(path: &Path, bom: bool, text: &str) -> Result<(), Strin
         out.extend_from_slice(b"\xEF\xBB\xBF");
     }
     out.extend_from_slice(text.as_bytes());
-    fs::write(path, out).map_err(|e| format!("Impossible d'écrire « {} » : {e}", path.display()))
+    let old = fs::read(path).ok();
+    fs::write(path, out).map_err(|e| {
+        // écrit à moitié (disque plein…) : l'ancien contenu est remis
+        if let Some(old) = old.filter(|old| fs::read(path).is_ok_and(|now| now != *old)) {
+            let _ = fs::write(path, old);
+        }
+        format!("Impossible d'écrire « {} » : {e}", path.display())
+    })
 }
 
 /// Réécrit une seule ligne du fichier (la tâche `raw` de la ligne `line`, si elle n'a pas changé

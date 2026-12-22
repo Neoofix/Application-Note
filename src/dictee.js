@@ -384,7 +384,7 @@ function dictRender() {
     b.setAttribute("aria-pressed", String(on));
     b.dataset.tip = on ? "Arrêter la dictée (Échap)" : "Dictée vocale (Ctrl+Alt+D)";
   }
-  if (!on) return;
+  if (!on) { dictBar.querySelector(".dict-heard").textContent = ""; return; } // rien d'entendu ne reste dans la page
   dictBar.dataset.state = dict.state;
   const label = { starting: "Le micro s'allume…", listening: "J'écoute, parle…", stopping: "Je termine la phrase…" }[dict.state];
   const st = dictBar.querySelector(".dict-state"), heard = dictBar.querySelector(".dict-heard");

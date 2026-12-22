@@ -37,6 +37,14 @@ function whenShort(ms) {
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 }
 
+/** Prochaine fois d'un rappel qui se répète : même heure à la pendule, même après un changement d'heure. */
+function nextReminder(at, repeat, now = Date.now()) {
+  const d = new Date(at), step = repeat === "week" ? 7 : 1;
+  let k = Math.max(0, Math.floor((now - at) / (step * 86400000)) - 1), t;
+  do t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + ++k * step, d.getHours(), d.getMinutes(), d.getSeconds()).getTime(); while (t <= now);
+  return t;
+}
+
 /** Choix rapides : dans 1 h, ce soir 18 h, demain 9 h, lundi 9 h. */
 function quickTimes(now = new Date()) {
   const at = (days, h) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, h, 0, 0, 0);
@@ -109,8 +117,7 @@ async function reminderDialog(id = state.activeId) {
     let at = new Date(res.dialog.querySelector(".rm-at").value).getTime();
     const repeat = res.dialog.querySelector(".rm-repeat").value;
     // heure passée d'un rappel qui se répète : la prochaine
-    const step = repeat === "week" ? 7 * 86400000 : 86400000;
-    while (repeat && at <= Date.now()) at += step;
+    if (repeat && at <= Date.now()) at = nextReminder(at, repeat);
     if (await setReminder(id, at, repeat)) toast(`Rappel ${whenText(at)}${repeat ? ` (${REPEAT[repeat].toLowerCase()})` : ""}`, "ok");
   }
 }
@@ -157,7 +164,11 @@ async function openFromReminder(id) {
 
 /* ================== Rappel arrivé ================== */
 function showReminder(f) {
-  applyRemind(f.id, f.next ? { at: f.next, repeat: (state.notes.find((x) => x.id === f.id)?.remind || {}).repeat } : null);
+  const repeat = (state.notes.find((x) => x.id === f.id)?.remind || {}).repeat;
+  applyRemind(f.id, f.next ? { at: f.next, repeat } : null);
+  // Rust ajoute 24 h ou 7 jours : l'heure est remise juste après un passage à l'heure d'été ou d'hiver
+  const next = f.next && repeat ? nextReminder(f.at, repeat) : 0;
+  if (next && next !== f.next) setReminder(f.id, next, repeat);
   const t = document.createElement("div");
   t.className = "toast info reminder";
   t.setAttribute("role", "alert");
