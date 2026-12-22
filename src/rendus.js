@@ -76,8 +76,8 @@ function rdFind(s) {
     }
     if (end < 0) { i++; continue; }
     const tex = s.slice(i + 1, end);
-    // « 5$/mois et 10$/an » : des prix, pas une formule
-    if (/\d/.test(s[i - 1] || "") && /\s/.test(tex) && !/[\\^_={}]/.test(tex)) { i++; continue; }
+    // « $5 et $10, puis 5$ », « 5$/mois et 10$/an » : des prix, pas une formule
+    if (/(^|[^\\])\$/.test(tex) || (/\d/.test((s[i - 1] || "") + tex[0]) && /\s/.test(tex) && !/[\\^_={}+*<>]/.test(tex))) { i++; continue; }
     out.push({ i, n: end + 1 - i, tex, display: false });
     i = end + 1;
   }
@@ -127,7 +127,7 @@ function rdTex(tex, display) {
   if (tex.length > RD_MAX_TEX) r = { error: `Formule trop longue (${RD_MAX_TEX.toLocaleString("fr-FR")} caractères au plus).` };
   else {
     try {
-      r = { html: katex.renderToString(tex, { displayMode: display, throwOnError: true, trust: false, strict: "ignore", maxExpand: 300, maxSize: 30, output: "html", macros: {} }) };
+      r = { html: katex.renderToString(tex, { displayMode: display, throwOnError: true, trust: false, strict: "ignore", maxExpand: 300, maxSize: 10, errorColor: "#e5484d", output: "html", macros: {} }) };
       if (r.html.length > 600000) r = { error: "Formule trop grande." };
     } catch (e) { r = { error: rdTexError(e) }; }
   }
@@ -374,7 +374,7 @@ const RD_VIEW_CSS = `
 .bad { font-family: var(--mono); font-size: .9em; text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
 a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 a[href^="wiki:"] { text-decoration-style: dashed; }
-.mono { font-family: var(--mono); font-size: .9em; }
+.mono { font-family: var(--mono) !important; font-size: .9em; }
 .tag { color: var(--accent-text); } .dim { color: var(--faint); }
 .block { flex: 1 1 100%; min-width: 0; font-family: var(--editor-font, var(--font)); font-size: var(--editor-size, 16px); color: var(--text); white-space: normal; }
 .math { text-align: center; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
@@ -635,6 +635,7 @@ function rdPass() {
   for (const u of rd.units) {
     const first = u.els[0];
     const s = rd.shown.get(first);
+    if (!first.isConnected) { if (s) rdClose(first); continue; } // ligne supprimée, relue bientôt
     if (touched.has(u) || pinned.has(u)) { if (s) { rdClose(first); if (touched.has(u)) opened = u; } continue; }
     if (s && (u.type !== "mermaid" || u.dark === dark)) continue;
     if (!rdIO || rd.near.has(first)) rdRender(u); else rdIO.observe(first);
@@ -793,7 +794,20 @@ new MutationObserver(() => { rdSoon(); rdChanged(); }).observe(el.editor, { chil
 }
 window.addEventListener("notes-theme", rdSoon);
 window.addEventListener("resize", rdSoon);
-listen("note-relocked", () => { rdTexCache.clear(); rdSvgCache.clear(); }); // rien d'une note verrouillée ne reste en mémoire
+// zoom, image chargée au-dessus, panneau ouvert : l'aperçu suit son bloc
+if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (rdL.unit) rdSoon(); }).observe(el.editor);
+// note verrouillée refermée : rien de son contenu ne reste en mémoire (caches, aperçu, export)
+const rdBaseForgetSealed = forgetSealed;
+forgetSealed = function (...args) {
+  const r = rdBaseForgetSealed.apply(this, args);
+  rdTexCache.clear();
+  rdSvgCache.clear();
+  rdx.svg.clear();
+  if (rdLiveBox.hidden) rdL.body.replaceChildren();
+  rd.dirty = true;
+  rdSoon();
+  return r;
+};
 
 // note affichée : rendus tout de suite, sans attendre l'image suivante
 const rdBaseRenderNote = renderNote;
@@ -1036,7 +1050,7 @@ function rdPlace(f) {
   const last = [...unit.els].reverse().find((x) => x.isConnected);
   if (!last) { rdLiveBox.hidden = true; rdSpace.textContent = ""; return; }
   const sheet = el.sheet.getBoundingClientRect();
-  let box = last.getBoundingClientRect(), left = el.editor.offsetLeft, width = "";
+  let box = last.getBoundingClientRect(), left = el.editor.getBoundingClientRect().left - sheet.left, width = "";
   if (f) {
     rdSpace.textContent = "";
     const r = document.createRange();
@@ -1059,6 +1073,23 @@ function rdPlace(f) {
 
 /* ---------- agrandir, copier, enregistrer ---------- */
 
+/** color-mix(…) -> #rrggbb ou rgba(…), calculé par le navigateur : inconnu des autres logiciels. */
+let rdPixel = null;
+function rdPlainColors(v) {
+  for (let i = v.indexOf("color-mix("); i >= 0; i = v.indexOf("color-mix(", i + 1)) {
+    let d = 0, j = i;
+    for (; j < v.length; j++) { if (v[j] === "(") d++; else if (v[j] === ")" && !--d) { j++; break; } }
+    if (!rdPixel) { const c = document.createElement("canvas"); c.width = c.height = 1; rdPixel = c.getContext("2d", { willReadFrequently: true }); }
+    rdPixel.clearRect(0, 0, 1, 1);
+    rdPixel.fillStyle = "#888888";
+    rdPixel.fillStyle = v.slice(i, j);
+    rdPixel.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = rdPixel.getImageData(0, 0, 1, 1).data;
+    const plain = a === 255 ? "#" + [r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("") : `rgba(${r},${g},${b},${(a / 255).toFixed(3)})`;
+    v = v.slice(0, i) + plain + v.slice(j);
+  }
+  return v;
+}
 /** Remplace var(--…) par sa valeur : les autres logiciels (Inkscape, Word) ne lisent pas les variables CSS. */
 function rdFlatSvg(text, r) {
   const vars = {};
@@ -1079,9 +1110,11 @@ function rdFlatSvg(text, r) {
       i = j;
     }
   };
+  const all = (v) => rdPlainColors(flat(v));
+  const todo = /var\(|color-mix\(/;
   for (const n of [root, ...root.querySelectorAll("*")]) {
-    for (const a of [...n.attributes]) if (a.value.includes("var(")) n.setAttribute(a.name, flat(a.value));
-    if (n.localName === "style" && n.textContent.includes("var(")) n.textContent = flat(n.textContent);
+    for (const a of [...n.attributes]) if (todo.test(a.value) && !/^(aria-|data-)/.test(a.name)) n.setAttribute(a.name, all(a.value));
+    if (n.localName === "style" && todo.test(n.textContent)) n.textContent = all(n.textContent);
   }
   root.setAttribute("width", Math.round(r.width));
   root.setAttribute("height", Math.round(r.height));
@@ -1286,7 +1319,7 @@ function rdInsertSchema(text) {
 // [ce qui s'écrit, étiquette du bouton] ; « ▢ » = là où va le curseur
 const RD_SYMBOLS = [
   ["Structures", [["\\frac{▢}{}", "a⁄b", "Fraction"], ["\\sqrt{▢}", "√x", "Racine"], ["\\sqrt[3]{▢}", "∛x", "Racine n-ième"], ["^{▢}", "xⁿ", "Exposant"], ["_{▢}", "xₙ", "Indice"], ["\\sum_{k=1}^{n} ▢", "∑", "Somme"], ["\\prod_{k=1}^{n} ▢", "∏", "Produit"],
-    ["\\int_{a}^{b} ▢ \\,dx", "∫", "Intégrale"], ["\\lim_{x \\to 0} ▢", "lim", "Limite"], ["\\vec{▢}", "v⃗", "Vecteur"], ["\\overline{▢}", "x̄", "Barre"], ["\\left( ▢ \\right)", "( )", "Parenthèses à la bonne taille"],
+    ["\\int_{a}^{b} ▢ \\,dx", "∫", "Intégrale"], ["\\lim_{x \\to 0} ▢", "lim", "Limite"], ["\\vec{▢}", "x→", "Vecteur"], ["\\overline{▢}", "x̄", "Barre"], ["\\left( ▢ \\right)", "( )", "Parenthèses à la bonne taille"],
     ["\\begin{pmatrix} ▢ & b \\\\ c & d \\end{pmatrix}", "[⋮⋮]", "Matrice"], ["\\begin{cases} ▢ & \\text{si } x > 0 \\\\ 0 & \\text{sinon} \\end{cases}", "{ :", "Cas"], ["\\text{▢}", "Abc", "Texte normal"]]],
   ["Symboles", "\\times × \\div ÷ \\pm ± \\cdot · \\leq ≤ \\geq ≥ \\neq ≠ \\approx ≈ \\equiv ≡ \\sim ∼ \\infty ∞ \\partial ∂ \\nabla ∇ \\in ∈ \\notin ∉ \\subset ⊂ \\cup ∪ \\cap ∩ \\emptyset ∅ \\forall ∀ \\exists ∃ \\mathbb{N} ℕ \\mathbb{Z} ℤ \\mathbb{Q} ℚ \\mathbb{R} ℝ \\mathbb{C} ℂ \\to → \\Rightarrow ⇒ \\Leftrightarrow ⇔ \\mapsto ↦ \\degree °"],
   ["Grec", "\\alpha α \\beta β \\gamma γ \\delta δ \\varepsilon ε \\zeta ζ \\eta η \\theta θ \\lambda λ \\mu μ \\nu ν \\xi ξ \\pi π \\rho ρ \\sigma σ \\tau τ \\varphi φ \\chi χ \\psi ψ \\omega ω \\Gamma Γ \\Delta Δ \\Theta Θ \\Lambda Λ \\Pi Π \\Sigma Σ \\Phi Φ \\Psi Ψ \\Omega Ω"],
@@ -1467,7 +1500,7 @@ async function rdFonts(notes) {
   probe.innerHTML = html;
   document.body.appendChild(probe);
   const used = new Set(["KaTeX_Main"]);
-  probe.querySelectorAll(".base span").forEach((s) => { if (s.firstChild && s.firstChild.nodeType === Node.TEXT_NODE) { const c = getComputedStyle(s); used.add(c.fontFamily.split(",")[0].replace(/["']/g, "").trim() + (+c.fontWeight >= 600 ? " bold" : "") + (c.fontStyle === "italic" ? " italic" : "")); } });
+  probe.querySelectorAll(".katex-html span").forEach((s) => { if (s.firstChild && s.firstChild.nodeType === Node.TEXT_NODE) { const c = getComputedStyle(s); used.add(c.fontFamily.split(",")[0].replace(/["']/g, "").trim() + (+c.fontWeight >= 600 ? " bold" : "") + (c.fontStyle === "italic" ? " italic" : "")); } });
   await Promise.race([document.fonts.ready, new Promise((ok) => setTimeout(ok, 4000))]);
   probe.remove();
   const faces = (rdKatexCss.match(/@font-face\s*\{[^}]*\}/g) || []).filter((f) => {
@@ -1536,6 +1569,8 @@ function exportRendus(box) {
     const d = document.createElement("div");
     d.className = "rd-math";
     d.innerHTML = r.html;
+    d.firstElementChild.setAttribute("role", "math");
+    d.firstElementChild.setAttribute("aria-label", text.slice(a + 2, b).trim());
     if (text.slice(b + 2).trim()) d.append(text.slice(b + 2).trim());
     return d;
   };
@@ -1560,6 +1595,8 @@ function exportRendus(box) {
       const s = document.createElement("span");
       s.className = f.display ? "rd-d" : "rd-f";
       s.innerHTML = r.html;
+      s.setAttribute("role", "math");
+      s.setAttribute("aria-label", f.tex);
       frag.append(s);
       pos = f.i + f.n;
     }
