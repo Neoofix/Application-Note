@@ -111,6 +111,12 @@ const blockText = (b) => b.kind === "table"
   ? (b.rows || []).map((row) => row.map(runsText).join(" ")).join(" ")
   : runsText(b.runs);
 const plain = (blocks) => (blocks || []).map(blockText).join(" ").replace(/​/g, "").replace(/\s+/g, " ").trim();
+/** Début du texte (`plain` coupé), sans relire toute la note : une carte est remplie à chaque lettre du titre. */
+function preview(blocks, max) {
+  let text = "";
+  for (let i = 0, n = 4; text.length <= max && i < (blocks || []).length; i = n, n *= 4) text = plain(blocks.slice(0, n));
+  return text.slice(0, max);
+}
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 /** Documents ouverts dans l'éditeur avec mise en forme (Word, Excel, PowerPoint, RTF). */
 const OFFICE = { docx: "Word", docm: "Word", xlsx: "Excel", xlsm: "Excel", pptx: "PowerPoint", pptm: "PowerPoint", rtf: "RTF" };
@@ -432,11 +438,13 @@ function buildCard(n) {
   return li;
 }
 function fillCard(li, n) {
-  li.querySelector(".c-title").textContent = n.title.trim() || "Sans titre";
+  // seulement ce qui change : remettre le même texte ferait recalculer toute la liste
+  const set = (sel, text) => { const x = li.querySelector(sel); if (x.textContent !== text) x.textContent = text; };
+  set(".c-title", n.title.trim() || "Sans titre");
   // fichier ouvert par l'éditeur d'une extension (diagramme…) : son nom plutôt que le texte brut (XML…)
   const ed = isPlainNote(n) && typeof extEditorByExt === "function" ? extEditorByExt(noteExt(n)) : null;
-  li.querySelector(".c-prev").textContent = ed ? ed.label : plain(n.blocks).slice(0, 240) || "Aucun contenu";
-  li.querySelector(".c-date").textContent = noteDate(n.updated);
+  set(".c-prev", ed ? ed.label : preview(n.blocks, 240) || "Aucun contenu");
+  set(".c-date", noteDate(n.updated));
   const foot = li.querySelector(".c-foot");
   let badge = foot.querySelector(".c-file");
   const ext = n.path ? extOf(n.path) || "fichier" : n.ext;
@@ -446,7 +454,8 @@ function fillCard(li, n) {
     foot.appendChild(badge);
   } else if (!ext && badge) badge.remove();
   if (badge) {
-    badge.innerHTML = svg(n.path || OFFICE[ext] ? "fileText" : "code") + esc(ext.toUpperCase().slice(0, 5));
+    const icon = n.path || OFFICE[ext] ? "fileText" : "code", key = icon + ext;
+    if (badge.dataset.k !== key) { badge.dataset.k = key; badge.innerHTML = svg(icon) + esc(ext.toUpperCase().slice(0, 5)); }
     badge.classList.toggle("unsaved", !n.path);
   }
   li.classList.toggle("active", n.id === state.activeId);
@@ -2564,14 +2573,20 @@ el.chip.addEventListener("click", () => {
   if (n && n.path) invoke("show_in_folder", { path: n.path }).catch((e) => toast(String(e), "error"));
 });
 window.addEventListener("blur", () => flush({ editor: false }));
-setInterval(() => {
+function refreshDates() {
   // rafraîchit les « il y a 5 min »
+  if (document.hidden) return; // refait au retour (visibilitychange)
+  const byId = new Map(state.notes.map((n) => [n.id, n]));
   el.notes.querySelectorAll(".card").forEach((li) => {
-    const n = state.notes.find((x) => x.id === +li.dataset.id);
-    if (n) li.querySelector(".c-date").textContent = noteDate(n.updated);
+    const n = byId.get(+li.dataset.id);
+    if (!n) return;
+    const d = li.querySelector(".c-date"), text = noteDate(n.updated);
+    if (d.textContent !== text) d.textContent = text;
   });
   renderMeta();
-}, 30000);
+}
+setInterval(refreshDates, 30000);
+document.addEventListener("visibilitychange", refreshDates);
 
 /* ================== Démarrage ================== */
 async function start() {
