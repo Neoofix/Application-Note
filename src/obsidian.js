@@ -10,7 +10,7 @@
    2. Affichage des notes Markdown d'Obsidian (`obsidianDecorate`, appelée par `blocksToDom`) :
       en-tête YAML discret, rappels `> [!note]` encadrés, sous-listes en retrait, numéros des
       listes comme dans le fichier, #tags et %%commentaires%% colorés (couleur du texte seulement,
-      jamais de fond : pas de surlignage), Ctrl+clic sur un #tag = recherche.
+      jamais de fond : pas de surlignage). Les #tags sont reconnus par tags.js (Ctrl+clic : panneau).
    3. Liens `[[Note#Titre]]`, `[[Note^bloc]]`, `[[#Titre]]` : la note s'ouvre au bon endroit
       (`wikiTarget`, `revealWikiAnchor`, utilisées par `openWiki`). */
 
@@ -241,16 +241,18 @@ function obsidianDecorate(root) {
 /* #tags, %%commentaires%% et formules $…$ colorés par la CSS Custom Highlight API (le texte de la note ne change pas). */
 const obHL = typeof CSS !== "undefined" && CSS.highlights && typeof Highlight === "function";
 let obMarksTimer = null;
+let obMarksCost = 0;
 function obScheduleMarks() {
   if (!obHL) return;
   clearTimeout(obMarksTimer);
-  obMarksTimer = setTimeout(obMarks, 60);
+  // très longue note : on attend une vraie pause dans la frappe
+  obMarksTimer = setTimeout(() => { const t = performance.now(); obMarks(); obMarksCost = performance.now() - t; }, Math.max(60, Math.min(1000, obMarksCost * 8)));
 }
-const OB_TAG = /(^|[\s(,;])(#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
 const OB_INLINE = /%%.+?%%|\$\$.+?\$\$|\$[^\s$](?:[^$]*[^\s$])?\$(?!\d)/g;
 function obMarks() {
   if (!obHL) return;
-  const tags = [], dim = [];
+  // #tags : reconnus par tags.js, dans les notes .txt aussi
+  const tags = typeof tagRanges === "function" && el.editor.isConnected ? tagRanges() : [], dim = [];
   const n = typeof active === "function" ? active() : null;
   if (n && isMdNote(n) && !isPlainNote(n) && el.editor.isConnected) {
     const walker = document.createTreeWalker(el.editor, NodeFilter.SHOW_TEXT);
@@ -261,10 +263,6 @@ function obMarks() {
       if (/^md:(code|front)/.test(src) || (t.parentElement && t.parentElement.closest("a"))) continue;
       const s = t.data;
       if (src === "md:comment" || src === "md:math") { if (s) { const r = new Range(); r.setStart(t, 0); r.setEnd(t, s.length); dim.push(r); } continue; }
-      for (const m of s.matchAll(OB_TAG)) {
-        const at = m.index + m[1].length;
-        const r = new Range(); r.setStart(t, at); r.setEnd(t, at + m[2].length); tags.push(r); count++;
-      }
       for (const m of s.matchAll(OB_INLINE)) {
         const r = new Range(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); dim.push(r); count++;
       }
@@ -276,28 +274,7 @@ function obMarks() {
 let obDecoTimer = null;
 el.editor.addEventListener("input", () => {
   clearTimeout(obDecoTimer);
-  obDecoTimer = setTimeout(() => { const n = active(); if (n && isMdNote(n)) obsidianDecorate(el.editor); }, 120);
-});
-
-/** Ctrl+clic sur un #tag d'une note Markdown : recherche du tag (projet ou liste des notes). */
-el.editor.addEventListener("click", (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.target.closest("a")) return;
-  const n = active();
-  if (!n || !isMdNote(n) || !document.caretRangeFromPoint) return;
-  const r = document.caretRangeFromPoint(e.clientX, e.clientY);
-  if (!r || r.startContainer.nodeType !== Node.TEXT_NODE) return;
-  const s = r.startContainer.data, at = r.startOffset;
-  for (const m of s.matchAll(OB_TAG)) {
-    const from = m.index + m[1].length, to = from + m[2].length;
-    if (at < from || at > to) continue;
-    e.preventDefault();
-    const tag = m[2];
-    if (state.settings.project && inProject(n)) setTab("projet"); else setTab("notes");
-    el.search.value = tag;
-    el.search.dispatchEvent(new Event("input"));
-    el.search.focus();
-    return;
-  }
+  obDecoTimer = setTimeout(() => { const n = active(); if (n && isMdNote(n)) obsidianDecorate(el.editor); else obScheduleMarks(); }, 120);
 });
 
 /* ---------- liens [[Note#Titre]], [[Note^bloc]] ---------- */

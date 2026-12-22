@@ -329,7 +329,7 @@ fn task_mark(b: &Block) -> char {
 }
 
 /// `[IMAGE:chemin]` ou `[IMAGE:chemin|largeur]` (toute la ligne).
-fn parse_image_line(s: &str) -> Option<(String, Option<u32>)> {
+pub(crate) fn parse_image_line(s: &str) -> Option<(String, Option<u32>)> {
     let inner = s.trim_end().strip_prefix("[IMAGE:")?.strip_suffix(']')?;
     let (path, width) = match inner.split_once('|') {
         Some((p, w)) => (p, Some(clean_width(Some(w.trim().parse().ok()?))?)),
@@ -574,7 +574,7 @@ enum Tag {
     Ignore,
 }
 
-fn parse_inline(s: &str) -> Vec<Run> {
+pub(crate) fn parse_inline(s: &str) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     let mut st = Run::default();
     let mut buf = String::new();

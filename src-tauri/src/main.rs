@@ -17,6 +17,7 @@ mod rappels;
 mod run;
 mod store;
 mod taches;
+mod tags;
 mod txt;
 mod update;
 mod web;
@@ -432,6 +433,39 @@ async fn tasks_scan(root: String) -> Result<Vec<taches::TaskHit>, String> {
 #[tauri::command]
 fn task_toggle(path: String, line: usize, raw: String, checked: bool) -> Result<(), String> {
     taches::toggle(Path::new(&path), line, &raw, checked)
+}
+
+/* ---------------------------- #tags ---------------------------- */
+
+/// Tags des notes et, si `root` est donné, des fichiers .md / .txt du projet.
+#[tauri::command]
+async fn tags_scan(db: State<'_, Db>, root: Option<String>) -> Result<tags::TagScan, String> {
+    Ok(tags::scan(&tags::note_tags(&db, None), root.as_deref().map(Path::new).filter(|r| r.is_dir())))
+}
+
+/// Extraits des tags choisis dans ces notes et ces fichiers.
+#[tauri::command]
+async fn tags_hits(db: State<'_, Db>, ids: Vec<u64>, paths: Vec<String>, keys: Vec<String>) -> Result<Vec<tags::TagHit>, String> {
+    Ok(tags::hits(&tags::note_tags(&db, Some(&ids)), &paths, &keys))
+}
+
+/// Renomme, fusionne (`to`) ou supprime (`to` absent) des tags partout. `dry` : compte seulement.
+#[tauri::command]
+async fn tags_replace(db: State<'_, Db>, root: Option<String>, from: Vec<String>, to: Option<String>, subs: bool, keep_word: bool, dry: bool) -> Result<tags::Outcome, String> {
+    let change = tags::Change::new(&from, to.as_deref(), subs, keep_word)?;
+    let out = tags::replace(&db, root.as_deref().map(Path::new).filter(|r| r.is_dir()), &change, dry);
+    if !dry {
+        persist(&lock(&db))?;
+    }
+    Ok(out)
+}
+
+/// Annule le dernier `tags_replace`.
+#[tauri::command]
+async fn tags_undo(db: State<'_, Db>) -> Result<tags::Outcome, String> {
+    let out = tags::undo(&db)?;
+    persist(&lock(&db))?;
+    Ok(out)
 }
 
 /// Tableau Kanban : toutes les tâches du projet `root` et des notes `files`.
@@ -1787,6 +1821,10 @@ fn main() {
             image_pick,
             tasks_scan,
             task_toggle,
+            tags_scan,
+            tags_hits,
+            tags_replace,
+            tags_undo,
             kanban_scan,
             kanban_set,
             kanban_edit,

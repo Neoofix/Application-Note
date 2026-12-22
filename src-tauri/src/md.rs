@@ -15,7 +15,7 @@ pub const HEADINGS: [u32; 4] = [32, 26, 22, 18];
 /// Police utilisée pour le `code` dans le texte.
 pub const CODE_FONT: &str = "Consolas";
 
-fn is_code_font(f: Option<&str>) -> bool {
+pub(crate) fn is_code_font(f: Option<&str>) -> bool {
     f.is_some_and(|f| {
         let f = f.to_ascii_lowercase();
         ["consolas", "courier new", "courier", "monospace", "cascadia code", "cascadia mono", "menlo", "monaco"].contains(&f.as_str())
@@ -98,14 +98,14 @@ pub fn clean(blocks: &mut [Block]) {
 /// Blocs écrits tels quels (texte brut d'une ligne) : bloc de code, en-tête YAML
 /// d'Obsidian (`md:front`), formule `$$` sur plusieurs lignes (`md:math`),
 /// commentaire `%%` sur plusieurs lignes (`md:comment`).
-fn is_raw_src(src: Option<&str>) -> bool {
+pub(crate) fn is_raw_src(src: Option<&str>) -> bool {
     src.is_some_and(|s| s.starts_with("md:code") || matches!(s, "md:front" | "md:math" | "md:comment"))
 }
 
 /// Longueur d'un passage à garder tel quel au début de `s` : formule `$…$` / `$$…$$`,
 /// commentaire `%%…%%` d'Obsidian, adresse web `https://…` (sans la ponctuation finale).
 /// Rien n'y est interprété (`\`, `*`, `_`…), à la lecture comme à l'écriture.
-fn verbatim_len(s: &str) -> Option<usize> {
+pub(crate) fn verbatim_len(s: &str) -> Option<usize> {
     if let Some(rest) = s.strip_prefix("$$") {
         return rest.find("$$").filter(|&p| p > 0).map(|p| p + 4);
     }

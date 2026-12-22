@@ -970,7 +970,11 @@ function applyHeading(level) {
     span.style.fontSize = HEADING_PX[level] + "px";
     span.style.fontWeight = "bold";
     span.append(...block.childNodes);
-    if (!span.textContent.replace(/\u200b/g, "")) span.appendChild(document.createTextNode("\u200b"));
+    if (!span.textContent.replace(/\u200b/g, "")) {
+      // le <br> d'une ligne vide resterait au-dessus du titre (ligne en trop, et Entrée garderait la taille)
+      span.querySelectorAll("br").forEach((b) => b.remove());
+      span.appendChild(document.createTextNode("\u200b"));
+    }
     block.appendChild(span);
     placeCaret(span, true);
   } else placeCaret(block, true);
@@ -1363,8 +1367,10 @@ function blockShortcut(block) {
   sel.removeAllRanges();
   sel.addRange(range);
   document.execCommand("delete");
-  if (quote) { block.dataset.src = "md:quote"; markDirty(); }
-  else applyHeading(h);
+  if (quote) { block.dataset.src = "md:quote"; markDirty(); return true; }
+  // tapé très vite : la dernière sélection retenue peut encore être celle de la ligne d'avant
+  if (sel.rangeCount) state.lastRange = sel.getRangeAt(0).cloneRange();
+  applyHeading(h);
   return true;
 }
 
