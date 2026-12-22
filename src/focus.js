@@ -164,6 +164,8 @@ function enterFocus() {
   if (focusPrefs.fullscreen) focusFullscreen(true);
   focusApply();
   focusTimerStart();
+  clearInterval(focus.watch);
+  focus.watch = setInterval(focusWatch, 500);
   if (!el.sheet.hidden) {
     if (isPlainNote(active())) code.focus?.();
     else if (document.activeElement !== el.title) el.editor.focus({ preventScroll: true });
@@ -174,6 +176,7 @@ function exitFocus() {
   if (!focus.on) return;
   focus.on = false;
   clearInterval(focus.tick);
+  clearInterval(focus.watch);
   focus.tick = null;
   focusFullscreen(false);
   focusApply();
@@ -204,7 +207,7 @@ el.title.addEventListener("input", focusCount);
 // changement de note pendant le mode focus : nouveau compte
 new MutationObserver(focusCount).observe(el.sheet, { attributes: true, attributeFilter: ["hidden"] });
 let focusLastId = null;
-setInterval(() => { if (focus.on && state.activeId !== focusLastId) { focusLastId = state.activeId; focusCount(); } }, 500);
+function focusWatch() { if (state.activeId !== focusLastId) { focusLastId = state.activeId; focusCount(); } }
 
 /* ---------- Paramètres › Apparence › Mode focus ---------- */
 function focusSettings(d) {
