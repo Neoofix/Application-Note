@@ -142,6 +142,127 @@ pub(crate) fn verbatim_len(s: &str) -> Option<usize> {
     (url.len() > scheme).then_some(url.len())
 }
 
+/// `\$` et `\%` lus par `parse_inline_with`, en attendant de savoir si leur « \ » reste visible.
+const ESC_DOLLAR: char = '\u{FDD0}';
+const ESC_PERCENT: char = '\u{FDD1}';
+
+/// Délimiteurs (`$`, `$$`, `%%`) des passages qui seraient une formule ou un commentaire si un
+/// `\$` / `\%` de `seq` (`ESC_…`) n'y était pas : `true` pour chaque octet du texte sans « \ ».
+///
+/// « \$5 et 10\$ » : sans ses « \ », Obsidian y lirait une formule. Le texte affiché les garde
+/// donc (comme `rdFind` de rendus.js, `\$` = un simple dollar) et ils sont réécrits tels quels.
+/// Un « \$ » qui ne protège rien (« 5\$ ») devient un simple « $ ». Devant un délimiteur, un vrai
+/// « \ » est montré comme il est écrit, en double (« \\$x$ » : un « \ » puis une formule).
+fn guarded(seq: &str) -> Option<Vec<bool>> {
+    if !seq.contains([ESC_DOLLAR, ESC_PERCENT]) && !["\\$", "\\%"].iter().any(|t| seq.contains(t)) {
+        return None;
+    }
+    let mut plain = String::with_capacity(seq.len());
+    let mut escaped = Vec::with_capacity(seq.len());
+    for c in seq.chars() {
+        plain.push(match c {
+            ESC_DOLLAR => '$',
+            ESC_PERCENT => '%',
+            c => c,
+        });
+        escaped.resize(plain.len(), matches!(c, ESC_DOLLAR | ESC_PERCENT));
+    }
+    let mut out = vec![false; plain.len()];
+    let mut i = 0;
+    while let Some(p) = plain[i..].find(['$', '%', 'h']) {
+        i += p;
+        let mut step = 1;
+        if let Some(n) = verbatim_len(&plain[i..]) {
+            let d = if plain[i..].starts_with('h') { 0 } else if plain[i..].starts_with("$$") || plain[i..].starts_with("%%") { 2 } else { 1 };
+            let marks: Vec<usize> = (i..i + d).chain(i + n - d..i + n).collect();
+            let protected = marks.iter().any(|&m| escaped[m]);
+            if protected || (d > 0 && plain[..i].ends_with('\\')) {
+                marks.iter().for_each(|&m| out[m] = true);
+            }
+            if !protected {
+                step = n; // vraie formule, vrai commentaire ou adresse
+            }
+        }
+        i += step;
+    }
+    Some(out)
+}
+
+/// Remet les `\$` / `\%` d'un morceau lu : avec leur « \ » s'il protège quelque chose, sinon sans.
+fn show_escapes(text: &mut String) {
+    let Some(keep) = guarded(text) else { return };
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut i = 0;
+    for c in text.chars() {
+        let plain = match c {
+            ESC_DOLLAR => '$',
+            ESC_PERCENT => '%',
+            c => c,
+        };
+        if keep[i] {
+            out.extend(std::iter::repeat_n('\\', out.len() - out.trim_end_matches('\\').len()));
+            if plain != c {
+                out.push('\\');
+            }
+        }
+        out.push(plain);
+        i += plain.len_utf8();
+    }
+    *text = out;
+}
+
+/// `verbatim_len`, sauf si le passage ne peut pas être écrit tel quel : dans un tableau, « | »
+/// sépare les cellules ; dans un lien, « ] » le ferme.
+fn raw_len(s: &str, in_cell: bool, in_link: bool) -> Option<usize> {
+    verbatim_len(s).filter(|&n| !(in_cell && s[..n].contains('|')) && !(in_link && s[..n].contains(['[', ']'])))
+}
+
+/// Texte d'un morceau -> places des `$`, `%` et des « \ » devant eux à écrire sans rien ajouter (voir `guarded`).
+fn written_as_is(text: &str, in_cell: bool, in_link: bool) -> Vec<bool> {
+    let mut out = vec![false; text.len()];
+    if !text.contains("\\$") && !text.contains("\\%") {
+        return out;
+    }
+    let mut seq = String::with_capacity(text.len());
+    // pour chaque octet de `seq` sans ses « \ » : sa place dans `text`, avec les « \ » devant lui
+    let mut at = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let rest = &text[i..];
+        let slashes = rest.len() - rest.trim_start_matches('\\').len();
+        let mark = rest[slashes..].chars().next().filter(|c| slashes > 0 && matches!(c, '$' | '%'));
+        if let Some(c) = mark {
+            for k in 0..slashes / 2 {
+                seq.push('\\');
+                at.push(i + k..i + k);
+            }
+            if slashes % 2 == 1 {
+                seq.push(if c == '$' { ESC_DOLLAR } else { ESC_PERCENT });
+                at.push(i..i + slashes + 1);
+                i += slashes + 1;
+            } else {
+                // un vrai « $ » (ou une formule entière) après des « \ » en double
+                let n = raw_len(&rest[slashes..], in_cell, in_link).unwrap_or(1);
+                seq.push_str(&rest[slashes..slashes + n]);
+                at.push(i..i + slashes + 1);
+                at.extend((i + slashes + 1..i + slashes + n).map(|k| k..k + 1));
+                i += slashes + n;
+            }
+            continue;
+        }
+        let n = raw_len(rest, in_cell, in_link).unwrap_or_else(|| rest.chars().next().map_or(1, char::len_utf8));
+        seq.push_str(&rest[..n]);
+        at.extend((i..i + n).map(|k| k..k + 1));
+        i += n;
+    }
+    for (k, on) in guarded(&seq).unwrap_or_default().into_iter().enumerate() {
+        if on {
+            out[at[k].clone()].fill(true);
+        }
+    }
+    out
+}
+
 /// Ligne qui ouvre un bloc selon les lignes suivantes (code, formule, commentaire) :
 /// le texte écrit ne doit jamais commencer ainsi.
 fn opens_block(line: &str) -> bool {
@@ -277,21 +398,28 @@ fn write_table(b: &Block, lines: &mut Vec<String>) {
 /// Échappe ce qui serait lu comme de la mise en forme.
 /// `in_link` : texte d'un lien `[…](…)`, où tous les crochets sont échappés.
 /// Formules, commentaires `%%` et adresses web sont écrits tels quels (`verbatim_len`).
-fn escape(out: &mut String, text: &str, in_cell: bool, in_link: bool) {
+/// `strict` : voir `write_runs`.
+fn escape(out: &mut String, text: &str, in_cell: bool, in_link: bool, strict: bool) {
+    let as_is = written_as_is(text, in_cell, in_link);
     let mut i = 0;
     let mut prev: Option<char> = None;
     while i < text.len() {
         let rest = &text[i..];
         let c = rest.chars().next().expect("caractère");
-        if let Some(n) = verbatim_len(rest) {
-            let span = &rest[..n];
-            // dans un tableau, « | » sépare les cellules ; dans un lien, « ] » le ferme
-            if !(in_cell && span.contains('|')) && !(in_link && span.contains(['[', ']'])) {
-                out.push_str(span);
-                prev = span.chars().next_back();
-                i += n;
-                continue;
-            }
+        if let Some(n) = raw_len(rest, in_cell, in_link) {
+            out.push_str(&rest[..n]);
+            prev = rest[..n].chars().next_back();
+            i += n;
+            continue;
+        }
+        // « \$ » qui empêche une formule, ou le « $ » de l'autre bout : tels quels
+        if as_is[i] && !(strict && c != '\\') {
+            let slashes = rest.len() - rest.trim_start_matches('\\').len();
+            let n = slashes + if slashes % 2 == 1 || slashes == 0 { 1 } else { 0 };
+            out.push_str(&rest[..n]);
+            prev = rest[..n].chars().next_back();
+            i += n;
+            continue;
         }
         let next = rest[c.len_utf8()..].chars().next();
         // image au milieu du texte « ![…](images/x.png) » : recopiée telle quelle
@@ -353,7 +481,7 @@ fn wrap(out: &mut String, text: &str, open: &str, close: &str) {
 }
 
 /// Texte d'un morceau sans les marqueurs de gras / italique (code, lien, texte échappé).
-fn write_body(r: &Run, in_cell: bool) -> String {
+fn write_body(r: &Run, in_cell: bool, strict: bool) -> String {
     let mut body = String::new();
     if is_code_font(r.font.as_deref()) {
         // assez d'accents graves pour que ceux du code ne ferment pas le bloc
@@ -376,7 +504,7 @@ fn write_body(r: &Run, in_cell: bool) -> String {
             body = body.replace('|', "\\|");
         }
     } else {
-        escape(&mut body, &r.text, in_cell, r.link.is_some());
+        escape(&mut body, &r.text, in_cell, r.link.is_some(), strict);
     }
     match r.link.as_deref().filter(|l| !l.starts_with("wiki:")) {
         // adresse affichée telle quelle : « <https://…> »
@@ -392,12 +520,25 @@ fn write_body(r: &Run, in_cell: bool) -> String {
 }
 
 fn write_runs(runs: &[Run], in_cell: bool, heading: bool) -> String {
+    let out = write_runs_with(runs, in_cell, heading, false);
+    // un « $ » écrit sans « \ » (« \$5 et 10$ ») pourrait former une formule avec le morceau suivant
+    if runs.len() > 1 && runs.iter().any(|r| r.text.contains("\\$") || r.text.contains("\\%")) {
+        let text = |runs: &[Run]| runs.iter().map(|r| r.text.as_str()).collect::<String>();
+        let read = if in_cell { parse_inline(&out.replace("\\|", "|")) } else { parse_inline(&out) };
+        if text(&read) != text(runs) {
+            return write_runs_with(runs, in_cell, heading, true);
+        }
+    }
+    out
+}
+
+fn write_runs_with(runs: &[Run], in_cell: bool, heading: bool, strict: bool) -> String {
     // morceaux voisins avec le même gras / italique : un seul couple de marqueurs
     // (« *voir `x` ici* » et non « *voir **`x`** ici* », lu comme du gras)
     let mut groups: Vec<(bool, bool, String)> = Vec::new();
     for r in runs.iter().filter(|r| !r.text.is_empty()) {
         let key = (r.b && !heading, r.i);
-        let body = write_body(r, in_cell);
+        let body = write_body(r, in_cell, strict);
         match groups.last_mut() {
             Some((b, i, text)) if (*b, *i) == key => text.push_str(&body),
             _ => groups.push((key.0, key.1, body)),
@@ -693,6 +834,15 @@ fn closes_later(s: &str, delim: &str) -> bool {
 /// Texte d'une ligne Markdown -> morceaux de texte formatés.
 /// Un `*` / `_` qui ouvre sans jamais fermer reste du texte (« _init » n'est pas en italique).
 pub fn parse_inline(s: &str) -> Vec<Run> {
+    let mut runs = parse_line(s);
+    // code et [[liens]] : rien n'y est échappé
+    for r in runs.iter_mut().filter(|r| r.font.is_none() && txt::wiki_target(r.link.as_deref()).is_none()) {
+        show_escapes(&mut r.text);
+    }
+    runs
+}
+
+fn parse_line(s: &str) -> Vec<Run> {
     let mut literal: Vec<usize> = Vec::new();
     loop {
         let (runs, open) = parse_inline_with(s, &literal);
@@ -728,7 +878,11 @@ fn parse_inline_with(s: &str, literal: &[usize]) -> (Vec<Run>, Option<usize>) {
         let prev = s[..i].chars().next_back();
         if c == '\\' {
             if let Some(n) = rest[1..].chars().next().filter(|n| n.is_ascii_punctuation()) {
-                buf.push(n);
+                buf.push(match n {
+                    '$' => ESC_DOLLAR,
+                    '%' => ESC_PERCENT,
+                    n => n,
+                });
                 i += 1 + n.len_utf8();
                 continue;
             }
@@ -764,7 +918,7 @@ fn parse_inline_with(s: &str, literal: &[usize]) -> (Vec<Run>, Option<usize>) {
             if let Some((len, text, url)) = parse_link(rest) {
                 if let Some(link) = txt::normalize_link(&url) {
                     flush(&mut buf, &st, &mut runs);
-                    for mut r in parse_inline(&text) {
+                    for mut r in parse_line(&text) {
                         r.b |= st.b;
                         r.i |= st.i;
                         r.link = Some(link.clone());
@@ -1228,7 +1382,7 @@ mod aller_retour_au_hasard {
         fn pick<T: Clone>(&mut self, v: &[T]) -> T { v[(self.next() % v.len() as u64) as usize].clone() }
         fn chance(&mut self, n: u64) -> bool { self.next() % n == 0 }
     }
-    const PIECES: [&str; 24] = ["a", "b", "mot", " ", "*", "_", "\\", "[", "]", "|", "- ", "1. ", "[[", "]]", "**", "`", "#", "> ", "<b>", "x_y", "é", "(", ")", "!"];
+    const PIECES: [&str; 32] = ["$", "\\$", "$x$", "%", "%%", "5", "$$", "\\%","a", "b", "mot", " ", "*", "_", "\\", "[", "]", "|", "- ", "1. ", "[[", "]]", "**", "`", "#", "> ", "<b>", "x_y", "é", "(", ")", "!"];
     fn text(r: &mut Rng) -> String { (0..1 + r.next() % 5).map(|_| r.pick(&PIECES)).collect() }
     fn runs(r: &mut Rng) -> Vec<Run> {
         let mut out: Vec<Run> = Vec::new();
@@ -1275,13 +1429,36 @@ mod aller_retour_au_hasard {
             if t.contains("```") || blocks.iter().flat_map(|b| b.rows.iter().flatten().flatten()).any(|x| x.font.is_some() && x.text.contains("\\|")) {
                 continue;
             }
-            if (from_md(&to_md(&back)) != back || txt::plain_text(&back) != txt::plain_text(&blocks)) && fails < 12 {
+            // (« \\$ » tapé à la main peut gagner ou perdre un « \\ » s'il ne protège rien)
+            let plain = |b: &[Block]| txt::plain_text(b).replace('\\', "");
+            if (from_md(&to_md(&back)) != back || plain(&back) != plain(&blocks)) && fails < 12 {
                 fails += 1;
                 let i = (0..blocks.len().max(back.len())).find(|&i| blocks.get(i) != back.get(i)).unwrap_or(0);
                 eprintln!("ÉCHEC\n  md={:?}\n  avant={:?}\n  lu=   {:?}", t, blocks.get(i), back.get(i));
             }
         }
         assert_eq!(fails, 0);
+    }
+
+    /// « \\$ » et « \\% » qui empêchent une formule ou un commentaire : gardés à l'octet près.
+    #[test]
+    fn dollars_echappes() {
+        for line in [
+            r"\$5 et 10\$", r"\$x\$", r"\$x$", r"$x\$ puis 5", r"Prix : \$5 et 10\$, formule $a_b$ et \$y\$ fin", r"\$a\$b\$", r"\$\$x\$\$", r"\%%caché ?%%",
+            r"**\$5 et 10\$**", r"- [ ] payer \$5 ou 10\$", r"| \$5 et 10\$ | $x$ |", r"[\$5 et 10\$](https://a.fr)", r"$a\$b$", r"> \$x\$", r"5 $ et 6 $", r"$5 et $10", r"\\$x$",
+        ] {
+            let b = from_md(line);
+            assert_eq!(to_md(&b).trim_end(), line, "{b:?}");
+            assert_eq!(from_md(&to_md(&b)), b);
+        }
+        // un « \\ » qui ne protège rien disparaît, le texte reste le même
+        assert_eq!(txt::plain_text(&from_md(r"5\$ et 6\%")), "5$ et 6%");
+        assert_eq!(txt::plain_text(&from_md(r"\$x\$")), r"\$x\$");
+        // texte tapé dans l'éditeur : relu pareil
+        for t in ["coût 5$ et 10 $", r"\$x\$", r"C:\$x$", "$a", "50% et 10%%"] {
+            let b = vec![Block { runs: vec![Run { text: t.into(), ..Default::default() }], ..Default::default() }];
+            assert_eq!(from_md(&to_md(&b)), b, "{}", to_md(&b));
+        }
     }
 
     #[test]

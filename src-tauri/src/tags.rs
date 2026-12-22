@@ -108,6 +108,8 @@ fn scan_segs(segs: &[(&str, bool)], markdown: bool) -> Vec<(usize, usize, usize)
         let skip = match rest.as_bytes()[0] {
             b'h' => md::verbatim_len(rest),
             b'$' | b'%' if markdown => md::verbatim_len(rest),
+            // « \$ » : un simple dollar, pas le début d'une formule
+            b'\\' if markdown => rest[1..].starts_with(['$', '%', '\\']).then_some(2),
             b'`' => {
                 let n = rest.bytes().take_while(|&b| b == b'`').count();
                 Some(rest[n..].find(&rest[..n]).map_or(n, |e| e + 2 * n))
