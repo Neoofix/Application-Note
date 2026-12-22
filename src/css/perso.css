@@ -16,7 +16,7 @@ html[data-p-densite="compacte"] .c-prev { margin-top: 1px; line-height: 1.32; }
 html[data-p-densite="compacte"] .c-foot { margin-top: 4px; }
 html[data-p-densite="compacte"] .proj-head { padding-top: 7px; }
 html[data-p-densite="compacte"] .tn { height: 23px; }
-html[data-p-densite="compacte"] .topbar { height: 48px; }
+html[data-p-densite="compacte"] .topbar { min-height: 48px; }
 html[data-p-densite="compacte"] .tabs-bar { height: 33px; }
 html[data-p-densite="compacte"] .tab { height: 28px; }
 html[data-p-densite="compacte"] .toolbar-wrap { padding-top: 8px; }
@@ -37,12 +37,13 @@ html[data-p-densite="aeree"] .card:not(.leaving) { padding: 15px 14px 14px 18px;
 html[data-p-densite="aeree"] .c-prev { margin-top: 5px; line-height: 1.5; }
 html[data-p-densite="aeree"] .c-foot { margin-top: 10px; }
 html[data-p-densite="aeree"] .tn { height: 34px; }
-html[data-p-densite="aeree"] .topbar { height: 68px; }
+html[data-p-densite="aeree"] .topbar { min-height: 68px; }
 html[data-p-densite="aeree"] .tabs-bar { height: 44px; }
 html[data-p-densite="aeree"] .tab { height: 38px; }
 html[data-p-densite="aeree"] .toolbar-wrap { padding-top: 18px; }
 html[data-p-densite="aeree"] .toolbar { padding: 7px; }
 html[data-p-densite="aeree"] .group { gap: 5px; }
+@container outils (max-width: 1060px) { html[data-p-densite="aeree"] .group { gap: 1px; } }
 html:not(.notes-focus)[data-p-densite="aeree"] .sheet:not(.code) { padding-top: 44px; }
 html[data-p-densite="aeree"] .tm-item { height: 38px; }
 html:not(.notes-focus)[data-p-densite="aeree"] .note-status, html:not(.notes-focus)[data-p-densite="aeree"] .code-status { height: 36px; }
@@ -89,6 +90,7 @@ html[data-p-date][data-p-type] .c-foot:not(:has(> :not(.c-date, .c-file))) { dis
 /* ---------- barres personnalisées : ordre donné par `order` ---------- */
 .perso-off { display: none !important; }
 .toolbar.perso-bar .group { display: contents; }
+.toolbar.perso-bar:not(.md) .only-md { display: none; }
 .toolbar .perso-sep { width: 1px; height: 22px; margin: 0 5px; background: var(--line-2); flex: none; }
 .actions.perso-bar > .vsep:not(.perso-sep) { display: none; }
 

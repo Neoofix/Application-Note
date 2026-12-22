@@ -398,7 +398,7 @@ function persoBarSeps(which) {
     if (n.classList.contains("perso-sep")) {
       if (!n.hidden) n.hidden = true;
       if (any) sep = sep || n;
-    } else if (!n.hidden && !n.classList.contains("perso-off") && !(md && n.closest(".no-md"))) {
+    } else if (!n.hidden && !n.classList.contains("perso-off") && !n.closest(md ? ".no-md" : ".only-md")) {
       if (sep) { sep.hidden = false; sep = null; }
       any = true;
     }
