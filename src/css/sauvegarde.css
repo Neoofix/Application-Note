@@ -12,7 +12,11 @@
 .bk-proj input, .bk-opt input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .bk-adv > summary, .bk-more > summary { padding: 10px 0; color: var(--muted); font-size: 13px; cursor: pointer; }
 .bk-adv > summary:hover, .bk-more > summary:hover { color: var(--text); }
-.bk-state { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.bk-now { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.bk-state { display: flex; flex-direction: column; gap: 8px; }
+.bk-state:not(:empty) { margin-bottom: 12px; }
+.backup .path-row .input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; outline: none; }
+.backup .path-row .input:focus { border-color: var(--accent); }
 .bk-last { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); }
 .bk-last > svg.ic { flex: none; width: 18px; height: 18px; color: var(--muted); }
 .bk-last.ok > svg.ic { color: var(--ok); }
@@ -25,7 +29,7 @@
 .bk-more ul { max-height: 170px; margin: 0; padding: 0 0 4px 18px; overflow-y: auto; color: var(--muted); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
 .bk-more li small { margin-left: 8px; color: var(--faint); }
 .bk-more li svg.ic { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; }
-.bk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.bk-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bk-prog { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); }
 .bk-prog-top { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .bk-prog-top b { flex: none; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -40,7 +44,7 @@
 .backup-dialog h3 { display: flex; align-items: center; gap: 10px; }
 .backup-dialog h3 svg.ic { width: 20px; height: 20px; color: var(--accent-text); }
 .bk-r { max-height: min(62vh, 560px); margin: 0 -6px; padding: 2px 6px; overflow-y: auto; }
-.bk-where { margin: 0 0 10px; font-size: 13px; overflow-wrap: anywhere; }
+.backup-dialog .bk-where { margin: 0 0 10px; font-size: 13px; overflow-wrap: anywhere; }
 .bk-where b { font-weight: 500; }
 .bk-none { padding: 20px 0; text-align: center; font-size: 13.5px; }
 .bk-list { display: flex; flex-direction: column; gap: 6px; }

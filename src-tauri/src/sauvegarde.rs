@@ -445,10 +445,14 @@ pub struct Job {
     notes: usize,
     trash: usize,
     sealed: usize,
+    /// Notes verrouillées (corbeille comprise) : numéro et titre.
+    sealed_ids: Vec<(u64, String)>,
     /// (numéro de la note, chemin écrit dans la note, dossier du fichier, projet)
     linked: Vec<(u64, String, PathBuf, Option<PathBuf>)>,
     pub config: Config,
     safety: bool,
+    /// Sauvegarde en cours de restauration : jamais supprimée par le ménage.
+    protect: Option<PathBuf>,
     now: i64,
     tz: i64,
 }
@@ -492,9 +496,11 @@ pub fn prepare(store: &Store, config: Config, safety: bool, tz: i64) -> Result<J
         notes: d.notes.len(),
         trash: d.trash.len(),
         sealed: d.notes.iter().filter(|n| n.sealed.is_some()).count(),
+        sealed_ids: d.notes.iter().chain(&d.trash).filter(|n| n.sealed.is_some()).map(|n| (n.id, n.title.clone())).collect(),
         linked,
         config,
         safety,
+        protect: None,
         now: now_ms(),
         tz,
     })
@@ -678,6 +684,15 @@ fn write_zip(job: &Job, dest: &Path, part: &Path, t: &mut Ticker) -> Result<(usi
             collect(&d, &format!("notes/{folder}"), &none, 0, dest, &mut plan, t)?;
         }
     }
+    // les images d'une note verrouillée ne sont pas chiffrées : elles ne partent pas en clair
+    for (id, title) in &job.sealed_ids {
+        let dir = format!("notes/images/{id}/");
+        let before = plan.items.len();
+        plan.items.retain(|i| !i.name.starts_with(&dir));
+        if plan.items.len() < before {
+            plan.warn(format!("Images de la note verrouillée « {title} » (elles ne sont pas chiffrées)"));
+        }
+    }
     // images rangées à côté des fichiers des notes (hors projets sauvegardés)
     let mut index: HashMap<u64, HashMap<String, String>> = HashMap::new();
     let mut seen: HashMap<PathBuf, String> = HashMap::new();
@@ -850,7 +865,7 @@ fn prune(job: &Job, dest: &Path, new: &Path) -> Result<usize, String> {
             if e.metadata().is_ok_and(|m| m.is_file() && now_ms() - mtime(&m) > DAY) {
                 let _ = fs::remove_file(e.path());
             }
-        } else if is_backup_name(&name) && e.path() != new && e.file_type().is_ok_and(|t| t.is_file()) {
+        } else if is_backup_name(&name) && e.path() != new && job.protect.as_deref() != Some(e.path().as_path()) && e.file_type().is_ok_and(|t| t.is_file()) {
             old.push((e.path(), name));
         }
     }
@@ -1221,7 +1236,8 @@ pub fn restore(store: &Mutex<Store>, req: &Request, tz: i64, send: &mut dyn FnMu
         let folder = app_dir.join("sauvegardes");
         fs::create_dir_all(&folder).map_err(write_msg)?;
         let config = Config { projects: Vec::new(), ..update_config(&app_dir, |_| {})? };
-        let job = prepare(&lock(), config, true, tz)?;
+        let mut job = prepare(&lock(), config, true, tz)?;
+        job.protect = Some(path.to_path_buf());
         let mut quiet = |p: &Progress| send(&Progress { phase: "safety".into(), ..p.clone() });
         let done = run(&job, &folder, &mut quiet, cancel).map_err(|e| if e == CANCELLED { e } else { format!("Rien n'a été remplacé : l'état actuel n'a pas pu être sauvegardé ({e})") })?;
         report.safety = Some(done.file);
@@ -1499,7 +1515,9 @@ mod tests {
         let d = std::env::temp_dir().join(format!("notes-sauvegarde-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
-        Tmp(fs::canonicalize(d).unwrap())
+        // nom long sous Windows, sans le préfixe `\\?\` (où « / » ne sépare plus les dossiers)
+        let long = fs::canonicalize(d).unwrap().to_string_lossy().into_owned();
+        Tmp(PathBuf::from(long.strip_prefix(r"\\?\").unwrap_or(&long)))
     }
     fn write(p: &Path, bytes: &[u8]) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -1550,6 +1568,7 @@ mod tests {
         n.sealed = Some("Q0hJRkZSRQ==".into());
         // jamais dans la vraie vie : la sauvegarde ne doit pas laisser partir ce texte
         n.blocks = vec![text("TRES-SECRET")];
+        write(&images::pending_dir(&app, c).join("images/secret.png"), PNG);
         // 4. note du projet, 5. document avec copie de l'original, 6. corbeille
         write(&projet.join("Idées.md"), "# Idées\r\n\r\n![](images/plan.png)\r\n".as_bytes());
         write(&projet.join("images/plan.png"), PNG);
@@ -1668,7 +1687,7 @@ mod tests {
         assert!(all.iter().any(|n| n.starts_with("notes/images/") && n.ends_with("chat.png")));
         assert!(all.iter().any(|n| n.starts_with("notes/originaux/") && n.ends_with("Lettre.docx")));
         assert!(all.iter().any(|n| n == "notes/images-liees/1-lait.png"));
-        for no in ["target/gros.bin", "node_modules", "film.bin", ".donnees.json", "sauvegarde.json/"] {
+        for no in ["target/gros.bin", "node_modules", "film.bin", "secret.png", ".donnees.json", "sauvegarde.json/"] {
             assert!(!all.iter().any(|n| n.contains(no)), "{no}");
         }
         assert!(d.warnings.iter().any(|w| w.contains("film.bin")) && d.warnings.iter().any(|w| w.contains("absent")), "{:?}", d.warnings);
@@ -1857,8 +1876,15 @@ mod tests {
         assert!(l.iter().any(|f| f.safety && f.path == safety));
         let r = back(&store, &ask(&safety, "add")).unwrap();
         assert_eq!(r.notes.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), ["Déjà là"]);
+        // revenir plusieurs fois en arrière : la sauvegarde qu'on restaure n'est jamais effacée
+        for _ in 0..4 {
+            std::thread::sleep(Duration::from_millis(1100));
+            back(&store, &ask(&safety, "replace")).unwrap();
+        }
+        assert!(Path::new(&safety).exists());
+        assert_eq!(list(&app, None).unwrap().iter().filter(|f| f.safety).count(), KEEP_SAFETY + 1);
         // relu depuis le disque
-        assert_eq!(Store::load(app).data.notes.len(), 6);
+        assert_eq!(Store::load(app).data.notes.len(), 1);
     }
 
     #[test]

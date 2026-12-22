@@ -143,6 +143,12 @@ function bkRender() {
     <h4>${svg("archive")}Sauvegardes</h4>
     <div class="s-row"><div><b>Sauvegardes automatiques</b><small>Une copie datée (.zip) de toutes tes notes et des projets choisis, faite en arrière-plan. En retard ? Elle se fait au prochain lancement.</small></div>
       <button class="switch${c.enabled ? " on" : ""}" role="switch" aria-checked="${c.enabled}" aria-label="Sauvegardes automatiques" data-f="on"><span class="knob"></span></button></div>
+    <div class="bk-now">
+    <div class="bk-state" aria-live="polite">${bkState(c)}</div>
+    <div class="bk-actions">
+      ${c.dir ? `<button class="btn primary" data-f="now"${bk.running ? " disabled" : ""}>${svg("archive")}<span>Sauvegarder maintenant</span></button>` : ""}
+      <button class="btn" data-f="restore"${bk.running ? " disabled" : ""}>${svg("refresh")}<span>Restaurer une sauvegarde…</span></button></div>
+    </div>
     <div class="s-row col"><div><b>Dossier des sauvegardes</b><small>De préférence ailleurs que sur ce disque : clé USB, NAS, dossier OneDrive ou Google Drive…</small></div>
       <div class="path-row"><span class="path${c.dir ? "" : " none"}" data-tip="${esc(c.dir)}">${esc(c.dir || "Pas encore choisi")}</span>
         <button class="btn" data-f="dir">${svg("folderOpen")}<span>${c.dir ? "Changer…" : "Choisir…"}</span></button></div>
@@ -161,10 +167,6 @@ function bkRender() {
       <div class="s-row col"><div><b>Dossiers sautés</b><small>Noms séparés par des virgules. « bin », « build », « target »… ne sont sautés que dans un projet de code.</small></div>
         <div class="path-row"><input class="input" type="text" spellcheck="false" data-f="skip" aria-label="Dossiers sautés" value="${esc(c.skip.join(", "))}"></div></div>
     </details>` : ""}
-    <div class="bk-state" aria-live="polite">${bkState(c)}</div>
-    <div class="bk-actions">
-      ${c.dir ? `<button class="btn primary" data-f="now"${bk.running ? " disabled" : ""}>${svg("archive")}<span>Sauvegarder maintenant</span></button>` : ""}
-      <button class="btn" data-f="restore"${bk.running ? " disabled" : ""}>${svg("refresh")}<span>Restaurer une sauvegarde…</span></button></div>
     <div class="s-info">${svg("info")}<div>Une note verrouillée reste chiffrée dans la sauvegarde ; une copie faite <b>avant</b> son verrouillage, elle, reste lisible. Le reste du .zip n'est pas chiffré.
       La clé API de l'extension Claude, les jetons et les mots de passe des extensions ne sont pas sauvegardés : garde-les ailleurs.</div></div>`;
 
@@ -236,9 +238,12 @@ async function openRestore() {
   if (!bk.config) await bkLoad();
   let busy = false, dlg = null;
   const body = () => dlg.querySelector(".bk-r");
+  /** Le bouton « Restaurer » n'est là que pendant l'aperçu. */
+  const noGo = () => dlg.querySelector(".bk-go")?.remove();
   const quit = () => { busy = false; dlg.querySelector(".d-actions .btn").click(); };
 
   const list = async (dir) => {
+    noGo();
     body().innerHTML = `<div class="cl-loading muted">${svg("refresh")}<span>Recherche des sauvegardes…</span></div>`;
     let found = [], error = "";
     try { found = await invoke("backup_list", { dir: dir || null }); } catch (e) { error = String(e); }
@@ -263,6 +268,7 @@ async function openRestore() {
 
   const names = (v) => `<ul>${v.slice(0, 200).map((n) => `<li>${n.sealed ? svg("lock") : ""}${esc(n.title || "Sans titre")}<small>${esc(relTime(n.updated))}</small></li>`).join("")}${v.length > 200 ? `<li>… et ${v.length - 200} autres</li>` : ""}</ul>`;
   const show = async (b, dir) => {
+    noGo();
     body().innerHTML = `<div class="cl-loading muted">${svg("refresh")}<span>Lecture de la sauvegarde…</span></div>`;
     let p;
     try { p = await invoke("backup_preview", { path: b.path }); } catch (e) { if (dlg.isConnected) { toast(String(e), "error"); list(dir); } return; }
@@ -270,7 +276,7 @@ async function openRestore() {
     const mine = state.notes.length;
     body().innerHTML = `
       <button class="btn ghost bk-back">${svg("chevron")}<span>Toutes les sauvegardes</span></button>
-      <div class="bk-head"><b>Sauvegarde de ${esc(bkDate(p.date).replace(/^aujourd'hui/, "aujourd'hui"))}</b><small>${esc([bkPlural(p.notes, "note", "notes"), p.trash ? `${p.trash} dans la corbeille` : "", bkSize(p.bytes), "Notes " + p.app].filter(Boolean).join(" · "))}</small></div>
+      <div class="bk-head"><b>Sauvegarde : ${esc(bkDate(p.date))}</b><small>${esc([bkPlural(p.notes, "note", "notes"), p.trash ? `${p.trash} dans la corbeille` : "", bkSize(p.bytes), "Notes " + p.app].filter(Boolean).join(" · "))}</small></div>
       <div class="bk-sec">Notes</div>
       <label class="bk-opt"><input type="radio" name="bkNotes" value="add"${p.missing.length || p.changed.length ? " checked" : ""}><span><b>Ajouter ce qui manque</b>
         <small>${p.missing.length ? `${bkPlural(p.missing.length, "note qui n'est plus", "notes qui ne sont plus")} dans Notes.` : "Aucune note ne manque."} Rien n'est écrasé.</small></span></label>
@@ -283,7 +289,9 @@ async function openRestore() {
       ${p.projects.length ? `<div class="bk-sec">Projets</div>${p.projects.map((q, i) => `<label class="bk-opt"><input type="checkbox" name="bkProj" data-i="${i}"${q.exists ? "" : " checked"}><span><b>${esc(q.name)}</b><small>${esc(`${bkPlural(q.files, "fichier", "fichiers")} · ${bkSize(q.bytes)} · ${q.exists ? "toujours sur l'ordinateur" : "dossier d'origine introuvable"}`)}</small></span></label>`).join("")}
         <div class="bk-parent muted">Dans un nouveau dossier, rangé dans <b>Documents › Projets Notes</b> <button class="btn ghost" data-a="parent">Changer…</button></div>` : ""}
       ${p.warnings.length ? `<details class="bk-more"><summary>Ce qui n'est pas dans cette sauvegarde (${p.warnings.length})</summary><ul>${p.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></details>` : ""}
-      <div class="bk-foot"><button class="btn primary bk-go">Restaurer</button></div>`;
+`;
+    const go = document.createElement("button");
+    dlg.querySelector(".d-actions").appendChild(go);
     const q = (s) => body().querySelector(s), all = (s) => [...body().querySelectorAll(s)];
     let parent = null;
     const mode = () => q('[name="bkNotes"]:checked').value;
@@ -292,7 +300,6 @@ async function openRestore() {
       q(".bk-sure").hidden = m !== "replace";
       if (copies) { copies.disabled = m !== "add"; copies.closest("label").classList.toggle("off", m !== "add"); }
       const nothing = all('[name="bkProj"]:checked').length === 0 && (m === "none" || (m === "add" && !p.missing.length && !(copies && copies.checked)));
-      const go = q(".bk-go");
       go.disabled = nothing || (m === "replace" && !q('[name="bkSure"]').checked);
       go.className = "btn bk-go " + (m === "replace" ? "danger-solid" : "primary");
       go.textContent = m === "replace" ? "Tout remplacer" : "Restaurer";
@@ -304,7 +311,7 @@ async function openRestore() {
       const d = await invoke("pick_folder", { title: "Où ranger les projets restaurés ?", start: null }).catch(() => null);
       if (d) { parent = d; q(".bk-parent b").textContent = d; }
     });
-    q(".bk-go").addEventListener("click", () => run({
+    go.addEventListener("click", () => run({
       path: p.path, notes: mode(), copies: !!(q('[name="bkCopies"]') || {}).checked && mode() === "add",
       projects: all('[name="bkProj"]:checked').map((x) => p.projects[+x.dataset.i].dir), parent,
     }, () => show(b, dir)));
@@ -312,6 +319,7 @@ async function openRestore() {
 
   const run = async (request, again) => {
     busy = true;
+    noGo();
     body().onchange = null;
     body().innerHTML = bkProgressHtml;
     bkFillProgress(body(), { phase: request.notes === "replace" ? "safety" : "projects", total: 0 });
@@ -347,10 +355,9 @@ async function openRestore() {
   await modal({
     className: "backup-dialog",
     html: `<h3>${svg("archive")}<span>Restaurer une sauvegarde</span></h3><div class="bk-r"></div>`,
-    // Entrée sur un choix ou un bouton de la fenêtre ne la ferme pas ; pas de fermeture pendant la restauration
+    // (Entrée sur un bouton de `.bk-r` ne ferme pas la fenêtre : voir `modal`)
     build: (d) => {
       dlg = d;
-      d.addEventListener("keydown", (e) => { if (e.key === "Enter") e.stopPropagation(); });
       setTimeout(() => list(null), 0);
     },
     validate: () => { if (busy) toast("Restauration en cours : clique sur « Annuler » pour l'arrêter.", "info"); return !busy; },

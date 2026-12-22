@@ -270,11 +270,11 @@ async fn backup_preview(app: AppHandle, path: String) -> Result<sauvegarde::Prev
 
 /// Restaure (progression : `backup-progress`). Après « tout remplacer », l'interface se recharge.
 #[tauri::command]
-async fn backup_restore(app: AppHandle, request: sauvegarde::Request, tz: i64) -> Result<sauvegarde::Restored, String> {
+async fn backup_restore(app: AppHandle, window: WebviewWindow, request: sauvegarde::Request, tz: i64) -> Result<sauvegarde::Restored, String> {
     let busy = sauvegarde::Busy::take().ok_or("Une sauvegarde est en cours : attends qu'elle se termine.")?;
     tauri::async_runtime::spawn_blocking(move || {
         let _busy = busy;
-        sauvegarde::restore(
+        let res = sauvegarde::restore(
             &app.state::<Db>(),
             &request,
             tz,
@@ -282,7 +282,18 @@ async fn backup_restore(app: AppHandle, request: sauvegarde::Request, tz: i64) -
                 let _ = app.emit("backup-progress", p);
             },
             &sauvegarde::CANCEL,
-        )
+        );
+        if res.as_ref().is_ok_and(|r| r.replaced) {
+            // réglages de la sauvegarde : ceux qui touchent la fenêtre s'appliquent tout de suite
+            let settings = lock(&app.state::<Db>()).data.settings.clone();
+            let _ = window.set_theme(Some(if settings.dark { Theme::Dark } else { Theme::Light }));
+            #[cfg(any(windows, target_os = "macos"))]
+            {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || set_tray(&handle, settings.tray));
+            }
+        }
+        res
     })
     .await
     .map_err(|e| e.to_string())?

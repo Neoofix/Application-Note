@@ -2003,7 +2003,7 @@ function modal({ title, text, html, check, actions, className = "", build, focus
     const onKey = (e) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(actions[0].value); }
       // une zone de texte garde son retour à la ligne, un bouton d'une fenêtre d'extension son clic
-      if (e.key === "Enter" && !(e.target.closest && e.target.closest("textarea, .ext-dialog-body button"))) { e.preventDefault(); e.stopPropagation(); (primary || row.lastChild).click(); }
+      if (e.key === "Enter" && !(e.target.closest && e.target.closest("textarea, .ext-dialog-body button, .bk-r button, .bk-r label"))) { e.preventDefault(); e.stopPropagation(); (primary || row.lastChild).click(); }
     };
     document.addEventListener("keydown", onKey, true);
     el.modalRoot.appendChild(back);
