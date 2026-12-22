@@ -135,10 +135,10 @@ function gsNotes(terms, limit) {
     const body = n.sealed ? "" : plain(n.blocks); // note verrouillée : jamais son contenu
     if (!gsHas(title + " " + body + " " + (n.path ? fileName(n.path) : ""), terms)) continue;
     const inTitle = gsHas(title, terms);
-    hits.push({ n, score: (fold(title).startsWith(terms[0]) ? 0 : inTitle ? 1 : 2), snip: inTitle ? "" : gsSnippet(body, terms) });
+    hits.push({ n, score: (fold(title).startsWith(terms[0]) ? 0 : inTitle ? 1 : 2), body: inTitle ? "" : body });
   }
   hits.sort((a, b) => a.score - b.score);
-  return hits.slice(0, limit).map((h) => gsNoteItem(h.n, terms, h.snip));
+  return hits.slice(0, limit).map((h) => gsNoteItem(h.n, terms, h.body ? gsSnippet(h.body, terms) : ""));
 }
 function gsNoteItem(n, terms, snip) {
   const title = n.title.trim() || "Sans titre";
