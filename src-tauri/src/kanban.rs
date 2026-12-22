@@ -248,6 +248,59 @@ mod tests {
         let _ = fs::remove_dir_all(&ailleurs);
     }
 
+    /// Fichiers au hasard : seule la ligne de la tâche change, à l'octet près.
+    #[test]
+    fn fichiers_au_hasard() {
+        const LINES: [&str; 22] = [
+            "", "texte", "# Titre é", "- [ ] à faire", "- [/] en cours 📅 2026-12-20", "- [x] faite", "- [X] FAITE", "\t* [ ] sous-tâche", "  + [ ] plus", "3. [ ] numérotée", "☐ une", "◐ deux", "☑", "☒ trois",
+            "[CENTRE] ☐ centrée", "- [ ]", "- [ ] ", "```", "\tsuite", "| a | b |", "- [-] annulée", "- [ ] 🙂 `code` \\* [[Note]]",
+        ];
+        let d = dir("hasard");
+        let mut seed = 0x1234_5678_9ABC_DEF1_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        for _ in 0..1500 {
+            let eol = ["\n", "\r\n"][next(2)];
+            let lines: Vec<&str> = (0..next(9)).map(|_| LINES[next(LINES.len())]).collect();
+            let text = format!("{}{}{}", ["", "\u{feff}"][next(2)], lines.join(eol), if lines.is_empty() { "" } else { ["", eol][next(2)] });
+            let p = d.join(["n.md", "n.txt"][next(2)]);
+            fs::write(&p, &text).unwrap();
+            let split = |t: &str| t.split('\n').map(str::to_string).collect::<Vec<_>>();
+            let before = split(&text);
+            for c in board(None, std::slice::from_ref(&p)).tasks {
+                let state = [Todo, Doing, Done][next(3)];
+                set(&p, c.hit.line, &c.hit.raw, state).unwrap();
+                let now = split(&fs::read_to_string(&p).unwrap());
+                assert_eq!(now.len(), before.len());
+                assert!((0..now.len()).all(|i| i == c.hit.line || now[i] == before[i]), "{text:?}");
+                assert_eq!(task_line(now[c.hit.line].trim_start_matches('\u{feff}').trim_end_matches('\r')).unwrap(), (state, task_line(before[c.hit.line].trim_start_matches('\u{feff}').trim_end_matches('\r')).unwrap().1, c.hit.raw.as_str()));
+                // remis comme avant (« [X] » et « ☒ » deviennent « [x] » et « ☑ »)
+                set(&p, c.hit.line, &c.hit.raw, c.hit.state).unwrap();
+                assert_eq!(fs::read_to_string(&p).unwrap()[..].replace("[X]", "[x]").replace('☒', "☑"), text.replace("[X]", "[x]").replace('☒', "☑"));
+                assert_eq!(edit(&p, c.hit.line, &c.hit.raw, " neuf 🙂 ").unwrap(), "neuf 🙂");
+                assert!(edit(&p, c.hit.line, "ancien texte", "x").is_err());
+                fs::write(&p, &text).unwrap();
+            }
+            // ajout : une ligne de plus (deux avec la ligne vide avant une liste), le reste intact
+            let at = add(&p, "ajoutée", Doing, None).unwrap();
+            let after = fs::read_to_string(&p).unwrap();
+            let mut now = split(&after);
+            assert_eq!(task_line(now[at].trim_start_matches('\u{feff}').trim_end_matches('\r')).unwrap().2, "ajoutée", "{text:?} -> {after:?}");
+            if at == 0 {
+                now[0] = now[0].starts_with('\u{feff}').then(|| "\u{feff}".to_string()).unwrap_or_default();
+            } else {
+                now.remove(at);
+            }
+            let clean = |v: &[String]| v.concat().replace('\r', "");
+            assert_eq!(clean(&now), clean(&before), "{text:?} -> {after:?}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn une_seule_ligne_reecrite() {
         let d = dir("ecrire");

@@ -837,6 +837,68 @@ mod tests {
         assert_eq!(from_txt(&txt), blocks, "fichier:\n{txt}");
     }
 
+    /// Blocs au hasard, pleins de marqueurs : relus tels qu'ils ont été écrits.
+    #[test]
+    fn blocs_au_hasard() {
+        const PIECES: [&str; 34] = [
+            "a", "é", "mot", " ", "*", "**", "_", "__", "\\", "[", "]", "[[", "]]", "|", "• ", "1. ", "12", "☐ ", "☐", "☑ ", "◐ ", "[CENTRE] ", "[DROITE]", "[COULEUR:#ff0000]", "[/COULEUR]",
+            "[IMAGE:a.png]", "[LIEN:https://a.fr]", "---", "x_y", "#", "`", "- ", "[TAILLE:", "🙂",
+        ];
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let mut fails = 0;
+        for _ in 0..8000 {
+            let mut runs = |cell: bool| {
+                let mut out: Vec<Run> = Vec::new();
+                for _ in 0..next(4) {
+                    let mut text: String = (0..1 + next(5)).map(|_| PIECES[next(PIECES.len())]).collect();
+                    if cell {
+                        text = text.replace(' ', "."); // les espaces au bord d'une cellule ne sont pas gardées
+                    }
+                    let mut r = Run { b: next(3) == 0, i: next(3) == 0, u: next(4) == 0, ..run(&text) };
+                    match next(8) {
+                        0 => r.color = Some("#00ff00".into()),
+                        1 => r.size = Some(24),
+                        2 => r.font = Some("Georgia".into()),
+                        3 => r.link = Some("https://a.fr/x".into()),
+                        4 => (r.text, r.link) = (["Note", "le plan"][next(2)].into(), Some("wiki:Note".into())),
+                        _ => {}
+                    }
+                    match out.last_mut() {
+                        Some(l) if l.same_style(&r) && r.link.is_none() => l.text.push_str(&r.text),
+                        Some(l) if l.same_style(&r) => {}
+                        _ => out.push(r),
+                    }
+                }
+                out
+            };
+            let first = runs(false);
+            let table: Vec<Vec<Vec<Run>>> = (0..2).map(|_| (0..2).map(|_| runs(true)).collect()).collect();
+            let last = runs(false);
+            let kind = [Kind::P, Kind::Ul, Kind::Ol, Kind::Task][next(4)];
+            let state = next(3);
+            let align = [Align::Left, Align::Center, Align::Right][next(3)];
+            let blocks = vec![
+                Block { kind, align, runs: first, checked: kind == Kind::Task && state == 1, doing: kind == Kind::Task && state == 2, ..Default::default() },
+                Block { kind: Kind::Table, header: next(2) == 0, rows: table, ..Default::default() },
+                Block { runs: last, ..Default::default() },
+            ];
+            let file = to_txt(&blocks);
+            if from_txt(&file) != blocks && fails < 10 {
+                fails += 1;
+                let back = from_txt(&file);
+                let i = (0..blocks.len()).find(|&i| blocks.get(i) != back.get(i)).unwrap_or(0);
+                eprintln!("ÉCHEC\n  fichier={file:?}\n  avant={:?}\n  lu   ={:?}", blocks.get(i), back.get(i));
+            }
+        }
+        assert_eq!(fails, 0);
+    }
+
     #[test]
     fn formats_simples() {
         let blocks = vec![Block {
