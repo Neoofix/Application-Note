@@ -678,14 +678,22 @@ struct RunInfo {
 
 /// Lance le code de la note. Une note pas encore enregistrée est lancée depuis un fichier temporaire.
 /// `args` : arguments du programme, tapés comme dans une console (`a "b c"`).
+/// Copie des notes de code sans fichier, le temps de les lancer (un dossier par note).
+fn run_dir() -> PathBuf {
+    std::env::temp_dir().join("notes-execution")
+}
+
 #[tauri::command]
 fn run_code(app: AppHandle, db: State<Db>, id: u64, text: String, fenetre: Option<bool>, args: Option<String>) -> Result<RunInfo, String> {
     let (path, ext, title) = {
         let store = lock(&db);
         let n = store.data.notes.iter().find(|n| n.id == id).ok_or("Cette note n'existe plus.")?;
+        if n.sealed.is_some() {
+            return Err("Une note verrouillée ne peut pas être lancée : son code serait écrit en clair sur le disque. Retire d'abord le verrou.".into());
+        }
         (n.path.clone(), n.ext.clone(), n.title.clone())
     };
-    let work = std::env::temp_dir().join("notes-execution");
+    let work = run_dir();
     let (file, temp) = match path.map(PathBuf::from).filter(|p| p.exists()) {
         Some(p) => (p, false),
         None => {
@@ -1166,6 +1174,10 @@ async fn seal_note(app: AppHandle, id: u64, password: String) -> Result<Sealed, 
     persist(&store)?;
     // l'ancienne copie de secours contenait la note en clair
     store.save_backup().map_err(|e| format!("Impossible de réécrire la copie de secours : {e}"))?;
+    drop(store);
+    // le reste de ce qui la gardait en clair : annulation des tags, copie lancée (code sans fichier)
+    tags::forget_sealed(id);
+    let _ = std::fs::remove_dir_all(run_dir().join(id.to_string()));
     Ok(Sealed { note, warning })
 }
 

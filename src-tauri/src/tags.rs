@@ -944,6 +944,23 @@ struct Undo {
 /// verrouillée ensuite ne laisse ainsi aucune copie en clair sur le disque.
 static UNDO: Mutex<Option<Undo>> = Mutex::new(None);
 
+/// Note qu'on vient de verrouiller : ni son texte (annulation) ni ses extraits ne restent en mémoire.
+/// Son ancien fichier n'existe plus : les fichiers disparus, impossibles à remettre, sont oubliés.
+pub fn forget_sealed(id: u64) {
+    let mut undo = grab(&UNDO);
+    if let Some(u) = undo.as_mut() {
+        u.notes.retain(|n| n.0 != id);
+        u.files.retain(|f| f.path.is_file());
+    }
+    if undo.as_ref().is_some_and(|u| u.notes.is_empty() && u.files.is_empty()) {
+        *undo = None;
+    }
+    drop(undo);
+    if let Some(c) = grab(&CACHE).as_mut() {
+        c.retain(|p, _| p.is_file());
+    }
+}
+
 fn digest(b: &[u8]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     b.hash(&mut h);
@@ -1272,6 +1289,22 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("Sous dossier/b.txt")).unwrap(), "autre chose\r\n");
         assert!(text(free).contains("#Tag") && text(linked).contains("#tag"));
         assert!(undo(&db).is_err());
+
+        // note verrouillée après un changement : l'annulation n'en garde rien, le reste s'annule encore
+        replace(&db, Some(&root), &c, false);
+        for id in [free, linked] {
+            grab(&db).seal(id, &k).unwrap();
+            forget_sealed(id);
+        }
+        {
+            let u = grab(&UNDO);
+            let u = u.as_ref().unwrap();
+            assert!(u.notes.is_empty() && u.files.len() == 1, "seulement l'autre fichier du projet");
+            assert!(!grab(&CACHE).as_ref().unwrap().keys().any(|p| p.ends_with("liee.md")));
+        }
+        let back = undo(&db).unwrap();
+        assert_eq!((back.notes, back.files), (0, 1), "{back:?}");
+        assert!(grab(&db).data.notes.iter().all(|n| n.sealed.is_none() || n.blocks.is_empty()));
         let _ = fs::remove_dir_all(&d);
     }
 

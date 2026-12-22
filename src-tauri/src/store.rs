@@ -1060,6 +1060,8 @@ impl Store {
     /// (pas dans la Corbeille, où il resterait lisible). La note reste fermée.
     /// Renvoie un avertissement si le fichier en clair n'a pas pu être supprimé.
     pub fn seal(&mut self, id: u64, key: &chiffre::Key) -> Result<(Note, Option<String>), String> {
+        // fichier modifié ailleurs entre-temps : c'est cette version-là qui est chiffrée (l'ancien est supprimé)
+        self.refresh_from_disk(id)?;
         self.check_sealable(id)?;
         let dir = self.dir.clone();
         let note = self.find_mut(id)?;
@@ -1074,7 +1076,10 @@ impl Store {
         if let Some(old) = &old {
             let folder = old.parent().ok_or("Dossier du fichier introuvable.")?;
             let new = unique_path(folder, &stem_for(&note.title, chiffre::EXT), chiffre::EXT, None);
-            fs::write(&new, &bytes).map_err(|e| format!("Impossible d'écrire « {} » : {e}", new.display()))?;
+            fs::write(&new, &bytes).map_err(|e| {
+                let _ = fs::remove_file(&new); // disque plein : pas de moitié de fichier
+                format!("Impossible d'écrire « {} » : {e}", new.display())
+            })?;
             if fs::remove_file(old).is_err() {
                 warning = Some(format!("La note est verrouillée, mais « {} » n'a pas pu être supprimé : supprime-le toi-même.", old.display()));
             }
@@ -1853,8 +1858,19 @@ mod tests {
         let mut s = Store::load(data.clone());
         assert!(fs::read(data.join("data.bak")).unwrap().windows(6).any(|w| w == b"coffre"));
 
-        // verrouiller
+        // modifié dans une autre application juste avant : rien n'est perdu
         let key = chiffre::new_key("bon mot de passe", chiffre::COST_TEST).unwrap();
+        let autre = dir.join("Autre.txt");
+        fs::write(&autre, "avant\r\n").unwrap();
+        let a = s.open_file(&autre).unwrap();
+        fs::write(&autre, "ajout du Bloc-notes\r\n").unwrap();
+        s.data.notes.iter_mut().find(|n| n.id == a.id).unwrap().synced = Some(1);
+        s.seal(a.id, &key).unwrap();
+        let (_, c) = chiffre::open("bon mot de passe", &s.sealed_bytes(a.id).unwrap()).unwrap();
+        assert_eq!(txt::plain_text(&c.blocks), "ajout du Bloc-notes");
+        s.data.notes.retain(|n| n.id != a.id);
+
+        // verrouiller
         let (n, warning) = s.seal(note.id, &key).unwrap();
         assert!(warning.is_none());
         assert!(n.sealed.is_some() && n.blocks.is_empty() && !n.unlocked);
