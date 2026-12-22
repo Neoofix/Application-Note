@@ -219,6 +219,7 @@ function closeMenu() {
 function openMenu(items, at, align = "right") {
   closeMenu();
   hideTip();
+  const fromNote = document.activeElement === el.editor, focusBack = keepFocus();
   const m = document.createElement("div");
   m.className = "popover tree-menu np-menu";
   m.setAttribute("role", "menu");
@@ -248,6 +249,7 @@ function openMenu(items, at, align = "right") {
     if (!b || b.disabled) return;
     const back = menuAnchor;
     closeMenu();
+    if (fromNote) focusBack(); // une fenêtre ouverte par l'action y reviendra aussi
     items[+b.dataset.i].fn();
     if (back && document.activeElement === document.body) back.focus({ preventScroll: true });
   });
@@ -264,7 +266,7 @@ function openMenu(items, at, align = "right") {
       e.preventDefault();
       const back = menuAnchor;
       closeMenu();
-      if (back) back.focus();
+      if (fromNote) focusBack(); else if (back) back.focus();
     }
   });
   menuEl = m;
@@ -391,8 +393,8 @@ function closeFind(focusEditor = true) {
   clearHighlights();
   find.matches = [];
   if (focusEditor && editorOpen() && isRich(active())) {
-    el.editor.focus({ preventScroll: true });
-    if (cur) { const s = getSelection(); s.removeAllRanges(); s.addRange(cur); }
+    if (cur) { el.editor.focus({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(cur); }
+    else restoreSelection();
   }
 }
 function clearHighlights() {

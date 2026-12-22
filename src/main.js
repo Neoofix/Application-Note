@@ -1977,8 +1977,22 @@ function toast(text, kind = "ok", action = null) {
 }
 
 /* ================== Fenêtres modales ================== */
+/**
+ * À l'ouverture d'une fenêtre : retient où on en était. La fonction rendue y revient à la fermeture
+ * (dans la note : curseur ou sélection à la même place), sauf si une autre fenêtre ou un autre champ a pris la suite.
+ */
+function keepFocus() {
+  const from = document.activeElement;
+  return () => {
+    const cur = document.activeElement;
+    if (cur && cur !== document.body && !cur.closest(".backdrop, .find")) return;
+    if (!from || from === document.body || !from.isConnected || !from.getClientRects().length) return;
+    if (from === el.editor) restoreSelection(); else from.focus({ preventScroll: true });
+  };
+}
 function modal({ title, text, html, check, actions, className = "", build, focus, validate }) {
   return new Promise((resolve) => {
+    const focusBack = keepFocus();
     const back = document.createElement("div");
     back.className = "backdrop";
     const d = document.createElement("div");
@@ -2007,6 +2021,7 @@ function modal({ title, text, html, check, actions, className = "", build, focus
       document.removeEventListener("keydown", onKey, true);
       back.classList.remove("open");
       setTimeout(() => back.remove(), 240);
+      focusBack();
       resolve({ value, checked: box ? box.checked : false, dialog: d });
     };
     for (const a of actions) {
@@ -2172,12 +2187,13 @@ function switchHtml(key) {
 function openSettings(tab = "general") {
   if (settingsPanel) { settingsPanel.showTab(tab); return; }
   hideTip();
+  const focusBack = keepFocus();
   const s = state.settings;
   const fonts = [...el.font.options].filter((o) => o.value).map((o) => o.value);
   const back = document.createElement("div");
   back.className = "backdrop";
   back.innerHTML = `
-  <div class="dialog settings" role="dialog" aria-label="Paramètres">
+  <div class="dialog settings" role="dialog" aria-label="Paramètres" tabindex="-1">
     <nav class="s-nav">
       <div class="s-head">${svg("gear")}<span>Paramètres</span></div>
       <button class="s-tab" data-tab="general">${svg("sliders")}<span>Général</span></button>
@@ -2365,6 +2381,7 @@ function openSettings(tab = "general") {
     setTimeout(() => back.remove(), 240);
     settingsPanel = null;
     updBox = null;
+    focusBack();
   };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
   document.addEventListener("keydown", onKey, true);
@@ -2378,6 +2395,7 @@ function openSettings(tab = "general") {
   renderUpdate();
   showTab(tab);
   el.modalRoot.appendChild(back);
+  d.focus({ preventScroll: true }); // sinon on continuerait à taper dans la note, derrière
   requestAnimationFrame(() => back.classList.add("open"));
 }
 

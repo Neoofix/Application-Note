@@ -363,6 +363,7 @@ function tagsPanelObj() {
   q.addEventListener("input", () => { tags.q = q.value; renderTagTree(); });
   q.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && q.value) { e.preventDefault(); e.stopPropagation(); q.value = tags.q = ""; renderTagTree(); }
+    else if (e.key === "Escape" && editorOpen() && isRich(active())) { e.preventDefault(); restoreSelection(); } // retour dans la note
     else if (e.key === "ArrowDown") { e.preventDefault(); body.querySelector(".tg-row")?.focus(); }
     else if (e.key === "Enter") { e.preventDefault(); const r = body.querySelector(".tg-row.hit") || body.querySelector(".tg-row"); if (r) pickTag(r.dataset.key); }
   });
@@ -606,6 +607,7 @@ function tagMenu(k, at) {
 }
 /** Écrit un tag à l'endroit du curseur (à la fin de la note sinon). */
 function insertTag(name) {
+  noteToFront();
   const r = state.lastRange;
   if (r && el.editor.contains(r.startContainer)) { el.editor.focus({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
   else placeCaret(el.editor.lastElementChild || el.editor, true);

@@ -1087,14 +1087,16 @@ el.backlinks.addEventListener("click", (e) => { const b = e.target.closest(".bl-
 /* ---------- graphe ---------- */
 function showGraph() {
   if (!state.settings.project) return;
+  const focusBack = keepFocus();
   const back = document.createElement("div");
   back.className = "backdrop";
-  back.innerHTML = `<div class="dialog graph-dlg" role="dialog">
+  back.innerHTML = `<div class="dialog graph-dlg" role="dialog" aria-label="Graphe du projet" tabindex="-1">
     <div class="gr-head">${svg("graph")}<b>Graphe de « ${esc(fileName(state.settings.project))} »</b><span class="muted gr-help">Clic : ouvrir · glisser : déplacer · molette : zoom</span>
     <button class="icon-btn gr-close" data-tip="Fermer (Échap)">${svg("x")}</button></div>
     <canvas class="gr-canvas"></canvas>
     <div class="gr-empty muted" hidden>Pas encore de liens : écris [[Nom d'une note]] dans une note pour les relier.</div></div>`;
   el.modalRoot.appendChild(back);
+  back.firstElementChild.focus({ preventScroll: true });
   requestAnimationFrame(() => back.classList.add("open"));
   const canvas = back.querySelector("canvas");
   const view = graphView(canvas, back.querySelector(".gr-empty"));
@@ -1107,6 +1109,7 @@ function showGraph() {
     document.removeEventListener("keydown", onKey, true);
     back.classList.remove("open");
     setTimeout(() => back.remove(), 240);
+    focusBack();
   };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
   document.addEventListener("keydown", onKey, true);

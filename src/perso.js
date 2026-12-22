@@ -744,7 +744,7 @@ const persoDialogs = [];
 /** Fenêtre avec sa propre pile : Échap ne ferme que celle du dessus, le focus y reste et revient ensuite. */
 function persoDialog({ className = "", label, html, build, onClose }) {
   hideTip();
-  const before = document.activeElement;
+  const focusBack = keepFocus();
   const back = document.createElement("div");
   back.className = "backdrop perso-back";
   back.innerHTML = `<div class="dialog perso-dialog ${className}" role="dialog" aria-modal="true" aria-label="${esc(label)}" tabindex="-1">${html}</div>`;
@@ -757,7 +757,7 @@ function persoDialog({ className = "", label, html, build, onClose }) {
     persoDialogs.splice(persoDialogs.indexOf(me), 1);
     back.classList.remove("open");
     setTimeout(() => back.remove(), 240);
-    if (before && before.isConnected) before.focus({ preventScroll: true });
+    focusBack();
     onClose?.(value);
   } };
   back.addEventListener("mousedown", (e) => { if (e.target === back) me.close(); });

@@ -397,6 +397,7 @@ html[data-width="full"] .sheet { max-width: none; }
   transform: translateY(12px) scale(.96); transition: transform .3s var(--spring);
 }
 .backdrop.open .dialog { transform: none; }
+.dialog[tabindex="-1"] { outline: 0; }
 .dialog h3 { margin: 0 0 8px; font-family: var(--display); font-size: 19px; font-weight: 700; }
 .dialog p { margin: 0; color: var(--muted); line-height: 1.55; }
 .dialog .d-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }

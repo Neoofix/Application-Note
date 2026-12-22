@@ -183,7 +183,7 @@ function toggleFocus() { if (focus.on) exitFocus(); else enterFocus(); }
 /** Échap sort du mode focus seulement si rien d'autre ne l'attend (fenêtre, menu, recherche…). */
 function focusEscFree() {
   const shown = (sel) => [...document.querySelectorAll(sel)].some((x) => !x.hidden && x.getClientRects().length);
-  return !document.querySelector(".backdrop") && !shown(".popover, .link-card, .find, .ac, .tour");
+  return !document.querySelector(".backdrop") && !shown(".popover, .link-card, .find, .ac, .tour, #kanban");
 }
 window.addEventListener("keydown", (e) => {
   if (e.key === "F11" && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); if (!document.querySelector(".backdrop")) toggleFocus(); return; }

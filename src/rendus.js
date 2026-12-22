@@ -1221,8 +1221,8 @@ async function rdZoom(text) {
     view.scrollTop = cy * z - y;
     back.querySelector(".rd-zoom-val").textContent = `${Math.round(z * 100)} %`;
   };
-  const before = document.activeElement;
-  const close = () => { document.removeEventListener("keydown", onKey, true); back.classList.remove("open"); setTimeout(() => back.remove(), 240); if (before && before !== document.body && before.isConnected) before.focus({ preventScroll: true }); };
+  const focusBack = keepFocus();
+  const close = () => { document.removeEventListener("keydown", onKey, true); back.classList.remove("open"); setTimeout(() => back.remove(), 240); focusBack(); };
   const act = { copy: () => rdCopyImage(text), png: () => rdSave(text, "png"), svg: () => rdSave(text, "svg"), out: () => set(z / 1.25), in: () => set(z * 1.25), fit: () => set(fit()), close };
   const onKey = (e) => {
     const k = { Escape: "close", "+": "in", "=": "in", "-": "out", 0: "fit", à: "fit" }[e.key];
