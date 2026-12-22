@@ -1273,6 +1273,47 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    /// Textes au hasard : renommer puis revenir redonne le même fichier ; supprimer ne touche rien d'autre.
+    #[test]
+    fn textes_au_hasard() {
+        const PIECES: [&str; 40] = [
+            "#tag", "#tag", "#TAG", "#tag/x", "#autre", " ", " ", " ", "é", "mot", "**", "*", "_", "`", "\\", "$", "\\$", "%%", "[", "]", "(", ")", "| ", " |", "\n", "\n", "\r\n", "- ", "> ", "# ",
+            "[[Note]]", "https://a.fr/#tag", "```\n", "🙂", ",", ".", "$x$", "☐ ", "[COULEUR:#ff0000]", "[/COULEUR]",
+        ];
+        let mut seed = 0xD1B5_4A32_D192_ED03_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let (mut done, mut refused) = (0, 0);
+        for _ in 0..6000 {
+            let head = if next(4) == 0 { ["---\ntags: [tag, autre]\n---\n", "---\r\ntags:\r\n  - tag\r\n  - \"été\"\r\n---\r\n", "---\ntag: tag, autre # tag\n---\n"][next(3)] } else { "" };
+            let text = head.to_string() + &(0..1 + next(14)).map(|_| PIECES[next(PIECES.len())]).collect::<String>();
+            let markdown = next(2) == 0;
+            match rewrite(&text, markdown, &ch(&["tag"], Some("zz-neuf"))) {
+                Err(_) => refused += 1,
+                Ok(None) => {}
+                Ok(Some((new, n))) => {
+                    done += 1;
+                    // le nom seul a changé, autant de fois que compté
+                    assert_eq!(new.matches("zz-neuf").count(), n, "{text:?} -> {new:?}");
+                    let low = |t: &str| t.to_lowercase().replace('\\', ""); // « \\- » dans un sous-tag s'écrit « - »
+                    assert_eq!(low(&new.replace("zz-neuf", "tag")), low(&text), "{new:?}");
+                    let (back, _) = rewrite(&new, markdown, &ch(&["zz-neuf"], Some("tag"))).unwrap().unwrap();
+                    assert_eq!(low(&back), low(&text));
+                }
+            }
+            if let Ok(Some((new, _))) = rewrite(&text, markdown, &Change::new(&["tag".into()], None, true, false).unwrap()) {
+                assert!(occ_text(&new, markdown).iter().all(|o| !is_or_under(&key(&o.name), "tag")), "{text:?} -> {new:?}");
+                let words = |t: &str| t.matches(['[', '`', '$', '%']).count();
+                assert_eq!(words(new.trim_start_matches("---")), words(text.trim_start_matches("---")), "{text:?} -> {new:?}");
+            }
+        }
+        assert!(done > 2000 && refused < done / 10, "{done} changés, {refused} refusés");
+    }
+
     /// Des fichiers lents à lire (lecteur réseau) ne figent pas l'appli : le verrou n'est tenu que
     /// pour les notes à réécrire.
     #[test]
