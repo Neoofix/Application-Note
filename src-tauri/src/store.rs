@@ -796,9 +796,10 @@ impl Store {
         Ok(note.clone())
     }
 
-    /// Fichier lié et date de sa dernière lecture : l'un des deux change dès que `refresh_from_disk` change la note.
-    pub fn link_state(&self, id: u64) -> Option<(Option<String>, Option<i64>)> {
-        self.data.notes.iter().find(|n| n.id == id).map(|n| (n.path.clone(), n.synced))
+    /// Fichier lié, date de sa dernière lecture, écriture en attente (disque absent) : l'un d'eux change
+    /// dès que `refresh_from_disk` change la note.
+    pub fn link_state(&self, id: u64) -> Option<(Option<String>, Option<i64>, bool)> {
+        self.data.notes.iter().find(|n| n.id == id).map(|n| (n.path.clone(), n.synced, n.offline))
     }
 
     /// Recharge le contenu depuis le .txt s'il a été modifié ailleurs (ex. Bloc-notes).
