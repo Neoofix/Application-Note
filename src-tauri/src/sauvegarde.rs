@@ -143,13 +143,23 @@ pub struct Choices {
 }
 
 pub fn load_config(app_dir: &Path) -> Config {
-    fs::read(app_dir.join(CONFIG)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    read_config(app_dir).unwrap_or_default()
+}
+
+/// Erreur seulement si le fichier existe mais ne peut pas être lu (antivirus, disque…).
+fn read_config(app_dir: &Path) -> io::Result<Config> {
+    match fs::read(app_dir.join(CONFIG)) {
+        Ok(b) => Ok(serde_json::from_slice(&b).unwrap_or_default()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Config::default()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Relit, modifie et réécrit les réglages (une seule modification à la fois).
 fn update_config(app_dir: &Path, f: impl FnOnce(&mut Config)) -> Result<Config, String> {
     let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut c = load_config(app_dir);
+    // illisible : ne pas remplacer les réglages par ceux d'origine (sauvegardes arrêtées en silence)
+    let mut c = read_config(app_dir).map_err(|e| format!("Impossible de lire les réglages de sauvegarde : {e}"))?;
     f(&mut c);
     if c.origin.is_empty() {
         c.origin = format!("{:x}-{:x}", now_ms(), std::process::id());
@@ -1039,7 +1049,8 @@ fn differs(a: &Note, b: &Note) -> bool {
 /// Notes de la sauvegarde à ajouter, et anciennes versions de notes modifiées.
 /// Les notes d'un projet sauvegardé dont le fichier existe encore ne manquent pas, ni celles
 /// de la corbeille (on les restaure de là).
-fn compare<'a>(saved: &'a Data, now: &Data, w: &Witness) -> (Vec<&'a Note>, Vec<&'a Note>) {
+/// `here` : fichiers de ces notes encore sur le disque (`on_disk`).
+fn compare<'a>(saved: &'a Data, now: &Data, here: &HashSet<String>) -> (Vec<&'a Note>, Vec<&'a Note>) {
     let by_id: HashMap<u64, &Note> = now.notes.iter().map(|n| (n.id, n)).collect();
     let trash: HashSet<u64> = now.trash.iter().map(|n| n.id).collect();
     let paths: HashSet<&str> = now.notes.iter().filter_map(|n| n.path.as_deref()).collect();
@@ -1051,7 +1062,7 @@ fn compare<'a>(saved: &'a Data, now: &Data, w: &Witness) -> (Vec<&'a Note>, Vec<
             }
             continue;
         }
-        let linked = n.path.as_deref().is_some_and(|p| paths.contains(p) || (w.projects.iter().any(|q| is_under(Path::new(p), Path::new(&q.path))) && Path::new(p).exists()));
+        let linked = n.path.as_deref().is_some_and(|p| paths.contains(p) || here.contains(p));
         if !trash.contains(&n.id) && !linked {
             missing.push(n);
         }
@@ -1059,13 +1070,21 @@ fn compare<'a>(saved: &'a Data, now: &Data, w: &Witness) -> (Vec<&'a Note>, Vec<
     (missing, changed)
 }
 
+/// Fichiers des notes de projets sauvegardés qui existent encore ; à chercher sans tenir le
+/// verrou des notes (un lecteur réseau débranché met longtemps à répondre).
+fn on_disk(saved: &Data, w: &Witness) -> HashSet<String> {
+    let in_project = |p: &&String| w.projects.iter().any(|q| is_under(Path::new(p), Path::new(&q.path)));
+    saved.notes.iter().filter_map(|n| n.path.as_ref()).filter(in_project).filter(|p| Path::new(p).exists()).cloned().collect()
+}
+
 pub fn preview(store: &Mutex<Store>, path: &Path) -> Result<Preview, String> {
     let mut zip = open_zip(path)?;
     let w = witness(&mut zip)?;
     check_archive(&mut zip, path)?;
     let saved = read_data(&mut zip)?;
+    let here = on_disk(&saved, &w);
     let store = store.lock().unwrap_or_else(|e| e.into_inner());
-    let (missing, changed) = compare(&saved, &store.data, &w);
+    let (missing, changed) = compare(&saved, &store.data, &here);
     let info = |v: Vec<&Note>| v.into_iter().map(|n| NoteInfo { title: n.title.clone(), updated: n.updated, sealed: n.sealed.is_some() }).collect();
     Ok(Preview {
         path: path.to_string_lossy().into_owned(),
@@ -1249,20 +1268,25 @@ pub fn restore(store: &Mutex<Store>, req: &Request, tz: i64, send: &mut dyn FnMu
 
     // 2. projets, chacun dans un nouveau dossier
     let mut cleanup = Cleanup(Vec::new());
+    // (dossier d'origine qui n'existe plus, nouveau dossier)
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     let chosen: Vec<&SavedProject> = w.projects.iter().filter(|p| req.projects.contains(&p.dir)).collect();
     t.phase("projects", chosen.iter().map(|p| p.bytes).sum());
     for p in chosen {
+        let from = PathBuf::from(&p.path);
+        let gone = !from.exists();
         let dir = project::new_project_dir(req.parent.as_deref().filter(|d| !d.is_empty()).map(Path::new), &p.name)?;
         cleanup.0.push(dir.clone());
         extract(&mut zip, &under(&format!("projets/{}/", p.dir)), &dir, tz, &mut t)?;
         report.projects.push(dir.to_string_lossy().into_owned());
-        moved.push((PathBuf::from(&p.path), dir));
+        if gone {
+            moved.push((from, dir));
+        }
     }
     // un projet dont le dossier d'origine n'existe plus : ses notes suivent le nouveau dossier
     let new_place = |p: &str| -> Option<PathBuf> {
         let p = Path::new(p);
-        let (from, to) = moved.iter().find(|(from, _)| is_under(p, from) && !from.exists())?;
+        let (from, to) = moved.iter().find(|(from, _)| is_under(p, from))?;
         let rel = p.components().skip(from.components().count());
         Some(to.join(rel.collect::<PathBuf>())).filter(|n| n.exists())
     };
@@ -1272,8 +1296,9 @@ pub fn restore(store: &Mutex<Store>, req: &Request, tz: i64, send: &mut dyn FnMu
         let (mut picked, copies): (Vec<(u64, Note)>, usize) = if replace {
             (saved.notes.iter().chain(&saved.trash).map(|n| (n.id, n.clone())).collect(), 0)
         } else {
+            let here = on_disk(&saved, &w);
             let store = lock();
-            let (missing, changed) = compare(&saved, &store.data, &w);
+            let (missing, changed) = compare(&saved, &store.data, &here);
             // les notes d'un projet qu'on vient de restaurer sont déjà dans son dossier
             let mut v: Vec<(u64, Note)> =
                 missing.into_iter().filter(|n| n.path.as_deref().is_none_or(|p| new_place(p).is_none())).map(|n| (n.id, n.clone())).collect();
@@ -1333,7 +1358,7 @@ pub fn restore(store: &Mutex<Store>, req: &Request, tz: i64, send: &mut dyn FnMu
             let trash = notes.split_off(count);
             report.added = notes.len();
             for p in saved.settings.projects.iter_mut().chain(saved.settings.project.as_mut()) {
-                if let Some(n) = moved.iter().find(|(from, _)| is_under(Path::new(p), from) && !from.exists()) {
+                if let Some(n) = moved.iter().find(|(from, _)| is_under(Path::new(p), from)) {
                     *p = n.1.to_string_lossy().into_owned();
                 }
             }
@@ -1819,6 +1844,19 @@ mod tests {
         let (a, b) = (fs::metadata(new.join("Idées.md")).unwrap(), fs::metadata(projet.join("Idées.md")).unwrap());
         assert!((mtime(&a) - mtime(&b)).abs() < 2500, "date du fichier gardée");
         assert!(!fs::read_dir(&app).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(STAGE)));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn reglages_illisibles() {
+        let t = tmp("reglages");
+        update_config(&t.0, |c| c.dir = "/dossier".into()).unwrap();
+        // fichier présent mais illisible (antivirus, disque…) : ses réglages ne sont pas remplacés
+        let f = t.0.join(CONFIG);
+        fs::remove_file(&f).unwrap();
+        std::os::unix::fs::symlink(&f, &f).unwrap();
+        assert!(update_config(&t.0, |c| c.enabled = true).is_err());
+        assert!(fs::symlink_metadata(&f).unwrap().file_type().is_symlink());
     }
 
     #[test]
