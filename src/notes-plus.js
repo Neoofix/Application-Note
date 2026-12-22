@@ -408,7 +408,8 @@ function clearHighlights() {
 const NEAR_MIN = 60;
 const near = { lists: new Map(), lines: null, top: 0, queued: false };
 function nearHighlight(name, ranges) {
-  if (ranges.length > NEAR_MIN) { near.lists.set(name, ranges); near.lines = null; nearShow(name); return; }
+  near.lines = null; // jamais les lignes d'une ancienne note (verrouillée, peut-être)
+  if (ranges.length > NEAR_MIN) { near.lists.set(name, ranges); nearShow(name); return; }
   near.lists.delete(name);
   if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges)); else CSS.highlights.delete(name);
 }
