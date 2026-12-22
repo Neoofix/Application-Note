@@ -12,13 +12,13 @@
 .imp-ic svg.ic { width: 17px; height: 17px; }
 .imp-body { display: flex; flex-direction: column; gap: 10px; }
 .imp-body .cl-sec { margin-top: 2px; }
+.imp-body .obsidian { display: flex; flex-direction: column; gap: 12px; }
 
 .imp-steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: etape; font-size: 13.5px; line-height: 1.5; }
 .imp-steps li { display: flex; gap: 10px; counter-increment: etape; }
 .imp-steps li::before { content: counter(etape); flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--accent-text); font-size: 12px; font-weight: 700; }
 .imp-link { align-self: flex-start; }
-.imp-drop { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 14px; border: 1.5px dashed var(--line-2); border-radius: 14px; transition: border-color .15s var(--ease); }
-.importer.over .imp-drop { border-color: var(--accent); }
+.imp-drop { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 14px; border: 1.5px dashed var(--line-2); border-radius: 14px; }
 .imp-drop-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent-text); }
 .imp-drop-ic svg.ic { width: 19px; height: 19px; }
 .imp-drop-text { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }

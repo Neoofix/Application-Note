@@ -203,11 +203,11 @@ function impPreview(body, app) {
     ${imp.notice ? `<div class="imp-notice">${svg("info")}<span></span></div>` : ""}
     <div class="cl-sec">Aperçu · ${app.name}</div>
     <div class="imp-facts">${facts.map(([i, t]) => `<span>${svg(i)}<b>${t}</b></span>`).join("")}${p.size ? `<span class="muted">${obSize(p.size)}</span>` : ""}</div>
-    ${p.groups.length > 1 ? `<ul class="imp-groups">${groups.map(() => "<li><span></span><small></small></li>").join("")}${p.groups.length > groups.length ? `<li class="muted">et ${p.groups.length - groups.length} de plus…</li>` : ""}</ul>` : ""}
     ${p.lost.length || p.refused ? `<div class="imp-lost"><b>Ce qui ne sera pas repris</b><ul>${p.lost.map(() => "<li></li>").join("")}${p.refused ? `<li>${impCount(p.refused, "fichier illisible ou refusé", "fichiers illisibles ou refusés")}.</li>` : ""}</ul></div>` : ""}
     <label class="imp-name"><span>Nom du projet</span><input type="text" maxlength="80" spellcheck="false" autocomplete="off"></label>
-    <small class="muted">Nouveau dossier dans Documents › Projets Notes. S'il existe déjà, un numéro est ajouté : rien n'est jamais écrasé.</small>
-    <div class="imp-btns"><button class="btn primary imp-go">${svg("download")}<span>Importer ${impCount(p.notes, "note", "notes")}</span></button><button class="btn ghost imp-back">Choisir autre chose</button></div>`;
+    <small>Nouveau dossier dans Documents › Projets Notes. S'il existe déjà, un numéro est ajouté : rien n'est jamais écrasé.</small>
+    <div class="imp-btns"><button class="btn primary imp-go">${svg("download")}<span>Importer ${impCount(p.notes, "note", "notes")}</span></button><button class="btn ghost imp-back">Choisir autre chose</button></div>
+    ${p.groups.length > 1 ? `<ul class="imp-groups">${groups.map(() => "<li><span></span><small></small></li>").join("")}${p.groups.length > groups.length ? `<li class="muted">et ${p.groups.length - groups.length} de plus…</li>` : ""}</ul>` : ""}`;
   if (imp.notice) body.querySelector(".imp-notice span").textContent = imp.notice;
   body.querySelectorAll(".imp-groups li:not(.muted)").forEach((li, i) => {
     li.children[0].textContent = groups[i].name;
@@ -268,13 +268,12 @@ function impDone(body) {
 // le Rust n'envoie les fichiers ici que si l'onglet est visible (sinon ils s'ouvrent comme d'habitude)
 listen("tauri://drag-enter", () => {
   const on = impVisible();
-  if (on) imp.box.classList.add("over");
+  const label = el.drop.querySelector("span");
+  if (on !== !!imp.dropOn && label) label.textContent = on ? "Dépose ton export pour l'importer" : "Dépose un fichier pour l'ouvrir";
   if (on || imp.dropOn) invoke("import_drop_mode", { on }).catch(() => {});
   imp.dropOn = on;
 });
-listen("tauri://drag-leave", () => imp.box?.classList.remove("over"));
 listen("import-dropped", async (e) => {
-  imp.box?.classList.remove("over");
   const paths = e.payload || [];
   if (!paths.length || !impVisible()) return;
   if (impBusy() || ob.copying) { toast("Attends la fin de l'import en cours, ou annule-le.", "info"); return; }
