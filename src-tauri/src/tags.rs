@@ -108,6 +108,8 @@ fn scan_segs(segs: &[(&str, bool)], markdown: bool) -> Vec<(usize, usize, usize)
         let skip = match rest.as_bytes()[0] {
             b'h' => md::verbatim_len(rest),
             b'$' | b'%' if markdown => md::verbatim_len(rest),
+            // « \$ » : un simple dollar, pas le début d'une formule
+            b'\\' if markdown => rest[1..].starts_with(['$', '%', '\\']).then_some(2),
             b'`' => {
                 let n = rest.bytes().take_while(|&b| b == b'`').count();
                 Some(rest[n..].find(&rest[..n]).map_or(n, |e| e + 2 * n))
@@ -990,21 +992,17 @@ fn plan_file(path: &Path, hint: Option<bool>, ch: &Change) -> Result<Planned, St
 pub fn replace(db: &Mutex<Store>, root: Option<&Path>, ch: &Change, dry: bool) -> Outcome {
     let mut out = Outcome::default();
     let mut undo = Undo::default();
-    let mut known: HashSet<PathBuf> = HashSet::new();
     let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    // notes concernées et fichiers liés, cherchés sans tenir le verrou (disque lent)
+    let ids: Vec<u64> = note_tags(db, None).iter().filter(|n| n.occ.iter().any(|o| ch.apply(&o.name).is_some())).map(|n| n.id).collect();
+    let linked: Vec<PathBuf> = grab(db).data.notes.iter().filter_map(|n| n.path.as_ref().map(PathBuf::from)).collect();
+    let known: HashSet<PathBuf> = if root.is_some() { linked.iter().map(|p| real(p)).collect() } else { HashSet::new() };
     // les notes d'abord, sous le verrou : l'interface ne peut pas enregistrer l'ancien texte pendant ce temps
     {
         let mut store = grab(db);
-        let ids: Vec<u64> = store.data.notes.iter().map(|n| n.id).collect();
         for id in ids {
-            let Some(n) = store.data.notes.iter().find(|n| n.id == id) else { continue };
+            let Some(n) = store.data.notes.iter().find(|n| n.id == id && note_ok(n)) else { continue };
             let path = n.path.as_ref().map(PathBuf::from);
-            if let Some(p) = &path {
-                known.insert(real(p));
-            }
-            if !note_ok(n) {
-                continue;
-            }
             let markdown = note_md(n);
             let label = path.as_ref().map_or_else(|| n.title.clone(), |p| p.to_string_lossy().into_owned());
             if let Some(p) = path.filter(|p| p.is_file()) {
@@ -1272,6 +1270,67 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("Sous dossier/b.txt")).unwrap(), "autre chose\r\n");
         assert!(text(free).contains("#Tag") && text(linked).contains("#tag"));
         assert!(undo(&db).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Textes au hasard : renommer puis revenir redonne le même fichier ; supprimer ne touche rien d'autre.
+    #[test]
+    fn textes_au_hasard() {
+        const PIECES: [&str; 40] = [
+            "#tag", "#tag", "#TAG", "#tag/x", "#autre", " ", " ", " ", "é", "mot", "**", "*", "_", "`", "\\", "$", "\\$", "%%", "[", "]", "(", ")", "| ", " |", "\n", "\n", "\r\n", "- ", "> ", "# ",
+            "[[Note]]", "https://a.fr/#tag", "```\n", "🙂", ",", ".", "$x$", "☐ ", "[COULEUR:#ff0000]", "[/COULEUR]",
+        ];
+        let mut seed = 0xD1B5_4A32_D192_ED03_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let (mut done, mut refused) = (0, 0);
+        for _ in 0..6000 {
+            let head = if next(4) == 0 { ["---\ntags: [tag, autre]\n---\n", "---\r\ntags:\r\n  - tag\r\n  - \"été\"\r\n---\r\n", "---\ntag: tag, autre # tag\n---\n"][next(3)] } else { "" };
+            let text = head.to_string() + &(0..1 + next(14)).map(|_| PIECES[next(PIECES.len())]).collect::<String>();
+            let markdown = next(2) == 0;
+            match rewrite(&text, markdown, &ch(&["tag"], Some("zz-neuf"))) {
+                Err(_) => refused += 1,
+                Ok(None) => {}
+                Ok(Some((new, n))) => {
+                    done += 1;
+                    // le nom seul a changé, autant de fois que compté
+                    assert_eq!(new.matches("zz-neuf").count(), n, "{text:?} -> {new:?}");
+                    let low = |t: &str| t.to_lowercase().replace('\\', ""); // « \\- » dans un sous-tag s'écrit « - »
+                    assert_eq!(low(&new.replace("zz-neuf", "tag")), low(&text), "{new:?}");
+                    let (back, _) = rewrite(&new, markdown, &ch(&["zz-neuf"], Some("tag"))).unwrap().unwrap();
+                    assert_eq!(low(&back), low(&text));
+                }
+            }
+            if let Ok(Some((new, _))) = rewrite(&text, markdown, &Change::new(&["tag".into()], None, true, false).unwrap()) {
+                assert!(occ_text(&new, markdown).iter().all(|o| !is_or_under(&key(&o.name), "tag")), "{text:?} -> {new:?}");
+                let words = |t: &str| t.matches(['[', '`', '$', '%']).count();
+                assert_eq!(words(new.trim_start_matches("---")), words(text.trim_start_matches("---")), "{text:?} -> {new:?}");
+            }
+        }
+        assert!(done > 2000 && refused < done / 10, "{done} changés, {refused} refusés");
+    }
+
+    /// Des fichiers lents à lire (lecteur réseau) ne figent pas l'appli : le verrou n'est tenu que
+    /// pour les notes à réécrire.
+    #[test]
+    fn renommer_ne_bloque_pas_les_notes() {
+        let d = tmp("verrou");
+        fs::write(d.join("a.md"), "sans tag\n").unwrap();
+        let mut store = Store::load(d.join("appli"));
+        store.open_file(&d.join("a.md")).unwrap();
+        let db = Mutex::new(store);
+        std::thread::scope(|s| {
+            // la lecture d'un fichier attend ce verrou : elle dure tant qu'il est pris
+            let slow = grab(&CACHE);
+            s.spawn(|| replace(&db, None, &ch(&["tag"], Some("neuf")), false));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(db.try_lock().is_ok());
+            drop(slow);
+        });
         let _ = fs::remove_dir_all(&d);
     }
 

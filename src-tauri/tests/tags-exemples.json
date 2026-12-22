@@ -61,5 +61,8 @@
   {"md": false, "texte": "[IMAGE:images/a #non.png]", "tags": []},
   {"md": false, "texte": "tags: [non]\n```\n#jamais fermé", "tags": ["jamais"]},
   {"md": true, "texte": "- [/] en cours #encours\n- [x] fini #fini", "tags": ["encours", "fini"]},
-  {"md": false, "texte": "◐ #encours et #autre", "tags": ["encours", "autre"]}
+  {"md": false, "texte": "◐ #encours et #autre", "tags": ["encours", "autre"]},
+  {"md": true, "texte": "\\$5 pour #oui et 10$, \\$x\\$ #aussi", "tags": ["oui", "aussi"]},
+  {"md": true, "texte": "\\%%pas caché #oui%% et %%#non%%", "tags": ["oui"]},
+  {"md": true, "texte": "\\\\$x #non$ mais #oui", "tags": ["oui"]}
 ]

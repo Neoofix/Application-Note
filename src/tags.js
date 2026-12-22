@@ -66,6 +66,7 @@ function tagScan(segs, markdown) {
     const c = s[i];
     let skip = 0;
     if (c === "h" || (markdown && (c === "$" || c === "%"))) skip = tagVerbatim(s, i);
+    else if (c === "\\" && markdown && /[$%\\]/.test(s[i + 1] || "")) skip = 2; // « \$ » : pas une formule
     else if (c === "`") {
       let n = 1;
       while (s[i + n] === "`") n++;

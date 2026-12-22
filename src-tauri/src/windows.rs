@@ -20,6 +20,7 @@ pub const EXTENSIONS: &[&str] = &[
     "html", "htm", "vue", "svelte", "py", "rs", "java", "kt", "c", "cpp", "h", "hpp", "cs", "go",
     "php", "rb", "lua", "swift", "dart", "bat", "cmd", "ps1", "sh", "sql", "srt", "nfo",
     "properties", "env", "rtf", "docx", "docm", "doc", "xlsx", "xlsm", "xls", "pptx", "pptm",
+    "notes-verrou",
 ];
 
 /// Fichier temporaire ouvert pour afficher le choix de l'application par défaut :
