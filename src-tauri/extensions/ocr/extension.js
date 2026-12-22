@@ -109,6 +109,7 @@ const lue = (i) => index[i.path] && index[i.path].d === i.stamp;
 
 /** Une note vient d'être verrouillée : le texte de ses images disparaît de l'index, tous projets compris. */
 async function oublierVerrouillees() {
+  if (vue) { vue.texte.value = ""; vue.zone.hidden = true; } // le texte lu venait peut-être d'une de ses images
   if (travail) travail.stop = travail.oublier = true;
   const racines = new Set([...Object.values(index).map((e) => e.r), notes.project.root() || ""]);
   try {

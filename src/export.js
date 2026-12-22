@@ -24,8 +24,8 @@ function pdfOptions() {
 function dateLongue(d = new Date()) {
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 }
-/** Chaîne pour une propriété `content` CSS. */
-const cssString = (s) => `"${String(s).replace(/[\\"]/g, "\\$&").replace(/[\r\n]+/g, " ")}"`;
+/** Texte entre guillemets dans une règle CSS. « < » est codé : « </style> » dans un titre fermerait la feuille. */
+const cssString = (s) => `"${String(s).replace(/[\\"]/g, "\\$&").replace(/[\r\n\f]+/g, " ").replace(/</g, "\\3c ")}"`;
 
 /* ---------- titres d'une note (pour le sommaire) ---------- */
 /** Niveau de titre d'un bloc (1 à 4), ou 0 : ligne en gras et en grande taille (titres de Notes : 32/26/22/18). */
@@ -65,7 +65,9 @@ function exportBody(n, { prefix = "t", wiki = () => null, rendus = true } = {}) 
     d.replaceWith(h);
   });
   box.querySelectorAll('a[href^="wiki:"]').forEach((a) => {
-    const name = decodeURIComponent(a.getAttribute("href").slice(5)).split("#")[0].trim();
+    let name = a.getAttribute("href").slice(5);
+    try { name = decodeURIComponent(name); } catch { /* « % » dans le nom d'une note (« Remise 50 % ») : gardé tel quel */ }
+    name = name.split("#")[0].trim();
     const href = wiki(name);
     if (href) { a.setAttribute("href", href); a.classList.add("wiki"); return; }
     const u = document.createElement("u");

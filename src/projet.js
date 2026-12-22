@@ -584,8 +584,19 @@ async function openNoteQuiet(n) {
   await selectNote(n.id, false);
   markTree();
 }
+/** Fichiers que Windows, macOS ou Linux lancent au lieu de les ouvrir : jamais d'un simple clic dans l'arbre. */
+const PROGRAM_EXT = /^(exe|msi|msix|appx|com|scr|pif|cpl|msc|lnk|url|jar|gadget|application|appref-ms|app|dmg|pkg|command|appimage|deb|rpm|desktop)$/i;
 async function openTreeFile(path) {
   const ext = extOf(path);
+  if (PROGRAM_EXT.test(ext)) {
+    const res = await modal({
+      title: `Lancer « ${fileName(path)} » ?`,
+      text: "Ce fichier est un programme (ou un raccourci), pas une note. Ne le lance que si tu sais d'où il vient.",
+      actions: [{ label: "Annuler", kind: "ghost", value: false, primary: true }, { label: "Lancer", kind: "danger", value: true }],
+    });
+    if (res.value) invoke("open_external", { path }).catch((e) => toast(String(e), "error"));
+    return;
+  }
   if (BINARY_EXT.has(ext)) { invoke("open_external", { path }).catch((e) => toast(String(e), "error")); return; }
   await flush();
   try { await openNoteQuiet(await invoke("open_path_cmd", { path })); } catch (e) {

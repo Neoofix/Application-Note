@@ -34,7 +34,8 @@ const ide = (() => {
 
 /** Langages que Notes sait lancer (ou ouvrir, pour le HTML). */
 const RUNNABLE = new Set(["py", "pyw", "js", "mjs", "cjs", "ts", "mts", "c", "cpp", "cc", "cxx", "cs", "java", "go", "rs", "php", "rb", "lua", "dart", "sh", "bat", "cmd", "ps1", "html", "htm", "pl", "r", "jl", "zig", "groovy", "swift", "vbs"]);
-const isRunnable = (n) => !!n && RUNNABLE.has(noteExt(n));
+// note verrouillée : jamais (le programme lancé serait écrit en clair sur le disque)
+const isRunnable = (n) => !!n && !n.sealed && RUNNABLE.has(noteExt(n));
 
 function showConsole(show = true) {
   con.wanted = show;
@@ -291,6 +292,7 @@ function remember(info) {
 async function runCode(fenetre = false) {
   const n = active();
   if (!n || !isPlainNote(n) || el.sheet.hidden || customEditorShown()) return;
+  if (n.sealed) { toast("Une note verrouillée ne peut pas être lancée : son code serait écrit en clair sur le disque. Retire d'abord le verrou.", "info"); return; }
   if (!isRunnable(n)) { toast(`Notes ne sait pas lancer les fichiers ${noteLang(n).name}.`, "info"); return; }
   if (con.installing) { toast("Attends la fin de l'installation en cours.", "info"); return; }
   await flush();

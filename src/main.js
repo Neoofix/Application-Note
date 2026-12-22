@@ -428,7 +428,8 @@ function buildCard(n) {
   li.dataset.id = n.id;
   li.innerHTML = '<div class="c-title"></div><div class="c-prev"></div><div class="c-foot"><span class="c-date"></span></div>';
   fillCard(li, n);
-  li.addEventListener("click", () => selectNote(n.id));
+  const id = n.id; // pas la note elle-même : son contenu resterait en mémoire après un verrouillage
+  li.addEventListener("click", () => selectNote(id));
   return li;
 }
 function fillCard(li, n) {
@@ -444,7 +445,7 @@ function fillCard(li, n) {
     badge = document.createElement("span");
     badge.className = "c-file";
     foot.appendChild(badge);
-  } else if (!ext && badge) badge.remove();
+  } else if (!ext && badge) { badge.remove(); badge = null; }
   if (badge) {
     badge.innerHTML = svg(n.path || OFFICE[ext] ? "fileText" : "code") + esc(ext.toUpperCase().slice(0, 5));
     badge.classList.toggle("unsaved", !n.path);

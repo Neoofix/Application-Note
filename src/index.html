@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Aucun « onerror= », « onclick= »… écrit dans la page n'est exécuté : un texte mal échappé ne peut pas lancer de code -->
+  <meta http-equiv="Content-Security-Policy" content="script-src-attr 'none'; object-src 'none'; base-uri 'self'">
   <title>Notes</title>
   <link rel="icon" href="assets/logo.png">
   <link rel="stylesheet" href="style.css">
