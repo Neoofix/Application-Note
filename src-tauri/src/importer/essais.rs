@@ -411,3 +411,41 @@ fn fichiers_et_dossiers() {
     // l'original n'a pas bougé
     assert!(lab.dir.join("Mes notes/latin.txt").exists());
 }
+
+/// Gros volumes : `NOTES_IMPORT_MO=500 cargo test --release gros_volumes -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn gros_volumes() {
+    let lab = Lab::new("gros");
+    let mo: usize = std::env::var("NOTES_IMPORT_MO").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
+    let mem = || fs::read_to_string("/proc/self/status").unwrap_or_default().lines().find(|l| l.starts_with("VmHWM")).unwrap_or("").to_string();
+    let p = lab.dir.join("Gros.enex");
+    {
+        let mut w = std::io::BufWriter::new(fs::File::create(&p).unwrap());
+        w.write_all(b"<?xml version=\"1.0\"?><en-export>").unwrap();
+        for i in 0..mo {
+            let mut img = png((i % 251) as u8);
+            img.extend((0..740_000u32).map(|k| (k.wrapping_mul(2_654_435_761).wrapping_add(i as u32) >> 24) as u8));
+            write!(w, "<note><title>Note {i}</title><content><![CDATA[<en-note><div>Texte {i}</div><en-media type=\"image/png\" hash=\"{}\"/></en-note>]]></content><resource><data encoding=\"base64\">{}</data><mime>image/png</mime></resource></note>", hex(&img), b64(&img)).unwrap();
+        }
+        w.write_all(b"</en-export>").unwrap();
+    }
+    let t = Instant::now();
+    lab.look(App::Evernote, &[p.clone()]);
+    println!("enex {} Mo : aperçu {:?}, {}", fs::metadata(&p).unwrap().len() >> 20, t.elapsed(), mem());
+    let t = Instant::now();
+    let (r, _) = lab.go(App::Evernote, &[p], "Gros").unwrap();
+    println!("import {:?}, {} notes, {} images, {}", t.elapsed(), r.notes, r.images, mem());
+    let files: Vec<(String, Vec<u8>)> = (0..10_000)
+        .map(|i| {
+            let id = format!("{:032x}", 0x1234_5678_9abc_def0_0000u128 + i);
+            let next = format!("{:032x}", 0x1234_5678_9abc_def0_0000u128 + (i + 1) % 10_000);
+            (format!("Espace/Page {i}/Page {i} {id}.md"), format!("# Page {i}\n\n[suivante](../Page%20{}/Page%20{}%20{next}.md)\n\n{}", (i + 1) % 10_000, (i + 1) % 10_000, "Du texte *en italique* et **gras**.\n".repeat(40)).into_bytes())
+        })
+        .collect();
+    let z = lab.zip("n.zip", &files.iter().map(|(n, b)| (n.as_str(), &b[..])).collect::<Vec<_>>());
+    let t = Instant::now();
+    let (r, proj) = lab.go(App::Notion, &[z], "Notion").unwrap();
+    println!("notion 10 000 pages : {:?}, {} avertissements, {}", t.elapsed(), r.warning_count, mem());
+    assert!(proj.read("Espace/Page 5/Page 5.md").starts_with("[[Page 6|suivante]]"));
+}

@@ -69,6 +69,8 @@ struct Book {
     pages: Vec<Page>,
     by_base: HashMap<String, usize>,
     by_id: HashMap<String, usize>,
+    /// Dossier d'origine (minuscules) -> ses pages.
+    by_dir: HashMap<String, Vec<usize>>,
     /// Pièces jointes (tout le reste).
     others: Vec<usize>,
 }
@@ -79,7 +81,7 @@ fn base_of(path: &str) -> String {
 }
 
 fn book(src: &mut Source) -> Result<Book, String> {
-    let mut b = Book { pages: Vec::new(), by_base: HashMap::new(), by_id: HashMap::new(), others: Vec::new() };
+    let mut b = Book { pages: Vec::new(), by_base: HashMap::new(), by_id: HashMap::new(), by_dir: HashMap::new(), others: Vec::new() };
     let has_md = src.entries.iter().any(|e| e.ext() == "md");
     let dirs: HashSet<String> = src.entries.iter().flat_map(|e| {
         let d = e.dir().to_lowercase();
@@ -112,6 +114,7 @@ fn book(src: &mut Source) -> Result<Book, String> {
             None => {
                 let k = b.pages.len();
                 b.by_base.insert(base.clone(), k);
+                b.by_dir.entry(e.dir().to_lowercase()).or_default().push(k);
                 b.pages.push(Page { title: clean.trim().to_string(), base, dir: e.dir().to_string(), ..Default::default() });
                 k
             }
@@ -186,10 +189,9 @@ fn dest_dir(b: &Book, memo: &mut HashMap<String, String>, dir: &str) -> String {
     let clean = strip_id(name).0;
     // page qui porte ce nom : même chemin, ou (exports récents : dossier sans identifiant) seule page voisine de ce titre
     let page = b.by_base.get(&key).copied().or_else(|| {
-        let mut same = (0..b.pages.len()).filter(|&k| {
-            let p = &b.pages[k];
-            p.dir.eq_ignore_ascii_case(parent) && strip_id(p.base.rsplit('/').next().unwrap_or("")).0 == clean.to_lowercase()
-        });
+        let clean = clean.to_lowercase();
+        let near = b.by_dir.get(&parent.to_lowercase()).map(Vec::as_slice).unwrap_or(&[]);
+        let mut same = near.iter().copied().filter(|&k| strip_id(b.pages[k].base.rsplit('/').next().unwrap_or("")).0 == clean);
         same.next().filter(|_| same.next().is_none())
     });
     let name = match page {
@@ -414,7 +416,9 @@ impl Ctx<'_, '_, '_> {
         }
         // pages des lignes, retrouvées par leur titre (sauf si deux lignes ont le même)
         let mut pages: HashMap<&str, Option<&str>> = HashMap::new();
-        for p in self.book.pages.iter().filter(|p| p.dir.to_lowercase() == base || p.dir.to_lowercase() == strip_dir_id(base)) {
+        let short = strip_dir_id(base);
+        let dirs = if short == base { vec![base] } else { vec![base, short.as_str()] };
+        for p in dirs.into_iter().filter_map(|d| self.book.by_dir.get(d)).flatten().map(|&k| &self.book.pages[k]) {
             pages.entry(p.title.as_str()).and_modify(|x| *x = None).or_insert(Some(&p.stem));
         }
         let pages: HashMap<String, Option<String>> = pages.into_iter().map(|(k, v)| (k.to_string(), v.map(str::to_string))).collect();
