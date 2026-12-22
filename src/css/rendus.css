@@ -1,1 +1,62 @@
-/* Rendu des diagrammes Mermaid et des formules LaTeX dans les notes Markdown. */
+/* Rendu des schémas Mermaid et des formules LaTeX dans les notes Markdown (rendus.js).
+   Le rendu (.rd-view, contenu dans un shadow DOM) est posé à la fin de la ligne d'origine, dont le
+   texte est seulement caché : rien n'est déplacé dans la note. */
+.toolbar:not(.md) .only-md { display: none; }
+/* petite fenêtre : la barre Markdown tient encore sur une ligne */
+@media (max-width: 900px) {
+  .toolbar.md .tb:not(#btnMd) { width: 28px; padding: 0 4px; min-width: 0; }
+  .toolbar.md .group + .group { margin-left: 2px; padding-left: 3px; }
+}
+
+/* texte d'origine caché : la première ligne (le texte nu) à une taille nulle, le reste retiré */
+.editor .rd-on::first-line { font-size: 0; line-height: 0; }
+.editor .rd-on > :not(.rd-view) { display: none; }
+.editor .rd-hide { display: none; }
+.editor .rd-view { display: inline-flex; width: 100%; vertical-align: baseline; user-select: text; cursor: text; }
+/* un schéma ou une formule centrée : plus de cadre de bloc de code */
+.editor [data-src].rd-on:is([data-src="md:code:mermaid"], [data-src="md:math"]) { padding: 0; margin: .5em 0; border: 0; line-height: 1.5; font-size: inherit; }
+.editor [data-src="md:code:mermaid"].rd-on .rd-view { cursor: default; }
+
+/* aperçu en direct pendant la modification */
+.rd-live { position: absolute; z-index: 6; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.rd-live[hidden] { display: none; }
+.rd-live-body { max-height: min(46vh, 420px); overflow: auto; transition: opacity .15s; }
+.rd-live.stale .rd-live-body { opacity: .4; }
+.rd-live.empty .rd-live-body { display: none; }
+.rd-live-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.rd-live.empty .rd-live-foot { margin-top: 0; }
+.rd-live-msg { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.4; color: var(--danger); }
+.rd-live-foot .btn { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.rd-live-foot .btn[hidden] { display: none; }
+.rd-live.inline { width: auto; max-width: min(560px, 90%); padding: 6px 12px; pointer-events: none; }
+.rd-live.inline .rd-live-foot { margin: 0; }
+.rd-live.inline .rd-live-foot .btn { display: none; }
+
+/* schéma agrandi */
+.dialog.rd-zoom-box { width: min(1200px, 96vw); max-width: none; height: min(860px, 92vh); max-height: none; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.rd-zoom-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rd-zoom-bar .btn { height: 30px; font-size: 12.5px; }
+.rd-zoom-bar .btn svg.ic { width: 15px; height: 15px; }
+.rd-zoom-val { width: auto; min-width: 52px; font-variant-numeric: tabular-nums; }
+.rd-zoom-view { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; cursor: grab; outline: 0; display: flex; padding: 12px; }
+.rd-zoom-view:active { cursor: grabbing; }
+.rd-zoom-view .rd-view { margin: auto; display: block; }
+
+/* fenêtre « Formule » */
+.dialog.rd-formula { width: min(620px, 100%); }
+.rd-formula h3 { display: flex; align-items: center; gap: 8px; }
+.rd-formula h3 svg.ic { color: var(--accent-text); }
+.rd-prev { display: grid; align-items: center; min-height: 84px; max-height: 30vh; overflow: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.rd-msg { min-height: 18px; margin: 4px 2px; font-size: 12.5px; color: var(--danger); }
+.rd-tex { width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; padding: 9px 11px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface-2); color: var(--text); font: 14px/1.5 var(--mono); outline: 0; }
+.rd-tex:focus { border-color: var(--accent); }
+.rd-syms { margin: 8px 0 12px; max-height: 32vh; overflow: auto; }
+.rd-sym-t { margin: 8px 0 4px; font-size: 12px; font-weight: 650; color: var(--muted); }
+.rd-sym-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.rd-sym-row button { min-width: 32px; height: 30px; padding: 0 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 15px/1 "Cambria Math", Cambria, "Times New Roman", serif; cursor: pointer; }
+.rd-sym-row button:hover, .rd-sym-row button:focus-visible { border-color: var(--accent); color: var(--accent-text); outline: 0; }
+
+/* fenêtre transparente : l'aperçu garde des couleurs opaques */
+html.notes-translucide .rd-live { --surface: var(--o-surface); --surface-2: var(--o-surface-2); --surface-3: var(--o-surface-3); }
+/* mode focus : les outils de l'aperçu restent, sans ombre */
+html.notes-focus .rd-live { box-shadow: none; }

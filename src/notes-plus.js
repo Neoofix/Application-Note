@@ -911,6 +911,7 @@ async function printNote(id = state.activeId) {
   if (!n) return;
   closeMenu();
   if (typeof loadNoteImages === "function") await loadNoteImages(n);
+  if (typeof prepareRendus === "function") await prepareRendus([n]);
   printNotePretty(n);
 }
 /** Fenêtre « Exporter » : formats, PDF soigné avec aperçu, copier pour Discord / en Markdown / en HTML (export.js). */

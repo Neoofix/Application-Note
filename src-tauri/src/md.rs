@@ -1140,6 +1140,25 @@ mod tests {
         assert_eq!(back[1].kind, Kind::P);
     }
 
+    /// Schémas et formules (rendus.js) : le fichier relu puis réécrit est identique, octet pour octet.
+    #[test]
+    fn schemas_et_formules_identiques() {
+        for src in [
+            "```mermaid\nflowchart TD\n  A[\"Début\"] --> B{Ça marche ?}\n\n  B -->|Oui| C[*x* _y_ \\\\ $z$]\n  %% note\n```\n",
+            "$$\n\\int_0^1 x_1 * x_2 \\, dx = \\frac{1}{3} \\\\\n$$\n",
+            "$$\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}$$\n",
+            "Soit $x_1 * y_2$, $\\{a\\}$ et $$\\sum_i x_i$$ fin.\n",
+            "- item $a_1 * b_1$\n- [ ] tâche $\\alpha$\n> $\\beta_*$\n",
+            "| $a_1$ | b |\n| --- | --- |\n| $\\pi * r^2$ | 2 |\n",
+            "Prix : $5 et $10, 5 $ et 10 $\n",
+            "```mermaid\n\n```\n",
+        ] {
+            for text in [src.to_string(), src.replace('\n', "\r\n")] {
+                assert_eq!(to_md_like(&from_md(&text), &text), text);
+            }
+        }
+    }
+
     #[test]
     fn espaces_hors_des_marqueurs() {
         let blocks = vec![Block { runs: vec![r("a"), Run { text: " gras ".into(), b: true, ..Default::default() }, r("b")], ..Default::default() }];
