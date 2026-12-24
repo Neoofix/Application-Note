@@ -639,6 +639,8 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
   fond annulable, index gardé dans `notes.storage` sans dépasser sa limite, évènement `lock`.
 - **Note du jour et modèles** : notes et blocs (`notes.notes`), fenêtres (`notes.ui.dialog`), modèles dans
   « Nouvelle note » (`notes.templates.addNote`), panneau, évènement `start`, fichiers du projet.
+- **Moyennes (notes scolaires)** : grande fenêtre à onglets (`notes.ui.dialog`), données complètes dans `notes.storage`
+  avec annulation, graphiques SVG, panneau, création d'une note avec des tableaux, export et reprise d'un fichier.
 - **draw.io** : éditeur de fichiers (`notes.editors`) dans une `<iframe>` avec `postMessage`, thème suivi,
   message hors connexion, export d'images (`notes.fs.writeBytes`).
 

@@ -48,6 +48,15 @@ pub const OFFICIAL: &[(&str, Files)] = &[
         ],
     ),
     (
+        "neoofix.moyennes",
+        &[
+            ("manifest.json", include_str!("../extensions/moyennes/manifest.json")),
+            ("extension.js", include_str!("../extensions/moyennes/extension.js")),
+            ("README.md", include_str!("../extensions/moyennes/README.md")),
+            ("icon.svg", include_str!("../extensions/moyennes/icon.svg")),
+        ],
+    ),
+    (
         "neoofix.excalidraw",
         &[
             ("manifest.json", include_str!("../extensions/excalidraw/manifest.json")),

@@ -1,0 +1,16 @@
+{
+  "id": "neoofix.moyennes",
+  "name": "Moyennes (notes scolaires)",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Tes notes d'école avec leur coefficient (0,5 compris), tes matières ou branches à choisir ou à créer, et toutes les moyennes calculées toutes seules : par matière, par période, à l'année et générale. Récapitulatif complet, graphiques, objectifs, simulation, bulletin et export Excel.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.7.0" },
+  "contributes": {
+    "settings": [
+      { "id": "barre", "type": "boolean", "label": "Afficher la moyenne générale en haut de la fenêtre", "description": "À côté de l'état d'enregistrement. Un clic ouvre le récapitulatif.", "default": false },
+      { "id": "decimales", "type": "choice", "label": "Chiffres après la virgule des moyennes", "description": "Pour l'affichage seulement. L'arrondi officiel se règle dans la fenêtre des moyennes, onglet Réglages.", "options": [{ "value": "1", "label": "Un (14,3)" }, { "value": "2", "label": "Deux (14,28)" }, { "value": "3", "label": "Trois (14,283)" }], "default": "2" }
+    ]
+  }
+}
