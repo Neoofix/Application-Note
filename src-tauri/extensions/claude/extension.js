@@ -862,6 +862,25 @@ async function menuCle() {
   else if (choix === "creer") notes.openUrl(URL_CLE);
 }
 
+/* ---------- pour les autres extensions ---------- */
+// Une autre extension peut faire envoyer une demande avec cette clé, sans jamais la recevoir.
+// Tu l'autorises une fois par lancement de Notes, puisque c'est ton crédit qui est utilisé.
+const autorisees = new Set();
+if (notes.share) notes.share.provide({
+  pret: () => !!cle(),
+  /** Réponse brute de l'API Messages (Response). Lève AbortError si tu refuses. */
+  async requete(corps, { signal, nom = "Une extension", beta = "" } = {}) {
+    if (!autorisees.has(nom)) {
+      if (!(await notes.ui.confirm(`« ${nom} » veut envoyer une demande à Claude avec ta clé API. Elle est prise sur le crédit de ton compte Anthropic.`, { ok: "Autoriser" }))) throw new DOMException("Refusé", "AbortError");
+      autorisees.add(nom);
+    }
+    if (signal && signal.aborted) throw new DOMException("Arrêté", "AbortError");
+    const headers = { "content-type": "application/json", "x-api-key": cle() || "", "anthropic-version": VERSION_API, "anthropic-dangerous-direct-browser-access": "true" };
+    if (beta) headers["anthropic-beta"] = beta;
+    return fetch(API, { method: "POST", headers, body: JSON.stringify(corps), signal });
+  },
+});
+
 /* ---------- claude.ai dans une fenêtre ---------- */
 async function ouvrirClaudeAi() {
   try {

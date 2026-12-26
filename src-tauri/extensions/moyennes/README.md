@@ -24,6 +24,25 @@
 - **Créer un bulletin dans Notes** : une note avec tous les tableaux, à exporter en PDF ou en Word.
 - **Exporter pour Excel** : un fichier `.csv` avec les moyennes et toutes les notes.
 
+## Plusieurs écoles
+
+- La première liste en haut de la fenêtre choisit l'école : **＋ Nouvelle école** en ajoute une (gymnase et conservatoire, par exemple), avec son propre barème, ses années, ses matières et ses notes.
+- Les écoles ne se mélangent jamais dans une moyenne. **Comparer mes écoles** les montre côte à côte.
+- Renommer, supprimer, ou ranger une année dans une autre école : onglet **Réglages**.
+
+## Importer un bulletin en photo (facultatif)
+
+1. **Importer un bulletin (photo)** : choisis des photos ou un PDF, colle une image, ou photographie le bulletin **depuis ton téléphone** (iPhone ou Android) avec un QR code.
+2. **Lire avec Claude** : l'IA d'Anthropic lit l'école, l'année, les matières, les notes et les coefficients.
+3. **Vérifie** à côté de la photo, corrige, décoche ce que tu ne veux pas, puis ajoute. Rien n'est enregistré avant, et **Annuler** retire tout d'un coup.
+
+Notes signale les lignes difficiles à lire, celles que tu as déjà, et les moyennes qui ne correspondent pas à celles du bulletin.
+Si le bulletin ne donne que des moyennes, chacune devient une note « Moyenne du bulletin ».
+
+Il faut une **clé API Anthropic**, payante à l'usage (quelques centimes par page) : celle de l'extension Claude, si tu l'as, ou une clé collée ici.
+Elle reste sur cet ordinateur et n'est pas mise dans les sauvegardes. Les photos et le nom de tes matières sont envoyés à Anthropic seulement
+quand tu cliques sur « Lire avec Claude », et peuvent y être gardés 30 jours. **Une IA peut se tromper : relis toujours.**
+
 ## La simulation
 
 - **Et si j'avais…** : essaie des notes sans rien enregistrer.
@@ -44,5 +63,5 @@ convertissent ainsi : 1 + 5 × points obtenus / total. **Chaque école a ses rè
 
 ## Tes données
 
-Tout reste sur cet ordinateur, dans les données des extensions de Notes (non chiffré). Désinstaller l'extension
+Tout reste sur cet ordinateur (sauf une photo que tu fais lire à Claude), dans les données des extensions de Notes (non chiffré). Désinstaller l'extension
 les efface : fais d'abord une copie avec **Réglages › Enregistrer dans un fichier**, qui sert aussi à changer d'ordinateur.
