@@ -1,0 +1,17 @@
+{
+  "id": "neoofix.fiches",
+  "name": "Fiches de révision",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Écris « question :: réponse » dans tes notes : chaque ligne devient une fiche à réviser. Notes te la repose juste avant que tu l'oublies, et te montre où tu en es branche par branche.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.8.0" },
+  "contributes": {
+    "settings": [
+      { "id": "neuves", "type": "number", "label": "Nouvelles fiches par jour", "description": "Les fiches déjà vues reviennent en plus, quand il le faut.", "default": 15, "min": 0, "max": 500 },
+      { "id": "souvenir", "type": "choice", "label": "Ce que tu veux retenir", "description": "Plus c'est haut, plus les fiches reviennent souvent.", "options": [{ "value": "0.85", "label": "85 % (moins de révisions)" }, { "value": "0.9", "label": "90 % (conseillé)" }, { "value": "0.95", "label": "95 % (beaucoup plus de révisions)" }], "default": "0.9" },
+      { "id": "barre", "type": "boolean", "label": "Montrer les fiches à revoir en haut de la fenêtre", "description": "Rien ne s'affiche les jours où il n'y a rien à revoir.", "default": true }
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "neoofix.agenda",
+  "name": "Devoirs et emploi du temps",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Ton emploi du temps de la semaine (semaines A et B comprises), tes devoirs et tes examens, avec un rappel la veille. Marche avec Moyennes : après l'examen, tu n'as plus qu'à entrer la note.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.8.0" },
+  "contributes": {
+    "settings": [
+      { "id": "rappel", "type": "boolean", "label": "Me rappeler la veille", "description": "Une notification avec les devoirs et les examens du lendemain. Notes doit être ouvert (ou dans la zone de notification) ; sinon, le rappel arrive au lancement.", "default": true },
+      { "id": "heure", "type": "string", "label": "Heure du rappel", "default": "18:00", "placeholder": "18:00" },
+      { "id": "avant", "type": "choice", "label": "Rappeler aussi les examens", "description": "En plus du rappel de la veille.", "options": [{ "value": "0", "label": "La veille seulement" }, { "value": "3", "label": "3 jours avant" }, { "value": "7", "label": "Une semaine avant" }], "default": "3" },
+      { "id": "barre", "type": "boolean", "label": "Montrer ce qu'il y a pour demain en haut de la fenêtre", "default": true }
+    ]
+  }
+}

@@ -1550,6 +1550,8 @@ if (notes.share) notes.share.provide({
   /** Matières de l'année affichée : [{ id, nom, couleur, coef }]. */
   matieres: () => { const a = An(); return a ? a.matieres.map((m) => ({ id: m.id, nom: m.nom, couleur: m.couleur, coef: m.coef })) : []; },
   annee: () => { const a = An(); return a ? { nom: nomComplet(a), sur: a.sur, min: a.min } : null; },
+  /** Une note existe-t-elle déjà dans cette matière, à cette date ou avec ce titre ? (toutes les années) */
+  dejaNotee: ({ matiere = "", titre = "", date = "" } = {}) => D.annees.some((a) => a.notes.some((n) => { const m = a.matieres.find((x) => x.id === n.m); return m && plier(m.nom) === plier(matiere) && (n.d === date || (!!titre && plier(n.t || "") === plier(titre))); })),
   /** Ouvre « Ajouter une note » déjà rempli : { matiere, titre, date, coef, type }. */
   ajouterNote: (x = {}) => ouvrir({ onglet: "recap", ajout: x }),
 });

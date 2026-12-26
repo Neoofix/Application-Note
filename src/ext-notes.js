@@ -127,6 +127,11 @@ function extNotesApi(rt, alive) {
       await selectNote(id);
       return out(active() || n);
     },
+    /** Va au premier endroit de la note affichée qui contient ce texte (sélectionné). */
+    reveal(text) {
+      const t = fold(String(text || "").trim());
+      if (t && alive()) setTimeout(() => gsReveal([t]), 60);
+    },
     /** Nouvelle note de Notes (hors projet) : aucun fichier n'est créé avant « Enregistrer ». */
     async create({ title = "", blocks = [], markdown = null, focus = true } = {}) {
       if (!alive()) return null;
@@ -215,7 +220,7 @@ function extNotesApi(rt, alive) {
     /** Blocs -> texte Markdown (« md ») ou texte de Notes (« txt »). */
     format: (blocks, f = "md") => invoke("blocks_to_text", { blocks: fitBlocks(extCleanBlocks(extClone(blocks)), format(f)), md: format(f) }).then((t) => t.replace(/\r\n/g, "\n")),
     /** Aperçu : remplit `box` avec les blocs, comme dans l'éditeur (sans pouvoir les modifier). */
-    preview(box, blocks) {
+    preview(box, blocks, { math = false } = {}) {
       const clean = extCleanBlocks(extClone(blocks));
       extTakeCaret(clean);
       box.classList.add("editor");
@@ -223,6 +228,8 @@ function extNotesApi(rt, alive) {
       box.style.pointerEvents = "none";
       box.setAttribute("inert", "");
       box.innerHTML = blocksHtml(clean);
+      // formules et schémas dessinés, comme dans une note en Markdown
+      if (math && typeof rdStatic === "function") return rdStatic(box, { md: true, blocks: clean }, () => box.isConnected && alive());
     },
   });
 }
