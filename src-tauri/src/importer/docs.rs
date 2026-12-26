@@ -140,7 +140,8 @@ impl Doc<'_, '_> {
     fn embeds(&mut self, mut blocks: Vec<Block>) -> Vec<Block> {
         for b in blocks.iter_mut().filter(|b| b.kind == Kind::Img) {
             let Some(p) = b.img.clone().filter(|p| !p.starts_with(&self.image(""))) else { continue };
-            let name = p.rsplit('/').next().unwrap_or(&p).to_lowercase();
+            // « IMG%201.jpeg » : nom écrit comme dans une adresse (export Markdown de l'iPhone)
+            let name = images::percent_decode(p.rsplit('/').next().unwrap_or(&p)).to_lowercase();
             let found = self.find(&p).or_else(|| self.src.entries.iter().position(|e| e.name().to_lowercase() == name));
             match found.and_then(|i| self.out.store_entry(self.src, i).ok().flatten()) {
                 Some(Stored::Image(f)) => {

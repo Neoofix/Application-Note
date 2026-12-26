@@ -17,7 +17,7 @@
    Clavier : → / Entrée = suivant, ← = précédent, Échap = quitter (dans la bulle pour le tutoriel). */
 
 /** Nouveautés annoncées après une mise à jour (à tenir à jour à chaque version). */
-const NOUVEAUTES = "Git dans tes projets : enregistre des versions, reviens en arrière et envoie sur GitHub (Ctrl+Alt+G). Cinq nouveautés dans Paramètres › Extensions : « Côte à côte » (deux notes, ou une note et un PDF), « Envoyer depuis le téléphone » (photos depuis un iPhone ou un Android), « Fiches de révision » (écris « question :: réponse » dans tes notes), « Devoirs et emploi du temps » (avec un rappel la veille), et « Moyennes », qui accepte maintenant plusieurs écoles et peut lire un bulletin en photo avec Claude (facultatif).";
+const NOUVEAUTES = "Git dans tes projets : enregistre des versions, reviens en arrière et envoie sur GitHub (Ctrl+Alt+G). Cinq nouveautés dans Paramètres › Extensions : « Côte à côte » (deux notes, ou une note et un PDF), « Téléphone » (photos et notes entre l'ordinateur et ton iPhone ou ton Android, avec un QR code), « Fiches de révision » (écris « question :: réponse » dans tes notes), « Devoirs et emploi du temps » (avec un rappel la veille), et « Moyennes », qui accepte maintenant plusieurs écoles et peut lire un bulletin en photo avec Claude (facultatif).";
 
 const TOUR_STEPS = [
   {

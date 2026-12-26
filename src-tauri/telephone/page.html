@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no">
 <meta name="color-scheme" content="light dark">
-<title>Envoyer à Notes</title>
+<title>Notes</title>
 <style>
 :root { --bg: #f3f1ec; --carte: #fffdf9; --texte: #1d1b16; --doux: #6d675a; --trait: rgba(45,35,10,.14); --accent: #ffcf3f; --encre: #1d1600; --ok: #1c7a45; --non: #b3261e; }
 @media (prefers-color-scheme: dark) { :root { --bg: #111113; --carte: #1b1b1f; --texte: #ececf0; --doux: #a0a0aa; --trait: rgba(255,255,255,.14); --ok: #5fd38d; --non: #ff8a80; } }
@@ -19,38 +19,78 @@ h1 { margin: 6px 0 2px; font-size: 26px; letter-spacing: -.01em; }
 p { margin: 0; color: var(--doux); }
 .photos { display: grid; gap: 10px; margin: 22px 0; }
 .b { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 56px; padding: 12px 16px; border: 1px solid var(--trait); border-radius: 16px;
-  background: var(--carte); color: var(--texte); font: 600 17px/1.2 inherit; font-family: inherit; text-align: center; overflow: hidden; }
+  background: var(--carte); color: var(--texte); font-family: inherit; font-size: 17px; font-weight: 600; line-height: 1.2; text-align: center; overflow: hidden; }
 .b.fort { background: var(--accent); border-color: transparent; color: var(--encre); }
 .b:active, .b.actif { opacity: .75; }
 .b:disabled { opacity: .45; }
 .b svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .b input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 60px; }
-.b:focus-within, textarea:focus, .b:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-textarea { display: block; width: 100%; min-height: 120px; padding: 14px; border: 1px solid var(--trait); border-radius: 16px; background: var(--carte); color: var(--texte); font: 17px/1.45 inherit; font-family: inherit; resize: vertical; }
-textarea + .b { margin-top: 10px; }
-ul { list-style: none; margin: 22px 0 0; padding: 0; }
-li { display: flex; align-items: center; gap: 12px; padding: 11px 2px; border-top: 1px solid var(--trait); }
-li img, li .t { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; flex: none; }
-li .t { display: grid; place-items: center; border: 1px solid var(--trait); font-weight: 700; }
-li span { flex: 1; min-width: 0; }
-li small { display: block; color: var(--doux); font-size: 15px; }
-li.ok small { color: var(--ok); } li.non small { color: var(--non); }
-li button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); color: var(--texte); font: 600 16px inherit; font-family: inherit; }
+.b:focus-within, #texte:focus, .b:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#texte { display: block; width: 100%; min-height: 120px; max-height: 50vh; overflow: auto; padding: 14px; border: 1px solid var(--trait); border-radius: 16px; background: var(--carte); color: var(--texte); font-family: inherit; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
+#texte:empty::before { content: attr(data-vide); color: var(--doux); }
+#texte img { max-width: 100%; height: auto; }
+#texte + .deux { margin-top: 10px; }
+.deux { display: grid; gap: 10px; }
+h1 svg { width: 34px; height: 34px; vertical-align: -7px; margin-right: 10px; }
+h2 { margin: 30px 0 4px; font-size: 21px; }
+.pile { display: grid; gap: 10px; margin: 14px 0; }
+.feuille { max-height: 44vh; overflow: auto; margin: 14px 0; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--trait); background: #fff; color: #17150f; font-size: 16px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.feuille h1 { margin: 0 0 10px; font-size: 24px; } .feuille h2 { margin: 16px 0 4px; font-size: 20px; } .feuille :is(h3, h4, h5) { margin: 14px 0 4px; font-size: 18px; }
+.feuille img { max-width: 100%; height: auto; border-radius: 6px; -webkit-touch-callout: default; }
+.feuille ul, .feuille ol { list-style: revert; margin: 4px 0; padding-left: 24px; } .feuille li { display: list-item; padding: 0; border: 0; }
+.feuille table { border-collapse: collapse; } .feuille :is(td, th) { border: 1px solid #cfc9ba; padding: 5px 9px; text-align: left; }
+.feuille pre { margin: 8px 0; padding: 10px; overflow: auto; border: 1px solid #ddd8cc; border-radius: 8px; font-size: 14px; white-space: pre-wrap; } .feuille blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #cfc9ba; }
+.fait { padding: 13px 15px; border: 1px solid var(--ok); border-radius: 14px; color: var(--texte); }
+.fait ol, details ol { margin: 6px 0 0; padding-left: 22px; }
+.petit { font-size: 15px; }
+.b small { display: block; margin-top: 3px; font-weight: 400; font-size: 14px; opacity: .8; }
+details { margin: 14px 0; color: var(--doux); } summary { min-height: 44px; display: flex; align-items: center; color: var(--texte); font-weight: 600; } summary::before { content: "›"; width: 20px; font-size: 22px; } details[open] summary::before { content: "⌄"; }
+#liste { list-style: none; margin: 22px 0 0; padding: 0; }
+#liste li { display: flex; align-items: center; gap: 12px; padding: 11px 2px; border-top: 1px solid var(--trait); }
+#liste li img, #liste li .t { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; flex: none; }
+#liste li .t { display: grid; place-items: center; border: 1px solid var(--trait); font-weight: 700; }
+#liste li span { flex: 1; min-width: 0; }
+#liste li small { display: block; color: var(--doux); font-size: 15px; }
+#liste li.ok small { color: var(--ok); } #liste li.non small { color: var(--non); }
+#liste li button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); color: var(--texte); font-family: inherit; font-size: 16px; font-weight: 600; }
 #alerte { margin: 16px 0 0; padding: 13px 15px; border: 1px solid var(--non); border-radius: 14px; color: var(--texte); }
 [hidden] { display: none !important; }
+@media print { body { padding: 0; background: #fff; } main > :not(#prendre), #prendre > :not(.feuille) { display: none !important; } .feuille { max-height: none; overflow: visible; border: 0; padding: 0; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>Envoyer à Notes</h1>
+  <h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#fffdf6"/><path d="M0 9.5V8a8 8 0 0 1 8-8h16a8 8 0 0 1 8 8v1.5z" fill="#ffc62e"/><path d="M5 15h22M5 20h22M5 25h22" stroke="#d9d4c6" stroke-width="1.6" stroke-linecap="round"/></svg>Notes</h1>
   <p id="info">Ce que tu envoies arrive sur ton ordinateur.</p>
   <p id="alerte" role="alert" hidden></p>
-  <div class="photos">
-    <label class="b fort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="3.5"/></svg>Prendre une photo<input id="camera" type="file" accept="image/*" capture="environment"></label>
+  <section id="prendre" hidden>
+    <h2>Ta note est là</h2>
+    <p class="petit" id="photosnote" hidden>Appuie longuement sur une image pour la garder dans tes photos.</p>
+    <div class="feuille" id="feuille" tabindex="0" role="region" aria-label="Aperçu de la note"></div>
+    <div class="pile">
+      <button class="b fort" id="copier" type="button">Copier la note</button>
+      <button class="b" id="md" type="button" hidden><span>Fichier pour l'app Notes<small>iOS 26 ou plus récent</small></span></button>
+    </div>
+    <div class="fait" id="suite" role="status" hidden></div>
+    <details id="autres"><summary>Autres fichiers</summary><div class="pile">
+      <button class="b" id="docx" type="button"><span>Word (.docx)<small>Google Docs, Pages, Word…</small></span></button>
+      <button class="b" id="pdf" type="button"><span>PDF<small>par la fenêtre d'impression du téléphone</small></span></button>
+      <button class="b" id="txt" type="button">Texte simple (.txt)</button>
+      <button class="b" id="md2" type="button">Markdown (.md)</button>
+    </div></details>
+  </section>
+  <h2 id="versordi" hidden>Envoyer vers l'ordinateur</h2>
+  <div class="pile">
+    <label class="b fort" id="photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="3.5"/></svg>Prendre une photo<input id="camera" type="file" accept="image/*" capture="environment"></label>
     <label class="b"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3-3a2 2 0 0 0-3 0l-9 9"/></svg>Choisir des photos<input id="galerie" type="file" accept="image/*" multiple></label>
+    <label class="b" id="docs" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>Choisir une note ou un document<input id="fichiers" type="file" multiple></label>
   </div>
-  <textarea id="texte" placeholder="Ou écris, colle, dicte un texte…" aria-label="Texte à envoyer"></textarea>
-  <button class="b" id="envoyer" type="button" disabled>Envoyer le texte</button>
+  <div id="texte" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texte à envoyer" data-vide="Ou écris, colle, dicte un texte…"></div>
+  <div class="deux">
+    <button class="b" id="envoyer" type="button" disabled>Envoyer le texte</button>
+    <button class="b" id="ajouter" type="button" disabled hidden>Ajouter à la note ouverte sur l'ordinateur</button>
+  </div>
+  <details id="aide" hidden><summary></summary><div></div></details>
   <ul id="liste" aria-live="polite"></ul>
 </main>
 <script>/*CHIFFRE*/</script>
@@ -58,7 +98,7 @@ li button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var
 "use strict";
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  // la clé est après le « # » : le téléphone ne l'envoie jamais, elle ne sert qu'à chiffrer
+  // la clé est après le « # » : le téléphone ne l'envoie jamais, elle ne sert qu'à chiffrer
   var cle = null;
   try {
     var b = atob(location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/"));
@@ -67,7 +107,8 @@ li button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var
   function alerte(t) { $("alerte").textContent = t; $("alerte").hidden = !t; }
   if (!cle) {
     alerte("Ce lien est incomplet. Scanne à nouveau le QR code affiché par Notes, avec l'appareil photo.");
-    document.querySelectorAll("input, textarea, button").forEach(function (x) { x.disabled = true; });
+    document.querySelectorAll("input, button").forEach(function (x) { x.disabled = true; });
+    $("texte").contentEditable = "false";
     return;
   }
   var MAX = 2600; // pixels du grand côté : assez pour lire une page de cahier
@@ -97,7 +138,7 @@ li button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var
   /** Photo -> JPEG redressé et réduit (les photos HEIC de l'iPhone aussi). */
   function image(fichier) {
     return new Promise(function (ok, ko) {
-      var url = URL.createObjectURL(fichier), img = new Image();
+      var url = typeof fichier === "string" ? fichier : URL.createObjectURL(fichier), img = new Image();
       img.onload = function () {
         var k = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
         var c = document.createElement("canvas");
@@ -105,7 +146,7 @@ li button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var
         var g = c.getContext("2d");
         g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
         g.drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
+        if (typeof fichier !== "string") URL.revokeObjectURL(url);
         var mini = document.createElement("canvas"), m = 88 / Math.min(c.width, c.height);
         mini.width = Math.round(c.width * m); mini.height = Math.round(c.height * m);
         mini.getContext("2d").drawImage(c, 0, 0, mini.width, mini.height);
@@ -119,7 +160,7 @@ li button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var
           r.readAsArrayBuffer(b);
         }, "image/jpeg", .86);
       };
-      img.onerror = function () { URL.revokeObjectURL(url); ko(new Error("Ce téléphone ne sait pas lire cette image.")); };
+      img.onerror = function () { if (typeof fichier !== "string") URL.revokeObjectURL(url); ko(new Error("Ce téléphone ne sait pas lire cette image.")); };
       img.src = url;
     });
   }
@@ -152,14 +193,212 @@ li button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var
     input.value = "";
   }
   $("camera").onchange = $("galerie").onchange = function () { photos(this); };
-  $("texte").oninput = function () { $("envoyer").disabled = !this.value.trim(); };
-  $("envoyer").onclick = function () {
-    var t = $("texte").value;
-    if (!t.trim()) return;
-    var l = ligne(t.trim().slice(0, 60), "T");
-    $("texte").value = ""; $("envoyer").disabled = true;
-    ajouter(l, function () { return Promise.resolve(paquet({ genre: "texte" }, new TextEncoder().encode(t))); });
+
+  /* ---------- notes et documents vers l'ordinateur ---------- */
+  var notesOk = false; // l'ordinateur accepte des notes entières
+  var DOCS = /^(md|markdown|txt|text|html?|docx|docm|doc|rtf|csv|zip)$/i, IMAGES = /^(jpe?g|png|gif|webp|heic|heif|bmp|tiff?|avif)$/i;
+  function ext(f) {
+    var m = /\.([a-z0-9]{1,10})$/i.exec(f.name || "");
+    if (m) return m[1].toLowerCase();
+    return /markdown/.test(f.type) ? "md" : /^text\/html/.test(f.type) ? "html" : /^text\//.test(f.type) ? "txt" : "";
+  }
+  function lire(f, texte) {
+    return new Promise(function (ok, ko) {
+      var r = new FileReader();
+      r.onload = function () { ok(texte ? r.result : new Uint8Array(r.result)); };
+      r.onerror = function () { ko(new Error("Ce fichier n'a pas pu être lu.")); };
+      if (texte) r.readAsText(f); else r.readAsArrayBuffer(f);
+    });
+  }
+  /** Plusieurs fichiers en un seul envoi (une note et ses images). */
+  function paquetNote(tete, parts) {
+    var n = parts.reduce(function (s, p) { return s + p.octets.length; }, 0);
+    if (n > 24 * 1024 * 1024) throw new Error("C'est trop lourd (24 Mo au plus) : envoie moins d'images à la fois.");
+    var tout = new Uint8Array(n), i = 0;
+    parts.forEach(function (p) { tout.set(p.octets, i); i += p.octets.length; });
+    tete.genre = "note"; tete.fichiers = parts.map(function (p) { return { nom: p.nom, taille: p.octets.length }; });
+    return paquet(tete, tout);
+  }
+  $("fichiers").onchange = function () {
+    var tous = Array.prototype.slice.call(this.files || []), docs = [], imgs = [];
+    this.value = "";
+    tous.forEach(function (f) {
+      var e = ext(f);
+      if (DOCS.test(e)) docs.push(f);
+      else if (/^image\//.test(f.type) || IMAGES.test(e)) imgs.push(f);
+      else ligne(f.name || "Fichier", "?").etat(e === "pdf" ? "Un PDF ne devient pas une note. Envoie plutôt la note en texte, en Word ou en Markdown." : "Notes ne lit pas ce type de fichier.", "non");
+    });
+    var prises = [];
+    var pret = Promise.all(docs.map(function (f) {
+      if (!imgs.length || !/^(md|markdown|html?|txt)$/.test(ext(f))) return [];
+      return lire(f, true).then(function (t) {
+        var d = t; try { d += decodeURIComponent(t.replace(/%(?![0-9a-f]{2})/gi, "%25")); } catch (e) { /* tel quel */ }
+        return imgs.filter(function (g) { var oui = d.indexOf(g.name) >= 0; if (oui) prises.push(g); return oui; });
+      }).catch(function () { return []; });
+    }));
+    pret.then(function (avec) {
+      docs.forEach(function (f, i) {
+        var nom = f.name || "Note." + ext(f);
+        if (!/\.[a-z0-9]{1,10}$/i.test(nom)) nom += "." + ext(f);
+        ajouter(ligne(nom, "N"), function () {
+          return lire(f).then(function (o) {
+            var parts = [{ nom: nom, octets: o }];
+            return avec[i].reduce(function (p, g) { return p.then(function () { return image(g); }).then(function (r) { parts.push({ nom: g.name, octets: r.octets }); }); }, Promise.resolve())
+              .then(function () { return paquetNote({}, parts); });
+          });
+        });
+      });
+      photos({ files: imgs.filter(function (g) { return prises.indexOf(g) < 0; }) });
+    });
   };
+
+  var zone = $("texte");
+  function vide() { return !zone.innerText.trim() && !zone.querySelector("img"); }
+  zone.oninput = function () { if (vide() && !zone.querySelector("li")) zone.textContent = ""; $("envoyer").disabled = $("ajouter").disabled = vide(); };
+  function envoyer(ajout) {
+    if (vide()) return;
+    var t = zone.innerText.replace(/\u00a0/g, " "), l = ligne(t.trim().split("\n")[0].slice(0, 60) || "Images", notesOk ? "N" : "T");
+    var copie = zone.cloneNode(true), vues = zone.querySelectorAll("img"), sources = [];
+    copie.querySelectorAll("img").forEach(function (im, i) {
+      var u = vues[i].src;
+      if (/^(blob|data):/.test(u)) { sources.push(u); im.setAttribute("src", "colle-" + sources.length + ".jpg"); im.removeAttribute("srcset"); } else im.remove();
+    });
+    copie.querySelectorAll("script, style, meta, link").forEach(function (x) { x.remove(); });
+    var html = copie.innerHTML;
+    zone.textContent = ""; zone.oninput(); zone.blur();
+    ajouter(l, function () {
+      if (!notesOk) return Promise.resolve(paquet({ genre: "texte" }, new TextEncoder().encode(t)));
+      var parts = [{ nom: "colle.html", octets: new TextEncoder().encode("<meta charset=utf-8>" + html) }];
+      return sources.reduce(function (p, u, i) {
+        return p.then(function () { return image(u); }).then(function (r) { parts.push({ nom: "colle-" + (i + 1) + ".jpg", octets: r.octets }); }, function () { /* image illisible : la note part sans elle */ });
+      }, Promise.resolve()).then(function () { return paquetNote({ colle: true, ajout: ajout }, parts); });
+    });
+  }
+  $("envoyer").onclick = function () { envoyer(false); };
+  $("ajouter").onclick = function () { envoyer(true); };
+
+  /* ---------- note de l'ordinateur vers le téléphone ---------- */
+  var ua = navigator.userAgent, iphone = /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/.test(ua);
+  var version = +(/Version\/(\d+)/.exec(ua) || [0, 0])[1], note = null, numeroNote = 0;
+  function suite(titre, etapes) {
+    var s = $("suite"), b = document.createElement("b"), o = document.createElement("ol");
+    b.textContent = titre;
+    etapes.forEach(function (e) { var l = document.createElement("li"); l.textContent = e; o.appendChild(l); });
+    s.replaceChildren(b, o); s.hidden = false; s.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  function demander(chemin, octets) {
+    return new Promise(function (ok, ko) {
+      var x = new XMLHttpRequest();
+      x.open("GET", chemin); x.timeout = octets ? 120000 : 8000;
+      if (octets) x.responseType = "arraybuffer";
+      x.onload = function () { if (x.status === 200) ok(x.response); else ko(new Error("non")); };
+      x.onerror = x.ontimeout = function () { ko(new Error("Notes ne répond pas.")); };
+      x.send();
+    });
+  }
+  function montrer(n) {
+    note = n;
+    var f = $("feuille"), h = document.createElement("h1");
+    var doc = new DOMParser().parseFromString(n.html, "text/html"); // rien ne s'exécute ici
+    doc.querySelectorAll("script, style, iframe, object, embed, link, meta, form").forEach(function (x) { x.remove(); });
+    doc.querySelectorAll("*").forEach(function (x) {
+      Array.prototype.slice.call(x.attributes).forEach(function (a) { if (/^on/i.test(a.name) || (/^(href|src)$/i.test(a.name) && !/^(https?:|mailto:|data:image\/)/i.test(a.value))) x.removeAttribute(a.name); });
+    });
+    h.textContent = n.titre;
+    f.replaceChildren(h); while (doc.body.firstChild) f.appendChild(document.adoptNode(doc.body.firstChild));
+    f.scrollTop = 0;
+    document.title = n.titre;
+    $("photosnote").hidden = !f.querySelector("img");
+    $("suite").hidden = true; $("prendre").hidden = false; $("versordi").hidden = false;
+    $("photo").classList.remove("fort");
+    var fichierMd = !!n.md && iphone && !(version && version < 26);
+    $("md").hidden = !fichierMd; $("md2").hidden = !n.md || fichierMd; $("docx").hidden = !n.docx;
+    $("txt").textContent = n.ext ? "Fichier ." + n.ext : "Texte simple (.txt)";
+    scrollTo(0, 0);
+  }
+  function telecharger(nom, type, contenu) {
+    var u = URL.createObjectURL(new Blob([contenu], { type: type })), a = document.createElement("a");
+    a.href = u; a.download = nom; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  }
+  var OUVRIR = iphone ? "Touche « Télécharger », puis la flèche à côté de l'adresse du site, et ouvre le fichier." : "Ouvre le fichier depuis les téléchargements (si le téléphone prévient, choisis « Conserver »).";
+  $("copier").onclick = function () {
+    var f = $("feuille"), avec = !!f.querySelector("img"), r = document.createRange(), sel = getSelection(), fait = false;
+    // avec des images : la vraie sélection, que l'iPhone copie avec ses images ; sinon du HTML propre, sans couleur de page
+    function copie(e) {
+      e.preventDefault();
+      e.clipboardData.setData("text/html", f.innerHTML);
+      e.clipboardData.setData("text/plain", note.txt || f.innerText);
+    }
+    r.selectNodeContents(f); sel.removeAllRanges(); sel.addRange(r);
+    if (!avec) document.addEventListener("copy", copie);
+    try { fait = document.execCommand("copy"); } catch (e) { fait = false; }
+    document.removeEventListener("copy", copie);
+    if (!fait) { suite("À copier toi-même", ["Toute la note est sélectionnée : touche « Copier ».", "Puis colle-la dans ton app de notes."]); return; }
+    sel.removeAllRanges();
+    suite("Note copiée", iphone ? ["Ouvre l'app Notes et crée une note.", "Touche la page vide, puis « Coller »."] : ["Ouvre ton app de notes (Samsung Notes, Keep…) et crée une note.", "Appuie longuement dans la page, puis « Coller »."]);
+  };
+  $("md").onclick = $("md2").onclick = function () {
+    telecharger(note.nom + ".md", "text/markdown;charset=utf-8", note.md);
+    suite("Fichier prêt", iphone ? [OUVRIR, "Touche Partager, puis « Notes », puis « Importer »."].concat($("feuille").querySelector("img") ? ["Les images ne sont pas dans ce fichier : « Copier la note » les garde."] : []) : [OUVRIR]);
+  };
+  $("txt").onclick = function () { telecharger(note.nom + "." + (note.ext || "txt"), "text/plain;charset=utf-8", note.txt); suite("Fichier prêt", [OUVRIR]); };
+  $("docx").onclick = function () {
+    var b = atob(note.docx), o = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i);
+    telecharger(note.nom + ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", o);
+    suite("Fichier prêt", [OUVRIR].concat($("feuille").querySelector("img") ? ["Les images ne sont pas dans ce fichier."] : []));
+  };
+  $("pdf").onclick = function () {
+    suite("PDF", iphone ? ["Dans la fenêtre d'impression, touche Partager.", "Puis « Enregistrer dans Fichiers », ou « Notes »."] : ["Choisis « Enregistrer au format PDF » comme imprimante.", "Samsung Notes : « + », puis « Importer un PDF »."]);
+    setTimeout(function () { print(); }, 60);
+  };
+
+  /* ---------- ce que l'ordinateur propose ---------- */
+  function aide() {
+    var d = $("aide"), p = d.lastElementChild;
+    function bloc(titre, etapes) { var t = document.createElement("p"), o = document.createElement("ol"); t.textContent = titre; etapes.forEach(function (e) { var l = document.createElement("li"); l.textContent = e; o.appendChild(l); }); p.append(t, o); }
+    p.replaceChildren();
+    if (iphone) {
+      d.firstElementChild.textContent = "Envoyer une note de l'app Notes";
+      bloc("Le plus simple, avec ses images :", ["Dans la note, touche deux fois le texte, puis « Tout sélectionner » et « Copier ».", "Reviens ici, touche la zone de texte et « Coller ».", "Touche « Créer une note »."]);
+      bloc("Ou par un fichier (iOS 26 ou plus récent) :", ["Dans la note, touche Partager, puis « Exporter en Markdown ».", "Enregistre dans Fichiers, puis reviens ici : « Choisir une note ou un document ».", "S'il y a des images, choisis aussi celles du dossier Attachments."]);
+    } else {
+      d.firstElementChild.textContent = "Envoyer une note de ton téléphone";
+      bloc("Google Keep, ou une autre app :", ["Sélectionne tout le texte de la note et copie-le.", "Colle-le ici, puis « Créer une note »."]);
+      bloc("Samsung Notes :", ["Partage la note comme fichier texte ou Word, et enregistre-la sur le téléphone.", "Ici : « Choisir une note ou un document »."]);
+    }
+    d.hidden = false;
+  }
+  var rates = 0;
+  function regarder() {
+    if (document.hidden) { setTimeout(regarder, 2500); return; }
+    demander("/etat").then(function (t) {
+      rates = 0;
+      var e = JSON.parse(t);
+      if (e.notes && !notesOk) {
+        notesOk = true;
+        $("docs").hidden = $("ajouter").hidden = false;
+        $("envoyer").textContent = "Créer une note";
+        zone.setAttribute("data-vide", "Ou colle une note ici, écris, dicte…");
+        aide();
+      }
+      if (!e.note || e.note === numeroNote) return null;
+      var n = e.note;
+      $("info").textContent = "Réception de la note…";
+      return demander("/note", true).then(function (o) {
+        numeroNote = n;
+        var u = new Uint8Array(o), clair;
+        try { clair = dechiffrer(cle, u.slice(0, 24), u.slice(24)); } catch (x) { alerte("Ce lien n'est plus bon : scanne à nouveau le QR code affiché par Notes."); return null; }
+        montrer(JSON.parse(new TextDecoder().decode(clair)));
+        $("info").textContent = "La note reste sur cette page tant que tu ne la fermes pas.";
+        return poster(paquet({ genre: "recu" }, new Uint8Array(0)));
+      });
+    }).catch(function () { rates++; }).then(function () {
+      if (rates < 4) setTimeout(regarder, 2500);
+      else $("info").textContent = "La fenêtre de Notes est fermée sur l'ordinateur. Pour envoyer autre chose, affiche un nouveau QR code et scanne-le.";
+    });
+  }
+  regarder();
 })();
 </script>
 </body>

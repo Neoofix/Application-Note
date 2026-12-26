@@ -293,6 +293,7 @@ function noteActions(n, fromCard) {
     null,
     ...(rich ? [{ icon: "upload", label: "Exporter et partager (PDF, Word, Discord…)", fn: () => exportNote(n.id) }] : []),
     { icon: "printer", label: "Imprimer ou PDF", key: fromCard ? "" : "Ctrl+P", fn: () => printNote(n.id) },
+    ...(typeof extMenuItems === "function" ? extMenuItems("note", { id: n.id, title: n.title, path: n.path || null, locked: !!n.sealed }) : []),
     ...(n.path ? [{ icon: "folderOpen", label: "Afficher dans l'explorateur", fn: () => invoke("show_in_folder", { path: n.path }).catch((e) => toast(String(e), "error")) }] : []),
     ...(fromCard ? [null, { icon: "trash", label: "Mettre à la corbeille", key: "Suppr", kind: "danger", fn: () => deleteById(n.id) }]
       : [null, { icon: "keyboard", label: "Raccourcis clavier", key: "F1", fn: showShortcuts },

@@ -465,6 +465,110 @@ fn finish(mut blocks: Vec<Block>) -> String {
     text
 }
 
+/* ------------------------- notes venues du téléphone ------------------------- */
+
+/// Note lue dans des fichiers reçus (telephone.rs).
+pub struct ReadNote {
+    /// Nom du fichier, ou titre écrit en haut de la note.
+    pub title: String,
+    pub blocks: Vec<Block>,
+    /// Images de la note : chemin écrit dans les blocs, contenu.
+    pub images: Vec<(String, Vec<u8>)>,
+}
+
+/// Dossier de travail, effacé quoi qu'il arrive.
+struct Scratch(PathBuf);
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Lit des notes (Markdown, page web, Word, RTF, texte, .csv, ou .zip avec leurs images) sans rien garder
+/// sur le disque : `work` est créé puis effacé.
+pub fn read_files(work: &Path, files: &[(String, Vec<u8>)]) -> Result<Vec<ReadNote>, String> {
+    const MAX_NOTES: usize = 50;
+    const MAX_IMAGES: usize = 80 * 1024 * 1024;
+    let _busy = Busy::take()?;
+    let scratch = Scratch(work.to_path_buf());
+    let from = scratch.0.join("recu");
+    fs::create_dir_all(&from).map_err(|e| project::io_msg("Impossible de lire cette note", &e))?;
+    let mut paths = Vec::new();
+    for (name, bytes) in files {
+        let name = name.replace('\\', "/");
+        let name = name.rsplit('/').next().unwrap_or("");
+        let ext: String = source::ext_of(name).chars().filter(char::is_ascii_alphanumeric).take(12).collect();
+        let stem = safe_stem(name.rsplit_once('.').map_or(name, |(s, _)| s));
+        let path = from.join(if ext.is_empty() { stem } else { format!("{stem}.{ext}") });
+        fs::write(&path, bytes).map_err(|e| project::io_msg("Impossible de lire cette note", &e))?;
+        paths.push(path);
+    }
+    let mut src = Source::open(&paths)?;
+    let root = scratch.0.join("lu");
+    let mut quiet = |_: Progress| {};
+    let mut out = Out::new(root.clone(), &mut quiet);
+    docs::run(&mut src, &mut out)?;
+    if out.notes == 0 {
+        return Err(out.warnings.into_iter().next().unwrap_or_else(|| "Aucune note dans ce fichier. Notes lit le Markdown, le texte, Word (.docx), le RTF et les pages web.".into()));
+    }
+    if out.notes > MAX_NOTES {
+        return Err(format!("Il y a {} notes dans ce fichier : enregistre-le sur l'ordinateur, puis passe par Paramètres › Importer.", out.notes));
+    }
+    drop(src); // archives refermées avant d'effacer le dossier
+    let attached: HashSet<String> = fs::read_dir(root.join(FILES)).map(|d| d.flatten().map(|e| format!("wiki:{}", e.file_name().to_string_lossy())).collect()).unwrap_or_default();
+    let mut list = Vec::new();
+    md_files(&root, &mut list);
+    list.sort();
+    let mut total = 0;
+    let mut notes = Vec::new();
+    for path in list {
+        let text = fs::read_to_string(&path).map_err(|e| project::io_msg("Impossible de lire cette note", &e))?;
+        let mut blocks = md::from_md(&text);
+        let mut title = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        // titre déjà écrit en haut de la note : une seule fois
+        let first = blocks.iter().position(|b| !is_blank(b)).unwrap_or(0);
+        if let Some(h) = heading_text(blocks.get(first)).filter(|h| !h.is_empty() && safe_stem(h).to_lowercase() == title.to_lowercase()) {
+            title = h;
+            blocks.drain(..=first);
+            let lead = blocks.iter().take_while(|b| is_blank(b)).count();
+            blocks.drain(..lead);
+        }
+        let mut found: Vec<(String, Vec<u8>)> = Vec::new();
+        for b in blocks.iter_mut() {
+            // pièce jointe qui n'est pas une image : son nom reste, sans lien vers un fichier absent
+            for r in b.runs.iter_mut().chain(b.rows.iter_mut().flatten().flatten()) {
+                if r.link.as_ref().is_some_and(|l| attached.contains(l)) {
+                    r.link = None;
+                }
+            }
+            let Some(img) = b.img.clone().filter(|p| !p.contains("://")) else { continue };
+            let name = img.rsplit('/').next().unwrap_or(&img).to_string();
+            let key = format!("{IMAGES}/{name}");
+            if !found.iter().any(|(k, _)| *k == key) {
+                let Ok(bytes) = fs::read(root.join(IMAGES).join(&name)) else { continue };
+                total += bytes.len();
+                if total > MAX_IMAGES {
+                    return Err("Les images de cette note sont trop lourdes.".into());
+                }
+                found.push((key.clone(), bytes));
+            }
+            b.img = Some(key);
+        }
+        notes.push(ReadNote { title, blocks, images: found });
+    }
+    Ok(notes)
+}
+fn md_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            md_files(&p, out);
+        } else if p.extension().is_some_and(|x| x == "md") && !p.components().any(|c| c.as_os_str() == FILES) {
+            out.push(p);
+        }
+    }
+}
+
 /* ------------------------------- outils ------------------------------- */
 
 /// Date civile -> jours depuis le 1er janvier 1970.

@@ -105,6 +105,40 @@ function extNewLine() {
   placeCaret(line);
 }
 
+/** Insère des blocs à la place du curseur dans la note affichée (extensions, téléphone). */
+async function extInsertBlocks(blocks) {
+  const n = active();
+  const clean = extCleanBlocks(extClone(blocks));
+  noteToFront();
+  if (isPlainNote(n)) {
+    if (extEditorText(n) != null) throw new Error("Ce fichier est ouvert dans l'éditeur d'une extension.");
+    extTakeCaret(clean);
+    const text = await invoke("blocks_to_text", { blocks: clean, md: true });
+    code.insert(text.replace(/\r\n/g, "\n").replace(/\n$/, ""));
+  } else {
+    const sel = getSelection();
+    if (!sel.rangeCount || !el.editor.contains(sel.anchorNode)) {
+      el.editor.focus({ preventScroll: true });
+      if (state.lastRange && el.editor.contains(state.lastRange.startContainer)) { sel.removeAllRanges(); sel.addRange(state.lastRange); } else placeCaret(el.editor, true);
+    }
+    const fit = fitBlocks(clean, isMdNote(n));
+    if (currentCell()) document.execCommand("insertText", false, blocksText(fit).replace(/\s*[\n\t]+\s*/g, " ").trim());
+    else {
+      // une note vide reçoit les blocs tels quels ; sinon, comme un collage
+      const empty = !domToBlocks(el.editor).some((b) => b.kind !== "p" || (b.runs || []).length);
+      if (empty) { el.editor.replaceChildren(blocksToDom(fit)); checkEmpty(); markDirty(); } else {
+        // plusieurs lignes : sur une nouvelle ligne, jamais à l'intérieur d'une liste, d'une tâche ou d'un titre
+        if (fit.length > 1) extNewLine();
+        insertBlocks(fit);
+      }
+    }
+    extSettleCaret();
+    refreshToolbarSoon();
+  }
+  markDirty();
+  extTyping();
+}
+
 /** `notes.notes` pour une extension. */
 function extNotesApi(rt, alive) {
   const out = (n) => ({ id: n.id, title: n.title, path: n.path || null, markdown: isMdNote(n), locked: !!n.sealed, project: inAnyProject(n), updated: n.updated || 0 });
@@ -185,35 +219,7 @@ function extNotesApi(rt, alive) {
       const n = active();
       if (!known() || !alive()) throw new Error("Ouvre d'abord une note.");
       if (n.readonly) throw new Error("Cette note est en lecture seule.");
-      const clean = extCleanBlocks(extClone(blocks));
-      noteToFront();
-      if (isPlainNote(n)) {
-        if (extEditorText(n) != null) throw new Error("Ce fichier est ouvert dans l'éditeur d'une extension.");
-        extTakeCaret(clean);
-        const text = await invoke("blocks_to_text", { blocks: clean, md: true });
-        code.insert(text.replace(/\r\n/g, "\n").replace(/\n$/, ""));
-      } else {
-        const sel = getSelection();
-        if (!sel.rangeCount || !el.editor.contains(sel.anchorNode)) {
-          el.editor.focus({ preventScroll: true });
-          if (state.lastRange && el.editor.contains(state.lastRange.startContainer)) { sel.removeAllRanges(); sel.addRange(state.lastRange); } else placeCaret(el.editor, true);
-        }
-        const fit = fitBlocks(clean, isMdNote(n));
-        if (currentCell()) document.execCommand("insertText", false, blocksText(fit).replace(/\s*[\n\t]+\s*/g, " ").trim());
-        else {
-          // une note vide reçoit les blocs tels quels ; sinon, comme un collage
-          const empty = !domToBlocks(el.editor).some((b) => b.kind !== "p" || (b.runs || []).length);
-          if (empty) { el.editor.replaceChildren(blocksToDom(fit)); checkEmpty(); markDirty(); } else {
-            // plusieurs lignes : sur une nouvelle ligne, jamais à l'intérieur d'une liste, d'une tâche ou d'un titre
-            if (fit.length > 1) extNewLine();
-            insertBlocks(fit);
-          }
-        }
-        extSettleCaret();
-        refreshToolbarSoon();
-      }
-      markDirty();
-      extTyping();
+      await extInsertBlocks(blocks);
     },
     /** Texte Markdown (« md ») ou texte de Notes avec ses marqueurs (« txt ») -> blocs. */
     parse: (text, f = "md") => invoke("text_to_blocks", { text: String(text ?? ""), md: format(f) }),

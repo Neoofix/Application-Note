@@ -2125,6 +2125,8 @@ fn main() {
             telephone::phone_stop,
             telephone::phone_running,
             telephone::phone_take,
+            telephone::phone_take_notes,
+            telephone::phone_offer,
             code_tools,
             install_tool,
             portable_tool,

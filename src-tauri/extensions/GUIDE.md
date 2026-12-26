@@ -512,7 +512,7 @@ volet.setTitle("Page 2"); volet.close();
 ```js
 // un fichier que Notes ne sait pas ouvrir, cliqué dans l'arbre ou dans un [[lien]]
 notes.viewers.register({ extensions: ["pdf"], open(chemin, { page }) { /* … */ } });
-// lignes ajoutées au clic droit : « tab » (onglet : { id }) ou « tree » (arbre du projet : { path, dir })
+// lignes ajoutées au clic droit : « note » (menu d'une note : { id, title, path, locked }), « tab » (onglet : pareil) ou « tree » (arbre du projet : { path, dir })
 notes.menus.add("tree", (c) => (c.dir ? [] : [{ label: "Compter les mots", icon: "type", run() {} }]));
 ```
 
@@ -529,6 +529,11 @@ const nb = await notes.phone.receive({
 
 Affiche un QR code ; le téléphone (iPhone ou Android) envoie des photos ou du texte par le Wi-Fi, chiffrés. Renvoie le nombre
 d'envois. Si `onReceive` renvoie `false`, l'envoi n'est pas compté.
+
+Avec `notes: true`, le téléphone peut aussi envoyer des notes et des documents, et prendre la note ouverte (`send: id` propose
+tout de suite cette note ; une note verrouillée est refusée). `onReceive` reçoit alors aussi
+`{ kind: "note", title, blocks, add, create(), insert() }` : `create()` en fait une nouvelle note, `insert()` la met à la place
+du curseur (images comprises), `add` est vrai si l'utilisateur a choisi « Ajouter à la note ouverte ».
 
 ### Notification : notes.notify
 
@@ -710,7 +715,7 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
 - **Moyennes (notes scolaires)** : grande fenêtre à onglets (`notes.ui.dialog`), données complètes dans `notes.storage`
   avec annulation, graphiques SVG, panneau, création d'une note avec des tableaux, export et reprise d'un fichier.
 - **Côte à côte** : volet (`notes.side`), lecteur de PDF (`notes.viewers`, `notes.lib`), menus (`notes.menus`).
-- **Envoyer depuis le téléphone** : `notes.phone`, `notes.images.insert`.
+- **Téléphone : notes et photos** : `notes.phone`, `notes.images.insert`, `notes.menus` (« note » et « tab »).
 - **Fiches de révision** : lecture des notes (`notes.notes.texts`), affichage d'un morceau de note avec ses formules (`preview`),
   clavier dans une fenêtre, statistiques, partage avec une autre extension.
 - **Devoirs et emploi du temps** : formulaires, notifications à heure fixe (`notes.notify`), lien avec Moyennes et Fiches (`notes.share`).

@@ -3,7 +3,7 @@
    notes.side     volet à côté de l'éditeur (duo.js) : autre note, ou ce que l'extension y dessine
    notes.viewers  lecteurs de fichiers que Notes n'ouvre pas (PDF…), depuis l'arbre et les [[liens]]
    notes.menus    lignes ajoutées au menu d'un onglet ou de l'arbre du projet
-   notes.phone    photos et textes envoyés depuis un téléphone (QR code, réseau local : telephone.rs)
+   notes.phone    photos, textes et notes échangés avec un téléphone (QR code, réseau local : telephone.js)
    notes.notify   notification du système
    notes.share    ce qu'une extension met à disposition des autres
    notes.lib      bibliothèques livrées avec Notes (src/vendor), chargées à la demande
@@ -31,79 +31,6 @@ function extMenuItems(where, ctx) {
     }
   }
   return out;
-}
-
-/* ---------- téléphone ---------- */
-const phone = { session: null, got: null };
-listen("phone-received", async (e) => {
-  const r = e.payload || {};
-  if (!phone.got || r.session !== phone.session) return;
-  const got = phone.got;
-  try {
-    if (r.kind === "text") { await got({ kind: "text", text: r.text || "" }); return; }
-    const bytes = new Uint8Array(await invoke("phone_take", { session: r.session, id: r.id }));
-    const d = new Date(), p = (n) => String(n).padStart(2, "0");
-    const name = `telephone-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${r.id}.jpg`;
-    await got({ kind: "image", file: new File([bytes], name, { type: "image/jpeg" }) });
-  } catch (err) { toast(String((err && err.message) || err), "error"); }
-});
-/** Fenêtre avec le QR code. Le téléphone ne peut envoyer que pendant qu'elle est ouverte. */
-async function phoneDialog({ title, text, onReceive, once }) {
-  if (phone.session != null) return 0;
-  phone.session = -1;
-  let ses;
-  try { ses = await invoke("phone_start"); } catch (e) { phone.session = null; toast(String(e), "error"); return 0; }
-  phone.session = ses.session;
-  let count = 0, timer = null;
-  const many = ses.addresses.length > 1;
-  const res = modal({
-    className: "ph-dialog",
-    html: `<h3>${esc(title || "Envoyer depuis ton téléphone")}</h3>${text ? `<p>${esc(text)}</p>` : ""}<div class="ph">
-      <div class="ph-qr"></div>
-      <ol><li>Mets ton téléphone sur le même Wi-Fi que cet ordinateur.</li><li>Ouvre l'appareil photo de l'iPhone (ou d'Android) et vise le QR code.</li><li>Touche le lien, puis envoie une photo ou un texte.</li></ol>
-      ${many ? `<label class="field"><span>Réseau utilisé</span><span class="select boxed"><select class="ph-net">${ses.addresses.map((a, i) => `<option value="${i}">${esc(a.name)} (${esc(a.ip)})</option>`).join("")}</select>${svg("chevron")}</span></label>` : "<span></span>"}
-      <p class="ph-state" role="status">En attente du téléphone…</p>
-      <div class="ph-got"></div>
-      <details class="ph-help"><summary>La page ne s'ouvre pas ?</summary><ul>
-        <li>La première fois, Windows demande si Notes peut utiliser le réseau : réponds « Autoriser ».</li>
-        <li>Au Wi-Fi d'une école ou d'un hôtel, les appareils ne se voient souvent pas entre eux. Active alors le partage de connexion de ton téléphone, connecte l'ordinateur à ce réseau, puis rouvre cette fenêtre.</li>
-        <li>Coupe le VPN du téléphone ou de l'ordinateur.</li>
-        ${many ? "<li>Essaie un autre réseau dans la liste.</li>" : ""}</ul></details></div>`,
-    build: (d) => {
-      const show = (i) => {
-        const a = ses.addresses[i], q = 3, s = a.size + 2 * q;
-        d.querySelector(".ph-qr").innerHTML = `<svg viewBox="${-q} ${-q} ${s} ${s}" role="img" aria-label="QR code à scanner avec le téléphone" shape-rendering="crispEdges"><path fill="#000" d="${esc(a.qr)}"/></svg>`;
-      };
-      show(0);
-      if (many) d.querySelector(".ph-net").addEventListener("change", (e) => show(+e.target.value));
-      const state = d.querySelector(".ph-state"), got = d.querySelector(".ph-got");
-      // une réception à la fois, dans l'ordre
-      let queue = Promise.resolve();
-      phone.got = (item) => (queue = queue.then(async () => {
-        const ok = await onReceive(item);
-        if (ok === false) return;
-        count++;
-        if (item.kind === "image") { const i = new Image(); i.alt = "Photo reçue"; i.src = URL.createObjectURL(item.file); i.onload = () => URL.revokeObjectURL(i.src); got.append(i); }
-        else { const s = document.createElement("span"); s.textContent = item.text.trim().slice(0, 80); got.append(s); }
-        state.textContent = `${count} envoi${count > 1 ? "s" : ""} reçu${count > 1 ? "s" : ""}. Tu peux continuer.`;
-        if (once) setTimeout(() => d.querySelector(".d-actions .btn")?.click(), 500);
-      }).catch((e) => toast(String((e && e.message) || e), "error")));
-      timer = setInterval(async () => {
-        if (await invoke("phone_running", { session: ses.session }).catch(() => true)) return;
-        clearInterval(timer);
-        d.querySelector(".ph-qr").replaceChildren();
-        state.textContent = "La connexion s'est refermée. Rouvre cette fenêtre pour un nouveau QR code.";
-      }, 5000);
-    },
-    actions: [{ label: "Terminer", kind: "primary", value: true, primary: true }],
-  });
-  try { await res; } finally {
-    clearInterval(timer);
-    phone.got = null;
-    phone.session = null;
-    invoke("phone_stop", { session: ses.session }).catch(() => {});
-  }
-  return count;
 }
 
 /* ---------- bibliothèques ---------- */
@@ -175,9 +102,9 @@ function extPlusApi(rt, alive, api) {
   });
 
   api.menus = Object.freeze({
-    /** Lignes de menu : add("tab" | "tree", (contexte) => [{ label, icon, run }]). */
+    /** Lignes de menu : add("tab" | "tree" | "note", (contexte) => [{ label, icon, run }]). */
     add(where, items) {
-      if (where !== "tab" && where !== "tree") throw new Error("menus.add : « tab » (onglet) ou « tree » (arbre du projet).");
+      if (!["tab", "tree", "note"].includes(where)) throw new Error("menus.add : « tab » (onglet), « tree » (arbre du projet) ou « note » (menu d'une note).");
       need(items, "menus.add");
       if (!alive()) return EXT_NOOP;
       const m = { rt, where, items: extGuard(rt, items, "menus.add") };
@@ -187,10 +114,13 @@ function extPlusApi(rt, alive, api) {
   });
 
   api.phone = Object.freeze({
-    /** Affiche le QR code ; onReceive({ kind: "image", file } ou { kind: "text", text }). Renvoie le nombre d'envois. */
+    /**
+     * Affiche le QR code ; onReceive({ kind: "image", file }, { kind: "text", text } ou, avec `notes: true`,
+     * { kind: "note", title, blocks, add, create(), insert() }). Renvoie le nombre d'envois.
+     */
     receive(o = {}) {
       const fn = extGuard(rt, need(o.onReceive, "phone.receive"), "phone.onReceive");
-      return alive() ? phoneDialog({ title: o.title, text: o.text, once: !!o.once, onReceive: async (item) => (alive() ? fn(item) : false) }) : Promise.resolve(0);
+      return alive() ? phoneDialog({ title: o.title, text: o.text, once: !!o.once, notes: !!o.notes, send: o.send != null ? +o.send : null, onReceive: async (item) => (alive() ? fn(item) : false) }) : Promise.resolve(0);
     },
   });
 
