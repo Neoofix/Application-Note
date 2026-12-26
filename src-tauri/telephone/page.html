@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<meta name="color-scheme" content="light dark">
+<title>Envoyer à Notes</title>
+<style>
+:root { --bg: #f3f1ec; --carte: #fffdf9; --texte: #1d1b16; --doux: #6d675a; --trait: rgba(45,35,10,.14); --accent: #ffcf3f; --encre: #1d1600; --ok: #1c7a45; --non: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111113; --carte: #1b1b1f; --texte: #ececf0; --doux: #a0a0aa; --trait: rgba(255,255,255,.14); --ok: #5fd38d; --non: #ff8a80; } }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--texte); font: 17px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  padding: calc(20px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); }
+main { max-width: 520px; margin: 0 auto; }
+h1 { margin: 6px 0 2px; font-size: 26px; letter-spacing: -.01em; }
+p { margin: 0; color: var(--doux); }
+.photos { display: grid; gap: 10px; margin: 22px 0; }
+.b { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 56px; padding: 12px 16px; border: 1px solid var(--trait); border-radius: 16px;
+  background: var(--carte); color: var(--texte); font: 600 17px/1.2 inherit; font-family: inherit; text-align: center; overflow: hidden; }
+.b.fort { background: var(--accent); border-color: transparent; color: var(--encre); }
+.b:active, .b.actif { opacity: .75; }
+.b:disabled { opacity: .45; }
+.b svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.b input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 60px; }
+.b:focus-within, textarea:focus, .b:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+textarea { display: block; width: 100%; min-height: 120px; padding: 14px; border: 1px solid var(--trait); border-radius: 16px; background: var(--carte); color: var(--texte); font: 17px/1.45 inherit; font-family: inherit; resize: vertical; }
+textarea + .b { margin-top: 10px; }
+ul { list-style: none; margin: 22px 0 0; padding: 0; }
+li { display: flex; align-items: center; gap: 12px; padding: 11px 2px; border-top: 1px solid var(--trait); }
+li img, li .t { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; flex: none; }
+li .t { display: grid; place-items: center; border: 1px solid var(--trait); font-weight: 700; }
+li span { flex: 1; min-width: 0; }
+li small { display: block; color: var(--doux); font-size: 15px; }
+li.ok small { color: var(--ok); } li.non small { color: var(--non); }
+li button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); color: var(--texte); font: 600 16px inherit; font-family: inherit; }
+#alerte { margin: 16px 0 0; padding: 13px 15px; border: 1px solid var(--non); border-radius: 14px; color: var(--texte); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Envoyer à Notes</h1>
+  <p id="info">Ce que tu envoies arrive sur ton ordinateur.</p>
+  <p id="alerte" role="alert" hidden></p>
+  <div class="photos">
+    <label class="b fort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="3.5"/></svg>Prendre une photo<input id="camera" type="file" accept="image/*" capture="environment"></label>
+    <label class="b"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3-3a2 2 0 0 0-3 0l-9 9"/></svg>Choisir des photos<input id="galerie" type="file" accept="image/*" multiple></label>
+  </div>
+  <textarea id="texte" placeholder="Ou écris, colle, dicte un texte…" aria-label="Texte à envoyer"></textarea>
+  <button class="b" id="envoyer" type="button" disabled>Envoyer le texte</button>
+  <ul id="liste" aria-live="polite"></ul>
+</main>
+<script>/*CHIFFRE*/</script>
+<script>
+"use strict";
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  // la clé est après le « # » : le téléphone ne l'envoie jamais, elle ne sert qu'à chiffrer
+  var cle = null;
+  try {
+    var b = atob(location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/"));
+    if (b.length === 32) { cle = new Uint8Array(32); for (var i = 0; i < 32; i++) cle[i] = b.charCodeAt(i); }
+  } catch (e) { cle = null; }
+  function alerte(t) { $("alerte").textContent = t; $("alerte").hidden = !t; }
+  if (!cle) {
+    alerte("Ce lien est incomplet. Scanne à nouveau le QR code affiché par Notes, avec l'appareil photo.");
+    document.querySelectorAll("input, textarea, button").forEach(function (x) { x.disabled = true; });
+    return;
+  }
+  var MAX = 2600; // pixels du grand côté : assez pour lire une page de cahier
+
+  function paquet(tete, octets) {
+    var t = new TextEncoder().encode(JSON.stringify(tete));
+    var clair = new Uint8Array(4 + t.length + octets.length);
+    new DataView(clair.buffer).setUint32(0, t.length);
+    clair.set(t, 4); clair.set(octets, 4 + t.length);
+    var nonce = crypto.getRandomValues(new Uint8Array(24));
+    var secret = chiffrer(cle, nonce, clair);
+    var tout = new Uint8Array(24 + secret.length);
+    tout.set(nonce); tout.set(secret, 24);
+    return tout;
+  }
+  function poster(corps) {
+    return new Promise(function (ok, ko) {
+      var x = new XMLHttpRequest();
+      x.open("POST", "/envoi");
+      x.timeout = 120000;
+      x.setRequestHeader("Content-Type", "application/octet-stream");
+      x.onload = function () { if (x.status === 200) ok(); else ko(new Error(x.responseText || "Refusé par Notes.")); };
+      x.onerror = x.ontimeout = function () { ko(new Error("Notes ne répond pas. Le QR code est-il encore affiché, et le téléphone sur le même Wi-Fi ?")); };
+      x.send(corps);
+    });
+  }
+  /** Photo -> JPEG redressé et réduit (les photos HEIC de l'iPhone aussi). */
+  function image(fichier) {
+    return new Promise(function (ok, ko) {
+      var url = URL.createObjectURL(fichier), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        var g = c.getContext("2d");
+        g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        var mini = document.createElement("canvas"), m = 88 / Math.min(c.width, c.height);
+        mini.width = Math.round(c.width * m); mini.height = Math.round(c.height * m);
+        mini.getContext("2d").drawImage(c, 0, 0, mini.width, mini.height);
+        var vue = mini.toDataURL("image/jpeg", .7);
+        c.toBlob(function (b) {
+          c.width = c.height = 0; // iOS garde sinon la mémoire du dessin
+          if (!b) { ko(new Error("Cette photo n'a pas pu être lue.")); return; }
+          var r = new FileReader();
+          r.onload = function () { ok({ octets: new Uint8Array(r.result), vue: vue }); };
+          r.onerror = function () { ko(new Error("Cette photo n'a pas pu être lue.")); };
+          r.readAsArrayBuffer(b);
+        }, "image/jpeg", .86);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); ko(new Error("Ce téléphone ne sait pas lire cette image.")); };
+      img.src = url;
+    });
+  }
+  function ligne(nom, lettre) {
+    var li = document.createElement("li"), v = document.createElement("div"), s = document.createElement("span"), e = document.createElement("small");
+    v.className = "t"; v.textContent = lettre; s.textContent = nom; e.textContent = "En attente…"; s.appendChild(e); li.append(v, s);
+    $("liste").prepend(li);
+    return { li: li, etat: function (t, c) { e.textContent = t; li.className = c || ""; }, vue: function (u) { var i = new Image(); i.alt = ""; i.src = u; li.firstChild.replaceWith(i); } };
+  }
+  // un envoi à la fois : les photos arrivent dans l'ordre, et la mémoire du téléphone suffit
+  var file = Promise.resolve(), numero = 0;
+  function ajouter(l, prepare, pret) {
+    file = file.then(function () {
+      l.etat("Envoi…");
+      return (pret ? Promise.resolve(pret) : prepare()).then(function (p) { pret = p; return poster(p); }).then(function () { alerte(""); l.etat("Reçu par Notes", "ok"); return true; });
+    }).catch(function (e) {
+      l.etat(e.message, "non");
+      var r = document.createElement("button"); r.type = "button"; r.textContent = "Réessayer";
+      r.onclick = function () { r.remove(); ajouter(l, prepare, pret); };
+      l.li.appendChild(r);
+      return false;
+    });
+    return file;
+  }
+  function photos(input) {
+    Array.prototype.slice.call(input.files || []).forEach(function (f) {
+      var l = ligne("Photo " + (++numero), "…");
+      ajouter(l, function () { return image(f).then(function (r) { l.vue(r.vue); return paquet({ genre: "image", nom: "photo.jpg" }, r.octets); }); });
+    });
+    input.value = "";
+  }
+  $("camera").onchange = $("galerie").onchange = function () { photos(this); };
+  $("texte").oninput = function () { $("envoyer").disabled = !this.value.trim(); };
+  $("envoyer").onclick = function () {
+    var t = $("texte").value;
+    if (!t.trim()) return;
+    var l = ligne(t.trim().slice(0, 60), "T");
+    $("texte").value = ""; $("envoyer").disabled = true;
+    ajouter(l, function () { return Promise.resolve(paquet({ genre: "texte" }, new TextEncoder().encode(t))); });
+  };
+})();
+</script>
+</body>
+</html>

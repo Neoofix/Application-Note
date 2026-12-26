@@ -297,8 +297,11 @@ const IMP_FILE = /\.(pdf|zip|pptx?|odt|ods|odp|epub|mp3|m4a|wav|ogg|amr|aac|flac
 const impOpenWiki = openWiki;
 openWiki = async function (name) {
   const root = state.settings.project;
-  if (root && IMP_FILE.test(String(name).trim())) {
-    const path = await invoke("import_find_file", { root, name: String(name).trim() }).catch(() => null);
+  // [[cours.pdf#page=3]] : la page n'est comprise que par un lecteur d'extension
+  const [, file, anchor] = /^([^#]*)(?:#(.*))?$/s.exec(String(name).trim()) || [];
+  if (root && file && IMP_FILE.test(file)) {
+    const path = await invoke("import_find_file", { root, name: file }).catch(() => null);
+    if (path && typeof extView === "function" && extView(path, { page: +(/page=(\d+)/.exec(anchor || "") || [])[1] || undefined })) return;
     if (path) { invoke("open_external", { path }).catch((e) => toast(String(e), "error")); return; }
   }
   return impOpenWiki(name);

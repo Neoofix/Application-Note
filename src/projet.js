@@ -602,6 +602,7 @@ async function openTreeFile(path) {
     if (res.value) invoke("open_external", { path }).catch((e) => toast(String(e), "error"));
     return;
   }
+  if (typeof extView === "function" && extView(path)) return; // lecteur d'une extension (PDF…)
   if (BINARY_EXT.has(ext)) { invoke("open_external", { path }).catch((e) => toast(String(e), "error")); return; }
   await flush();
   try { await openNoteQuiet(await invoke("open_path_cmd", { path })); } catch (e) {
@@ -806,6 +807,8 @@ function treeMenu(x, y, row) {
   if (row) {
     const versions = gitTreeItems(path, isDir);
     if (versions.length) items.push(null, ...versions);
+    const more = typeof extMenuItems === "function" ? extMenuItems("tree", { path, dir: isDir, name: fileName(path), ext: isDir ? "" : extOf(path) }) : [];
+    if (more.length) items.push(null, ...more.map((m) => [m.icon, m.label, m.fn]));
     items.push(null,
       ...(!isDir ? [["external", "Ouvrir avec Windows", () => invoke("open_external", { path }).catch((e) => toast(String(e), "error"))]] : []),
       ["scissors", "Couper", () => setClip(path, true), "", "Ctrl+X"],

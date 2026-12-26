@@ -82,8 +82,9 @@ function laySetup() {
   const page = document.getElementById("page"), box = document.getElementById("console");
   const work = document.createElement("div");
   work.className = "lay-work";
-  page.before(work);
-  work.append(page, box);
+  (page.closest(".duo") || page).before(work);
+  // #page est dans `.duo`, qui peut montrer un volet à côté (duo.js)
+  work.append(page.closest(".duo") || page, box);
   layEls.work = work;
   // bord de la barre latérale
   const g = document.createElement("div");

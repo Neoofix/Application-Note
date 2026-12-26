@@ -322,7 +322,7 @@ function kbBuild() {
       <div class="kb-body"><div class="kb-slot"></div><div class="kb-list" role="list" aria-label="${label}"></div><div class="kb-more"></div></div>
     </section>`).join("")}</div>
     <div class="kb-say" aria-live="polite"></div>`;
-  $("page").before(s);
+  $("page").closest(".duo").before(s);
   kb.el = s;
   for (const c of s.querySelectorAll(".kb-col")) {
     kb.cols[c.dataset.s] = { el: c, n: c.querySelector(".kb-n"), body: c.querySelector(".kb-body"), slot: c.querySelector(".kb-slot"), list: c.querySelector(".kb-list"), more: c.querySelector(".kb-more") };

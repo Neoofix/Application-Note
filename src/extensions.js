@@ -990,6 +990,8 @@ function makeApi(rt) {
   };
 
   const fs = {
+    /** Contenu d'un fichier, en octets (Uint8Array). 300 Mo au plus. */
+    readBytes: async (path) => new Uint8Array(await invoke("fs_read_bytes", { path })),
     read: (path) => invoke("fs_read_text", { path }),
     write: async (path, text) => { await invoke("fs_write_text", { path, text: String(text) }); if (state.settings.project) loadTree(); },
     /** Écrit un fichier binaire (image…) : Uint8Array, ArrayBuffer, tableau d'octets, base64 ou adresse data:…;base64. */
@@ -1009,7 +1011,7 @@ function makeApi(rt) {
     }).then((r) => !!r.value),
     async prompt(text, o = {}) {
       const res = await modal({
-        html: `<h3>${esc(o.title || ext.name)}</h3>${text ? `<p class="ext-pre">${esc(String(text))}</p>` : ""}<label class="field"><input id="extPrompt" type="${o.type === "number" ? "number" : "text"}" autocomplete="off" spellcheck="false" placeholder="${esc(o.placeholder || "")}"></label>`,
+        html: `<h3>${esc(o.title || ext.name)}</h3>${text ? `<p class="ext-pre">${esc(String(text))}</p>` : ""}<label class="field"><input id="extPrompt" type="${["number", "password"].includes(o.type) ? o.type : "text"}" autocomplete="off" spellcheck="false" placeholder="${esc(o.placeholder || "")}"></label>`,
         focus: "#extPrompt",
         build: (d) => { d.querySelector("#extPrompt").value = o.value ?? ""; },
         actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: o.ok || "OK", kind: "primary", value: true, primary: true }],
@@ -1403,6 +1405,7 @@ function makeApi(rt) {
   api.window = extWindowApi(rt, alive);
   api.ocr = extOcrApi(); // ocr.js
   api.images = extImagesApi(rt, alive);
+  extPlusApi(rt, alive, api); // ext-plus.js : side, viewers, menus, phone, notify, share, lib
   return Object.freeze(api);
 }
 

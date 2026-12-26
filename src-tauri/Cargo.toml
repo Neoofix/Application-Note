@@ -35,6 +35,10 @@ quick-xml = "0.42"
 cfb = "0.17"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
 trash = "5.2.3"
+# envoi depuis un téléphone (serveur local ouvert seulement pendant que le QR code est affiché)
+chacha20poly1305 = "0.10"
+qrcodegen = "1.8"
+if-addrs = "0.16"
 
 # icône dans la zone de notification (Windows, macOS) : Notes reste ouverte pour les rappels.
 # Pas sous Linux : il faudrait libayatana-appindicator, absente de bien des systèmes.

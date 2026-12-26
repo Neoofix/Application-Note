@@ -218,6 +218,10 @@ function tabsMenu(id, at) {
   if (n && n.path) items.push(null,
     { label: "Copier le chemin", icon: "copy", fn: () => navigator.clipboard.writeText(n.path).then(() => toast("Chemin copié", "ok")).catch(() => toast("Impossible de copier.", "error")) },
     { label: "Afficher dans le dossier", icon: "folderOpen", fn: () => invoke("show_in_folder", { path: n.path }).catch((e) => toast(String(e), "error")) });
+  if (n && typeof extMenuItems === "function") {
+    const more = extMenuItems("tab", { id, title: n.title, path: n.path || null, locked: !!n.sealed });
+    if (more.length) items.push(null, ...more);
+  }
   openMenu(items, at, "left");
 }
 
@@ -230,18 +234,19 @@ function tabsBind(bar) {
     if (!tab) return;
     if (e.button === 1) { e.preventDefault(); return; } // pas de défilement automatique
     if (e.button !== 0 || e.target.closest(".tab-x")) return;
-    drag = { tab, id: +tab.dataset.id, x0: e.clientX, on: false, pointer: e.pointerId };
+    drag = { tab, id: +tab.dataset.id, x0: e.clientX, y0: e.clientY, on: false, pointer: e.pointerId };
   });
   document.addEventListener("pointermove", (e) => {
     if (!drag) return;
     if (!drag.on) {
-      if (Math.abs(e.clientX - drag.x0) < 6) return;
+      if (Math.abs(e.clientX - drag.x0) < 6 && Math.abs(e.clientY - drag.y0) < 12) return;
       drag.on = true;
       hideTip();
       try { drag.tab.setPointerCapture(drag.pointer); } catch { /* ignoré */ }
       drag.tab.classList.add("dragging");
       document.body.classList.add("tabs-dragging");
     }
+    if (typeof duoTabOver === "function" && duoTabOver(e)) return; // déposé à côté de l'éditeur (duo.js)
     // l'onglet passe devant / derrière ses voisins du même groupe (épinglés ou non)
     const pinned = drag.tab.classList.contains("pinned");
     const same = [...strip.querySelectorAll(".tab")].filter((t) => t !== drag.tab && t.classList.contains("pinned") === pinned);
@@ -258,6 +263,7 @@ function tabsBind(bar) {
     const d = drag;
     drag = null;
     if (d.on) {
+      if (typeof duoTabDrop === "function") { if (e.type === "pointerup") duoTabDrop(e, d.id); else duoTabOver(null); }
       d.tab.classList.remove("dragging");
       document.body.classList.remove("tabs-dragging");
       const order = [...strip.querySelectorAll(".tab")].map((t) => +t.dataset.id);

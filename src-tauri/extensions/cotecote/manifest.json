@@ -1,0 +1,17 @@
+{
+  "id": "neoofix.cotecote",
+  "name": "Côte à côte (notes et PDF)",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Deux notes l'une à côté de l'autre, ou ton cours en PDF à côté de la note : tu lis d'un côté et tu écris de l'autre. Recherche dans le PDF, dernière page retenue, passages cités dans la note avec un lien vers la page.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.8.0" },
+  "contributes": {
+    "settings": [
+      { "id": "place", "type": "choice", "label": "Ouvrir à côté", "options": [{ "value": "right", "label": "À droite" }, { "value": "left", "label": "À gauche" }], "default": "right" },
+      { "id": "retenir", "type": "boolean", "label": "Rouvrir au démarrage ce qui était à côté", "default": true },
+      { "id": "sombre", "type": "boolean", "label": "Pages du PDF sombres en mode sombre", "description": "Les couleurs des pages sont inversées (les images aussi).", "default": false }
+    ]
+  }
+}

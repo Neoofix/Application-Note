@@ -23,6 +23,8 @@ mod sauvegarde;
 mod store;
 mod taches;
 mod tags;
+mod telephone;
+mod textes;
 mod txt;
 mod update;
 mod web;
@@ -955,6 +957,48 @@ fn fs_copy(from: String, to: String) -> Result<(), String> {
 #[tauri::command]
 fn fs_exists(path: String) -> bool {
     Path::new(&path).exists()
+}
+
+/// Contenu d'un fichier binaire (PDF…), sans conversion : notes.fs.readBytes. 300 Mo au plus.
+#[tauri::command]
+async fn fs_read_bytes(path: String) -> Result<tauri::ipc::Response, String> {
+    let fail = |e: std::io::Error| format!("Impossible de lire {path} : {e}");
+    if std::fs::metadata(&path).map_err(fail)?.len() > 300 * 1024 * 1024 {
+        return Err("Ce fichier est trop lourd (300 Mo au plus).".into());
+    }
+    std::fs::read(&path).map(tauri::ipc::Response::new).map_err(fail)
+}
+
+/// Fenêtre « Ouvrir » pour une extension : notes.ui.pickFile.
+#[tauri::command]
+async fn pick_file(app: AppHandle, title: String, label: String, extensions: Vec<String>) -> Option<String> {
+    let ext: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let mut d = app.dialog().file().set_title(title);
+    if !ext.is_empty() {
+        d = d.add_filter(label, &ext);
+    }
+    d.blocking_pick_file().and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Notification du système : notes.notify.
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    let cut = |s: String, n: usize| s.chars().take(n).collect::<String>();
+    app.notification().builder().title(cut(title, 120)).body(cut(body, 400)).show().map_err(|e| e.to_string())
+}
+
+/// Texte (Markdown) des notes et des fichiers du projet qui contiennent un de ces mots : notes.notes.texts.
+#[tauri::command]
+async fn texts_scan(db: State<'_, Db>, root: Option<String>, needles: Vec<String>) -> Result<Vec<textes::Text>, String> {
+    let (mut out, known) = {
+        let store = lock(&db);
+        (textes::from_notes(&store.data.notes, &needles), store.data.notes.iter().filter_map(|n| n.path.clone()).collect::<Vec<_>>())
+    };
+    if let Some(root) = root.as_deref().map(Path::new).filter(|r| r.is_dir()) {
+        out.extend(textes::from_files(root, &needles, &known));
+    }
+    Ok(out)
 }
 
 #[tauri::command]
@@ -2073,6 +2117,14 @@ fn main() {
             fs_write_bytes,
             fs_copy,
             fs_exists,
+            fs_read_bytes,
+            pick_file,
+            notify,
+            texts_scan,
+            telephone::phone_start,
+            telephone::phone_stop,
+            telephone::phone_running,
+            telephone::phone_take,
             code_tools,
             install_tool,
             portable_tool,

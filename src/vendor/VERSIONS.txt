@@ -1,5 +1,6 @@
 Bibliothèques livrées avec Notes, non modifiées (voir la licence dans chaque dossier).
-Chargées à la demande par src/rendus.js, seulement quand une note en a besoin.
+Chargées à la demande (src/rendus.js, src/ext-plus.js), seulement quand on en a besoin.
 
 katex    0.19.1   https://registry.npmjs.org/katex/-/katex-0.19.1.tgz       (dist/, polices .woff2 seulement)
 mermaid  13.0.0   https://registry.npmjs.org/mermaid/-/mermaid-13.0.0.tgz   (dist/mermaid.min.js)
+pdfjs    6.5.438  https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz (legacy/build/*.min.mjs, standard_fonts/, wasm/ sans quickjs ni cmaps)

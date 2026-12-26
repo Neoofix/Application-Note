@@ -1745,7 +1745,7 @@ body.lay-resizing iframe { pointer-events: none; }
 /* éditeur + console : l'un sous l'autre, ou côte à côte (console à droite) */
 .lay-work { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .lay-work.con-right { flex-direction: row; }
-.lay-work.con-right > .page { min-width: 0; }
+.lay-work.con-right > :is(.page, .duo) { min-width: 0; }
 .lay-work.con-right > .console { height: auto !important; min-height: 0; width: var(--lay-con-w, 440px); border-top: 0; border-left: 1px solid var(--line-2); }
 .lay-work.con-right > .console .con-grip { top: 0; bottom: 0; left: -4px; width: 8px; height: auto; cursor: ew-resize; }
 .console .con-grip:hover { background: linear-gradient(180deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
