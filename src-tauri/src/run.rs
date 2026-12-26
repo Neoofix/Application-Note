@@ -60,6 +60,7 @@ pub const TOOLS: &[Tool] = &[
     Tool { id: "java", name: "Java (JDK)", exes: &["java"], winget: "EclipseAdoptium.Temurin.21.JDK", langs: "Java (.java)" },
     Tool { id: "go", name: "Go", exes: &["go"], winget: "GoLang.Go", langs: "Go (.go)" },
     Tool { id: "rust", name: "Rust", exes: &["rustc"], winget: "Rustlang.Rustup", langs: "Rust (.rs)" },
+    Tool { id: "git", name: "Git", exes: &["git"], winget: "Git.Git", langs: "Versions des projets, GitHub" },
 ];
 
 /// Outil nécessaire pour lancer un fichier de cette extension.
@@ -110,6 +111,7 @@ pub fn fresh_path() -> OsString {
         dirs.push(pf.join("nodejs"));
         dirs.push(pf.join("dotnet"));
         dirs.push(pf.join(r"Go\bin"));
+        dirs.push(pf.join(r"Git\cmd"));
         for home in jdk_dirs() {
             dirs.push(home.join("bin"));
         }
@@ -567,13 +569,13 @@ pub struct Exit {
 }
 
 #[cfg(windows)]
-fn no_window(cmd: &mut Command) {
+pub fn no_window(cmd: &mut Command) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     cmd.creation_flags(CREATE_NO_WINDOW);
 }
 #[cfg(not(windows))]
-fn no_window(_: &mut Command) {}
+pub fn no_window(_: &mut Command) {}
 
 /// Texte reçu d'un programme : UTF-8, sinon Windows-1252 ; garde un caractère coupé pour la suite.
 fn decode_chunk(pending: &mut Vec<u8>, chunk: &[u8]) -> String {
@@ -901,7 +903,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Arrête le programme et ceux qu'il a lancés (dotnet run, go run…).
-fn kill_tree(c: &mut Child) {
+pub fn kill_tree(c: &mut Child) {
     #[cfg(windows)]
     {
         let mut k = Command::new("taskkill");

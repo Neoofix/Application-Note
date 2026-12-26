@@ -7,6 +7,7 @@ mod cloud;
 mod dictee;
 mod export;
 mod ext;
+mod git;
 mod images;
 mod importer;
 mod kanban;
@@ -1872,6 +1873,7 @@ fn main() {
         .setup(|app| {
             let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
             run::set_tools_dir(dir.join("outils"));
+            git::set_data_dir(&dir);
             log_panics(dir.join("plantages.log"));
             let mut store = Store::load(dir);
             let tour = store.data.launch(env!("CARGO_PKG_VERSION"));
@@ -2016,6 +2018,27 @@ fn main() {
             importer::import_find_file,
             project_info,
             project_status,
+            git::git_status,
+            git::git_trust,
+            git::git_init,
+            git::git_diff,
+            git::git_commit,
+            git::git_undo_commit,
+            git::git_discard,
+            git::git_log,
+            git::git_show,
+            git::git_restore,
+            git::git_fetch,
+            git::git_sync,
+            git::git_set_remote,
+            git::git_clone,
+            git::git_branches,
+            git::git_switch,
+            git::git_merge,
+            git::git_resolve,
+            git::git_merge_abort,
+            git::git_identity,
+            git::git_cancel,
             project_remove,
             project_rename_root,
             project_copy,

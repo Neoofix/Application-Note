@@ -33,6 +33,7 @@ const GS_SETTINGS = [
   ["import", "Importer depuis Obsidian", "coffre vault obsidian import"],
   ["cloud", "Cloud et NAS", "onedrive google drive dropbox synology ugreen nas"],
   ["code", "Suggestions pendant la frappe", "autocomplétion code"],
+  ["code", "Git dans les projets", "github versions commit branche dépôt"],
   ["code", "Retour à la ligne automatique", "code"],
   ["code", "Taille du code", "zoom code"],
   ["code", "Installer tout seul les outils manquants", "compilateurs"],

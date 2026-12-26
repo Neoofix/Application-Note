@@ -902,6 +902,7 @@ function ideSettings() {
   const rows = panel.querySelectorAll(".s-row");
   const after = rows[rows.length - 1];
   if (after) after.after(box); else panel.querySelector("h2").after(box);
+  box.append(gitSettingRow());
   const val = { wrap: () => code.wrap, clear: () => ide.get("clear", true), autoinstall: () => ide.get("autoinstall", true) };
   const render = () => {
     box.querySelectorAll("[data-ide]").forEach((b) => b.classList.toggle("on", !!val[b.dataset.ide]()));

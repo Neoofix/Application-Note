@@ -941,6 +941,7 @@ async function saveToDesktop(opts) {
     renderFileChip();
     updateCard(id);
     setSave("saved");
+    if (inProject(n)) gitSoon(500);
     if (!res.offline && (state.settings.confirmations || !wasLinked)) {
       toast(wasLinked ? `Enregistré dans ${fileName(res.path)}` : path ? `Enregistré : ${fileName(res.path)}` : `Créé ${saveDest()} : ${fileName(res.path)}`, "ok",
         { label: "Afficher", fn: () => invoke("show_in_folder", { path: res.path }) });

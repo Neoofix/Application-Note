@@ -45,6 +45,7 @@ function setTab(tab) {
   el.search.value = "";
   showHits(false);
   if (p) renderProject(); else renderList();
+  gitBar();
 }
 $("sideTabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setTab(b.dataset.tab); });
 
@@ -402,6 +403,7 @@ function renderProject() {
   proj.head.hidden = !root;
   proj.tree.hidden = !root || !proj.hits.hidden;
   proj.empty.hidden = !!root;
+  gitProject();
   if (!root) { renderProjectEmpty(); return; }
   proj.name.querySelector("span").textContent = fileName(root) || root;
   proj.name.dataset.tip = `${root}\n(clic : menu du projet)`;
@@ -464,6 +466,8 @@ async function loadTree() {
     proj.tree.scrollTop = scroll;
     markClip();
     markTree();
+    gitMark();
+    gitSoon(700); // des fichiers ont pu changer
   } catch (e) {
     if (token !== proj.treeToken) return;
     const [exists] = await invoke("project_status", { paths: [root] }).catch(() => [true]);
@@ -532,6 +536,7 @@ async function toggleDir(row, open = !row.classList.contains("open")) {
     kids.hidden = false;
     markClip();
     markTree();
+    gitMark();
   } else {
     proj.open.delete(normPath(path));
     kids.hidden = true;
@@ -799,6 +804,8 @@ function treeMenu(x, y, row) {
     ...(clip ? [["clipboard", `Coller « ${fileName(clip.path)} »`, () => pasteInto(dir), "", "Ctrl+V"]] : []),
   ];
   if (row) {
+    const versions = gitTreeItems(path, isDir);
+    if (versions.length) items.push(null, ...versions);
     items.push(null,
       ...(!isDir ? [["external", "Ouvrir avec Windows", () => invoke("open_external", { path }).catch((e) => toast(String(e), "error"))]] : []),
       ["scissors", "Couper", () => setClip(path, true), "", "Ctrl+X"],
@@ -999,12 +1006,14 @@ proj.name.addEventListener("click", async (e) => {
     ["cloud", "Cloud et NAS…", openCloud],
     ["obsidian", "Importer depuis Obsidian…", () => openObsidianImport()],
     ["download", "Importer d'une autre appli…", () => openImport()],
+    ["branch", "Copier un dépôt en ligne (Git)…", () => gitClone()],
     null,
     ["edit", "Renommer le projet…", () => renameProject(root)],
     ["folderOpen", "Ouvrir dans l'Explorateur", () => invoke("open_external", { path: root }).catch((er) => toast(String(er), "error"))],
     ["link", "Copier le chemin", () => copyText(root)],
     ["cog", "Commandes du projet (▶)…", editProjectCommands],
     ["columns", "Tableau des tâches (Kanban)", () => openKanban("project")],
+    ["branch", "Versions du projet (Git)", () => gitOpenPanel()],
     ["upload", "Exporter le projet (site, PDF…)…", () => exportProject(root)],
     null,
     ["x", "Fermer le projet", closeProject],
@@ -1079,6 +1088,7 @@ function projectNoteNames() {
 /** Appelé après chaque enregistrement d'un fichier. */
 function projectSaved(n, renamed) {
   if (!inProject(n)) return;
+  gitSoon(700);
   if (renamed) loadTree();
   if (/\.(md|markdown|txt)$/i.test(n.path)) {
     clearTimeout(proj.graphTimer);
@@ -1286,4 +1296,5 @@ function graphView(canvas, emptyEl) {
 }
 
 /* ================== Démarrage ================== */
+gitStart();
 start();

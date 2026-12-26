@@ -168,11 +168,16 @@ fn clean_name(name: &str) -> Result<String, String> {
     Ok(n)
 }
 
+/// Dossier des projets : Documents › Projets Notes.
+pub(crate) fn projects_home() -> Result<PathBuf, String> {
+    Ok(dirs::document_dir().or_else(dirs::home_dir).ok_or("Impossible de trouver le dossier Documents.")?.join("Projets Notes"))
+}
+
 /// Dossier (encore libre) d'un nouveau projet.
 pub(crate) fn new_project_dir(parent: Option<&Path>, name: &str) -> Result<PathBuf, String> {
     let parent = match parent {
         Some(p) => p.to_path_buf(),
-        None => dirs::document_dir().or_else(dirs::home_dir).ok_or("Impossible de trouver le dossier Documents.")?.join("Projets Notes"),
+        None => projects_home()?,
     };
     let stem = clean_name(name)?;
     let mut dir = parent.join(&stem);

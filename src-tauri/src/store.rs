@@ -285,7 +285,7 @@ pub fn file_stem_for(title: &str) -> String {
     stem
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
+pub fn same_path(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
         a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
     } else {
@@ -1352,7 +1352,7 @@ pub fn starter_blocks(ext: &str) -> Vec<Block> {
 }
 
 /// `\\?\C:\...` (canonicalize sous Windows) -> `C:\...` ; `\\?\UNC\nas\notes` -> `\\nas\notes`
-fn simplify_path(p: PathBuf) -> PathBuf {
+pub fn simplify_path(p: PathBuf) -> PathBuf {
     let s = p.to_string_lossy();
     if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{rest}"));
@@ -1386,13 +1386,13 @@ fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
 
 /// Met un fichier dans la Corbeille de l'ordinateur. Faux si c'est impossible.
 #[cfg(not(test))]
-fn send_to_trash(path: &Path) -> bool {
+pub fn send_to_trash(path: &Path) -> bool {
     trash::delete(path).is_ok() && !path.exists()
 }
 
 /// Pendant les tests, la « Corbeille » est un dossier temporaire (rien ne part dans la vraie).
 #[cfg(test)]
-fn send_to_trash(path: &Path) -> bool {
+pub fn send_to_trash(path: &Path) -> bool {
     let dir = std::env::temp_dir().join(format!("notes-test-corbeille-{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
     fs::rename(path, dir.join(format!("{}-{}", now_ms(), path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))).is_ok()
