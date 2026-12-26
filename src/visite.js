@@ -17,7 +17,7 @@
    Clavier : → / Entrée = suivant, ← = précédent, Échap = quitter (dans la bulle pour le tutoriel). */
 
 /** Nouveautés annoncées après une mise à jour (à tenir à jour à chaque version). */
-const NOUVEAUTES = "Un tableau Kanban pour tes tâches (Ctrl+Alt+K), un panneau pour tes #tags (Ctrl+Maj+G), les schémas Mermaid et les formules dans les notes Markdown, la dictée vocale sous Windows (Ctrl+Alt+D), des sauvegardes automatiques à activer dans Paramètres › Fichiers, un onglet « Importer » (Obsidian, Notion, Evernote, Google Keep, OneNote…), beaucoup plus de personnalisation (taille, couleurs, barres, raccourcis…) et trois nouvelles extensions : « Moyennes » (tes notes d'école, coefficients et moyennes), « Note du jour et modèles » et « Texte des images ». Notes est aussi plus rapide quand tu as beaucoup de notes.";
+const NOUVEAUTES = "Git dans tes projets : enregistre des versions, reviens en arrière et envoie sur GitHub (Ctrl+Alt+G). Cinq nouveautés dans Paramètres › Extensions : « Côte à côte » (deux notes, ou une note et un PDF), « Envoyer depuis le téléphone » (photos depuis un iPhone ou un Android), « Fiches de révision » (écris « question :: réponse » dans tes notes), « Devoirs et emploi du temps » (avec un rappel la veille), et « Moyennes », qui accepte maintenant plusieurs écoles et peut lire un bulletin en photo avec Claude (facultatif).";
 
 const TOUR_STEPS = [
   {

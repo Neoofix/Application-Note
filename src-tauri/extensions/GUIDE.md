@@ -269,6 +269,7 @@ notes.on("open", (note) => { /* note.id, note.title, note.path, note.ext */ });
 | `insert(texte)` | Écrit à la place du curseur (ou de la sélection). |
 | `replaceSelection(texte)` | Remplace la sélection. |
 | `setText(texte)` | Remplace tout le texte (fichiers de code et texte brut seulement). |
+| `focus()` | Remet le curseur dans la note. |
 
 Les commandes lancées depuis la palette travaillent sur la sélection d'avant l'ouverture de la palette.
 Pour un fichier ouvert dans l'éditeur d'une extension (`notes.editors`), `getText` / `setText` lisent et
@@ -295,7 +296,9 @@ await notes.notes.create({ title: "Courses", blocks: blocs });   // le curseur e
 | `insert(blocs)` | Insère des blocs à la place du curseur (dans une note vide : ils la remplissent). |
 | `parse(texte, format)` | Texte → blocs. `format` : `"md"` (défaut) ou `"txt"` (format de Notes avec ses marqueurs, qui garde aussi les couleurs, tailles et alignements). |
 | `format(blocs, format)` | Blocs → texte, dans l'autre sens. |
-| `preview(élément, blocs)` | Affiche des blocs dans un élément de ta fenêtre ou de ton panneau, comme dans l'éditeur. |
+| `preview(élément, blocs, { math })` | Affiche des blocs dans un élément de ta fenêtre ou de ton panneau, comme dans l'éditeur. `math: true` : formules et schémas dessinés. |
+| `texts(mots)` | Texte, en Markdown, des notes et des fichiers `.md` / `.txt` du projet ouvert qui contiennent un de ces morceaux : `[{ id, path, title, text }]`. **Jamais les notes verrouillées.** |
+| `reveal(texte)` | Va au premier endroit de la note affichée qui contient ce texte (après `open`). |
 | `CARET` | Caractère à mettre dans le texte d'un bloc : le curseur ira là. Il n'est jamais enregistré. |
 
 Dans une note en Markdown, ce que le Markdown ne sait pas garder (couleurs, alignement…) est retiré. Les images
@@ -365,11 +368,12 @@ ed.dispose();                          // retire l'éditeur (fait tout seul quan
 | `toast(texte, type)` | rien (comme `notes.toast`) |
 | `alert(texte, { title })` | une promesse, quand on ferme |
 | `confirm(texte, { title, ok, danger })` | `true` / `false` |
-| `prompt(texte, { title, value, placeholder, type })` | le texte tapé, ou `null` (Annuler) |
+| `prompt(texte, { title, value, placeholder, type })` | le texte tapé, ou `null` (Annuler). `type: "password"` cache ce qu'on tape. |
 | `pick(liste, { placeholder, value, preview })` | l'élément choisi, ou `null`. Liste de textes, ou d'objets `{ label, description, value }` (renvoie `value`). `value` : élément sélectionné à l'ouverture ; `preview(valeur)` : appelée chaque fois que la sélection change (↑ ↓, recherche), pour un aperçu en direct. |
 | `ask({ title, text, fields })` | plusieurs champs d'un coup : `fields` = `[{ id, label, value, placeholder, options }]` ; renvoie `{ id: valeur }` ou `null` |
 | `dialog({ title, width, render, actions, focus, validate })` | une fenêtre que tu remplis : `render(el, fermer)`. `actions` = `[{ label, value, primary, danger }]` (les boutons du bas) ; renvoie la `value` du bouton cliqué, celle de `fermer(value)`, ou `null` (Annuler, Échap). `focus` : sélecteur CSS du champ actif au départ ; `validate(value)` : `false` empêche de fermer. Une fenêtre à la fois : attends sa réponse avant d'en ouvrir une autre. |
 | `pickFolder(titre)` | le chemin d'un dossier, ou `null` |
+| `pickFile({ title, label, extensions })` | le chemin d'un fichier choisi, ou `null`. Exemple : `{ label: "PDF", extensions: ["pdf"] }` |
 | `addStyle(css)` | ajoute une feuille de style à Notes ; renvoie `{ update(css), dispose() }`. Retirée toute seule quand l'extension s'arrête. |
 
 ```js
@@ -434,6 +438,8 @@ Le code de la page peut aussi écouter l'évènement `notes-theme` de `window` (
 | `read(chemin)` | Texte d'un fichier. |
 | `write(chemin, texte)` | Écrit un fichier (crée les dossiers). |
 | `writeBytes(chemin, données)` | Écrit un fichier binaire (image…) : `Uint8Array`, `ArrayBuffer`, tableau d'octets, base64 ou adresse `data:…;base64,…`. |
+| `readBytes(chemin)` | Contenu d'un fichier binaire (`Uint8Array`). |
+| `openExternal(chemin)` | Ouvre un fichier avec l'application de l'ordinateur. |
 | `copy(de, vers)` | Copie un fichier. |
 | `exists(chemin)` | `true` / `false`. |
 | `list(dossier)` | `[{ name, path, dir, ext }]`. |
@@ -458,6 +464,8 @@ notes.images.addAction({
 
 | Fonction | Rôle |
 | --- | --- |
+| `insert(images)` | Ajoute des images (`File` ou chemins) dans la note ouverte, à la place du curseur. |
+| `allowed()` | La note ouverte accepte-t-elle des images ? |
 | `addAction({ … })` | Ajoute un bouton à la barre affichée quand on clique sur une image. Il est grisé pendant que `run` travaille. |
 | `await list({ root })` | Images des notes et du projet ouvert (`root` : un autre projet, ou `null` pour aucun) : `{ images, locked, cut }`. Chaque image : `{ path, name, stamp, size, note }`, où `stamp` est sa date de modification et `note` = `{ id, path, title, src }`, ou `null`. |
 | `await reveal(image)` | Ouvre la note à cette image (une image de `list`), ou montre le fichier dans son dossier. |
@@ -482,6 +490,66 @@ const { text, lang } = await notes.ocr.read("clipboard");
 Windows lit l'image sur l'ordinateur : rien n'est envoyé. Si `read` échoue, l'erreur a un `message` à montrer et un
 `code` : `platform` (pas sous Windows), `language` (langue pas installée), `empty` (pas d'image dans le
 presse-papiers), `format`, `size`, `file`, `timeout`, `memory`…
+
+### À côté de l'éditeur : notes.side
+
+Un volet partage l'écran avec l'éditeur. Tu y mets une autre note, ou ce que tu veux.
+
+```js
+await notes.side.openNote(id, { place: "right" });        // une autre note (un clic dedans permet d'y écrire)
+const volet = notes.side.open({
+  title: "Mon volet", icon: "book", el: monElement, place: "left",
+  actions: [{ icon: "x", label: "Vider", run() {} }], onClose() {},
+});
+volet.setTitle("Page 2"); volet.close();
+```
+
+`side.current()` dit ce qui est à côté (`{ kind: "note", id, place }`, `{ kind: "view" }` ou `null`), `side.close()` le ferme,
+`side.onTabDrop((id, "left" | "right") => …)` réagit à un onglet glissé sur l'éditeur.
+
+### Lecteurs de fichiers et menus : notes.viewers, notes.menus
+
+```js
+// un fichier que Notes ne sait pas ouvrir, cliqué dans l'arbre ou dans un [[lien]]
+notes.viewers.register({ extensions: ["pdf"], open(chemin, { page }) { /* … */ } });
+// lignes ajoutées au clic droit : « tab » (onglet : { id }) ou « tree » (arbre du projet : { path, dir })
+notes.menus.add("tree", (c) => (c.dir ? [] : [{ label: "Compter les mots", icon: "type", run() {} }]));
+```
+
+`await notes.lib("pdfjs")` charge PDF.js, livré avec Notes : `{ lib, options }`, puis `lib.getDocument({ data, ...options })`.
+
+### Depuis un téléphone : notes.phone
+
+```js
+const nb = await notes.phone.receive({
+  title: "Photographie ton ticket", once: true,             // once : se ferme après le premier envoi
+  async onReceive(x) { if (x.kind === "image") await notes.images.insert(x.file); else notes.editor.insert(x.text); },
+});
+```
+
+Affiche un QR code ; le téléphone (iPhone ou Android) envoie des photos ou du texte par le Wi-Fi, chiffrés. Renvoie le nombre
+d'envois. Si `onReceive` renvoie `false`, l'envoi n'est pas compté.
+
+### Notification : notes.notify
+
+`notes.notify("Titre", "Texte")` montre une notification de l'ordinateur, même si Notes est réduit.
+
+### Entre extensions : notes.share
+
+```js
+notes.share.provide({ matieres: () => ["Maths"] });        // ce que ton extension met à disposition
+const m = notes.share.get("neoofix.moyennes");             // null si elle n'est pas là : vérifie toujours
+if (m) m.ajouterNote({ matiere: "Maths", titre: "Chapitre 3", date: "2026-12-20", coef: "2" });
+```
+
+| Extension | Ce qu'elle partage |
+| --- | --- |
+| `neoofix.moyennes` | `matieres()`, `annee()`, `ajouterNote({ matiere, titre, date, coef, type })`, `dejaNotee({ matiere, titre, date })` |
+| `neoofix.agenda` | `ajouter({ type: "devoir" ou "examen", matiere, titre, date })` |
+| `neoofix.fiches` | `branches()` (à faire aujourd'hui et total), `reviser(branche)` |
+| `neoofix.claude` | `pret()`, `requete(corps, { nom, signal, beta })` : une demande à l'API avec la clé de l'utilisateur, **après son accord**. La clé n'est jamais donnée. |
+
+Ne partage jamais une clé ou un mot de passe : toutes les extensions peuvent lire ce que tu mets ici.
 
 ### Extraits de code : notes.snippets
 
@@ -641,6 +709,11 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
   « Nouvelle note » (`notes.templates.addNote`), panneau, évènement `start`, fichiers du projet.
 - **Moyennes (notes scolaires)** : grande fenêtre à onglets (`notes.ui.dialog`), données complètes dans `notes.storage`
   avec annulation, graphiques SVG, panneau, création d'une note avec des tableaux, export et reprise d'un fichier.
+- **Côte à côte** : volet (`notes.side`), lecteur de PDF (`notes.viewers`, `notes.lib`), menus (`notes.menus`).
+- **Envoyer depuis le téléphone** : `notes.phone`, `notes.images.insert`.
+- **Fiches de révision** : lecture des notes (`notes.notes.texts`), affichage d'un morceau de note avec ses formules (`preview`),
+  clavier dans une fenêtre, statistiques, partage avec une autre extension.
+- **Devoirs et emploi du temps** : formulaires, notifications à heure fixe (`notes.notify`), lien avec Moyennes et Fiches (`notes.share`).
 - **draw.io** : éditeur de fichiers (`notes.editors`) dans une `<iframe>` avec `postMessage`, thème suivi,
   message hors connexion, export d'images (`notes.fs.writeBytes`).
 
