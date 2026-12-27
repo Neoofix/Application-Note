@@ -1399,7 +1399,7 @@ async fn export_note(app: AppHandle, title: String, mut blocks: Vec<Block>, form
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-/// Schéma d'une note (rendus.js) enregistré en image PNG ou SVG, là où l'utilisateur le choisit.
+/// Schéma d'une note (rendus.js) ou photo de la neige (noel.js) enregistré en image PNG ou SVG, là où l'utilisateur le choisit.
 #[tauri::command]
 async fn save_drawing(app: AppHandle, title: String, ext: String, bytes: Vec<u8>) -> Result<Option<String>, String> {
     let label = match ext.as_str() {
@@ -1410,7 +1410,7 @@ async fn save_drawing(app: AppHandle, title: String, ext: String, bytes: Vec<u8>
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("Enregistrer le schéma")
+        .set_title("Enregistrer l'image")
         .set_file_name(format!("{}.{ext}", store::stem_for(&title, &ext)))
         .add_filter(label, &[ext.as_str()]);
     if let Some(d) = dirs::desktop_dir() {
@@ -1418,7 +1418,7 @@ async fn save_drawing(app: AppHandle, title: String, ext: String, bytes: Vec<u8>
     }
     let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
     let path = file.into_path().map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| format!("Impossible d'enregistrer le schéma : {e}"))?;
+    std::fs::write(&path, bytes).map_err(|e| format!("Impossible d'enregistrer l'image : {e}"))?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 

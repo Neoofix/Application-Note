@@ -1,6 +1,6 @@
 /* ================== Décors de saison ==================
    Page d'accueil (`#empty`) décorée et jouable : Noël pendant tout le mois de décembre (noel.js),
-   Halloween pendant 3 jours, du 30 octobre au 1er novembre (halloween.js). Ici : les dates, les
+   Halloween pendant 3 jours, du 30 octobre au 1er novembre (halloween.js). Dessins en pixel art (pixel.js). Ici : les dates, les
    deux <canvas> (derrière et devant le contenu), la souris, le chapeau du logo et les réglages
    (Paramètres › Apparence, localStorage `notes.saison`).
    Rien ne tourne quand la page d'accueil n'est pas visible. Animations coupées (`persoStill`) :
@@ -14,13 +14,13 @@ const SEASONS = {
     label: "Noël", icon: "snow",
     active: (d) => d.getMonth() === 11,
     hello: ["C'est Noël dans Notes : il neige sur la page d'accueil !", "Voir la neige"],
-    hat: '<svg viewBox="0 0 86 60" aria-hidden="true"><path d="M12 47C16 22 34 6 56 9c13 2 20 11 22 22-7-5-12-6-16-4 6 6 9 13 10 20Z" fill="#d8303a"/><path d="M56 9c13 2 20 11 22 22-7-5-12-6-16-4-1-7-3-12-6-18Z" fill="#b3222c"/><rect x="6" y="42" width="72" height="14" rx="7" fill="#fff"/><path d="M8 52c20 5 48 5 68 0-2 3-4 4-6 4H14c-3 0-5-1-6-4Z" fill="#d9e3f0"/><circle cx="78" cy="33" r="7.5" fill="#fff"/></svg>',
+    hat: pxSvg(["......RRRRRR........", "....RRRRRRRRRR......", "...RRRRRRRRRRRr.....", "..RRRRRRRRRRRrrr....", "..RRRRRRRRRRrrrrr...", ".RRRRRRRRRRRr..rr...", ".RRRRRRRRRRRRr.WWW..", ".RRRRRRRRRRRRr.WWWw.", "RRRRRRRRRRRRRRrWWWw.", ".WWWWWWWWWWWWWW.ww..", "WWWWWWWWWWWWWWWW....", "WWWWWWWWWWWWWWWw....", ".wwwwwwwwwwwwww....."]),
   },
   halloween: {
     label: "Halloween", icon: "pumpkin",
     active: (d) => (d.getMonth() === 9 && d.getDate() >= 30) || (d.getMonth() === 10 && d.getDate() === 1),
     hello: ["C'est Halloween dans Notes : la page d'accueil est hantée…", "Aller voir"],
-    hat: '<svg viewBox="0 0 86 60" aria-hidden="true"><path d="M20 49C28 34 32 18 45 3c6 2 12 6 17 12-6-2-9-2-11 0 4 12 9 23 16 34Z" fill="#3c2658"/><path d="M45 3c6 2 12 6 17 12-6-2-9-2-11 0Z" fill="#2a193f"/><path d="M23.5 43c12 5 28 5 39 0l4.5 8H19Z" fill="#ff8a1f"/><ellipse cx="43" cy="51" rx="41" ry="7.5" fill="#4a3069"/><rect x="37" y="42" width="12" height="9" rx="2" fill="none" stroke="#ffd35c" stroke-width="2.5"/></svg>',
+    hat: pxSvg(["...........pp........", "..........PPPp.......", ".........PPPpp.......", ".........PPPp........", "........PPPPp........", "........PPPPpp.......", ".......PPPPPPp.......", ".......PPPPPPpp......", "......PPPPPPPPp......", "......OOOYYYOOo......", "......OOOYpYOOo......", ".....PPPPYYYPPPp.....", ".PPPPPPPPPPPPPPPPPp..", "PPPPPPPPPPPPPPPPPPPPp", "..ppppppppppppppppp.."]),
   },
 };
 
@@ -58,9 +58,6 @@ function saisonHost(id) {
     },
   };
 }
-/** Couleur « #rrggbb » + opacité. */
-const szA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`; };
-
 /* ---------- place, taille, couleurs ---------- */
 /** Où sont les boutons et le logo dans le dessin. */
 function saisonRects() {
@@ -97,16 +94,6 @@ function saisonMeasure() {
   saison.scene.resize(resized);
   saisonWake();
 }
-/** Image de fond qui ne change pas (collines, arbres…) : dessinée une fois par taille et par thème. */
-function saisonLayer(h, draw) {
-  const dpr = Math.min(2, devicePixelRatio || 1), c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(h.w * dpr)); c.height = Math.max(1, Math.round(h.h * dpr));
-  const x = c.getContext("2d");
-  x.scale(dpr, dpr);
-  draw(x);
-  return c;
-}
-
 /* ---------- boucle ---------- */
 function saisonDraw() {
   const { h, scene } = saison, b = saison.back.getContext("2d"), f = saison.front.getContext("2d");
@@ -154,7 +141,8 @@ function saisonStop() {
   saison.back?.remove(); saison.front?.remove();
   saison.back = saison.front = null;
   el.empty.querySelector(".sz-hint")?.remove();
-  el.empty.classList.remove("sz", "sz-grab", "sz-hold", "sz-hand");
+  el.empty.querySelector(".sz-tools")?.remove();
+  el.empty.classList.remove("sz", "sz-grab", "sz-hold", "sz-hand", "sz-draw");
   saisonLogo(document.querySelector(".brand-logo"), "small", null);
   saisonLogo(el.empty.querySelector(".empty-logo"), "big", null);
 }
@@ -189,6 +177,12 @@ function saisonApply() {
   el.empty.classList.add("sz");
   saison.h = saisonHost(id);
   saison.scene = id === "noel" ? noelScene(saison.h) : halloweenScene(saison.h);
+  if (saison.scene.mount) { // palette d'outils du décor
+    const bar = document.createElement("div");
+    bar.className = "sz-tools";
+    saison.scene.mount(bar);
+    el.empty.appendChild(bar);
+  }
   saison.io = new IntersectionObserver((r) => {
     const on = r[r.length - 1].isIntersecting;
     if (on === saison.seen) return;
@@ -208,7 +202,7 @@ function saisonApply() {
 /* ---------- souris ---------- */
 const saisonPos = (e) => { const b = el.empty.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
 function saisonCursor(kind) {
-  for (const k of ["grab", "hold", "hand"]) el.empty.classList.toggle("sz-" + k, kind === k);
+  for (const k of ["grab", "hold", "hand", "draw"]) el.empty.classList.toggle("sz-" + k, kind === k);
 }
 function saisonRelease() {
   if (!saison.pointer) return;
@@ -217,23 +211,25 @@ function saisonRelease() {
   saisonCursor(null);
 }
 el.empty.addEventListener("pointerdown", (e) => {
-  if (!saison.scene || e.button !== 0 || e.target.closest("button")) return;
+  if (!saison.scene || saison.pointer != null || (e.button !== 0 && !(e.button === 2 && saison.scene.right)) || e.target.closest("button, .sz-tools")) return;
   const [x, y] = saisonPos(e), m = saison.h.mouse;
   Object.assign(m, { x, y, in: true });
   e.preventDefault(); // ni sélection de texte ni glisser d'image
-  if (saison.scene.down(x, y)) { saison.pointer = e.pointerId; saisonCursor("hold"); }
+  if (saison.scene.down(x, y, e.button)) { saison.pointer = e.pointerId; saisonCursor("hold"); }
   saisonWake();
 });
 addEventListener("pointermove", (e) => {
   if (!saison.scene || !saison.seen) return;
   if (saison.pointer != null && e.pointerId !== saison.pointer) return;
   const [x, y] = saisonPos(e), { h, scene } = saison, held = saison.pointer != null;
-  Object.assign(h.mouse, { x, y, in: held || el.empty.contains(e.target) });
+  Object.assign(h.mouse, { x, y, in: held || el.empty.contains(e.target), ui: !held && !!e.target.closest?.("button, .sz-tools") });
   if (held) scene.move(x, y);
-  else if (h.mouse.in) saisonCursor(e.target.closest("button") ? null : scene.over(x, y));
+  else if (h.mouse.in) saisonCursor(h.mouse.ui ? null : scene.over(x, y));
   if (held || h.still) saisonWake();
 });
 for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (e) => { if (saison.pointer != null && e.pointerId === saison.pointer) { saisonRelease(); saisonWake(); } });
+el.empty.addEventListener("contextmenu", (e) => { if (saison.scene?.right) e.preventDefault(); }); // clic droit = creuser
+el.empty.addEventListener("wheel", (e) => { if (saison.scene?.wheel && !e.ctrlKey && e.deltaY && !e.target.closest(".sz-tools")) { saison.scene.wheel(e.deltaY); saisonWake(); } }, { passive: true });
 el.empty.addEventListener("dblclick", (e) => { if (saison.scene?.dbl && !e.target.closest("button")) { saison.scene.dbl(...saisonPos(e)); saisonWake(); } });
 el.empty.addEventListener("pointerover", (e) => {
   const b = e.target.closest(".empty-actions .btn");
@@ -301,7 +297,7 @@ function saisonSettings(d) {
   const sw = (k) => `<button class="switch" role="switch" data-saison="${k}"><span class="knob"></span></button>`;
   box.innerHTML = `
     <h4>${svg("snow")} Décors de saison</h4>
-    <div class="s-row"><div><b>Décor de Noël</b><small>Tout le mois de décembre, il neige sur la page d'accueil : boules de neige à lancer, bonshommes de neige à construire.</small></div>${sw("noel")}</div>
+    <div class="s-row"><div><b>Décor de Noël</b><small>Tout le mois de décembre, il neige sur la page d'accueil : la neige se sculpte, avec des outils, des moules et des objets à planter.</small></div>${sw("noel")}</div>
     <div class="s-row"><div><b>Décor d'Halloween</b><small>Du 30 octobre au 1er novembre : citrouilles à creuser, fantômes et chauves-souris sur la page d'accueil.</small></div>${sw("halloween")}</div>
     <div class="s-row"><div><b>Voir un décor maintenant</b><small>À n'importe quel moment de l'année. Il disparaît quand tu ouvres une note.</small></div>
       <div class="sz-try">${Object.entries(SEASONS).map(([k, s]) => `<button class="btn" data-essai="${k}">${svg(s.icon)}<span>${s.label}</span></button>`).join("")}</div></div>`;

@@ -2,16 +2,26 @@
    Nuit de pleine lune : manoir, cimetière, brume, chauves-souris qui fuient la souris. Cliquer sur une
    citrouille la creuse et l'allume (encore un clic : autre tête), la tirer la lance. Un fantôme touché
    lâche des bonbons, que les citrouilles allumées ramassent (`h.data.candy`). Toutes allumées : la lune
-   se réveille et les chauves-souris sortent du manoir. */
+   se réveille et les chauves-souris sortent du manoir. Mouvements en pixels d'écran, dessin en cases (pixel.js). */
+const HALLO_YEUX = [["..#.....#..", ".###...###.", ".###...###."], [".##.....##.", ".##.....##.", ".##.....##."], ["#.........#", "###.....###", ".##.....##."], [".##.....##.", "#..#...#..#", "..........."], ["..#.....#..", ".#.#...#.#.", "..#.....#.."]];
+const HALLO_BOUCHES = [["#.........#", "##.##.##.##", ".#########.", "...##.##..."], ["...........", "#.#.#.#.#.#", "###########", ".#.#.#.#.#."], ["....###....", "...#####...", "...#####...", "....###...."], ["#.........#", "###########", ".#########.", "...#####..."], ["...........", "..#######..", ".##.....##.", "..........."]];
+const HALLO_CHAUVE = [["#...#.#...#", "##.#####.##", ".#########.", "...#####...", "....#.#...."], ["....#.#....", ".#########.", "###########", "#..#.#.#..#"], ["....#.#....", "...#####...", ".#########.", "##.#####.##", "#.........#"]];
+const HALLO_PETITE = [["#..#..#", "##.#.##", ".#####."], [".......", "#######", ".#.#.#."], ["..#.#..", ".#####.", "#.....#"]];
+const HALLO_FANTOME = ["....WWWWW....", "..WWWWWWWWW..", ".WWWWWWWWWWw.", ".WWWWWWWWWWw.", "WWWWWWWWWWWWw", "WWWWWWWWWWWWw", "WWWWWWWWWWWWw", "WWWWWWWWWWWWw", "WWWWWWWWWWWWw", "WWWWWWWWWWWWw", "WWWWWWWWWWWWw", "WWWWWWWWWWWww", "WWWWWWWWWWWww"];
+const HALLO_TRAINE = [["WW.WWW.WWW.ww", "W...W...W...w"], [".WWW.WWW.WWw.", "..W...W...w.."]];
+const HALLO_TOMBES = [["...EEEE...", ".EEEEEEEe.", "EEEEEEEEee", "EeeEeEeEee", "EEEEEEEEee", "EeEeeEeEee", "EEEEEEEEee", "EEEEEEEEee", "EEEEEEEEee", "EEEEEEEEee"], ["...EEe...", "...EEe...", "EEEEEEEEe", "EEEEEEEEe", "...EEe...", "...EEe...", "...EEe...", "...EEe...", "...EEe...", "...EEe..."], [".EEEEEEE..", "EEEEEEEee.", "EEEEEEeee.", "EeeEEEEee.", "EEEEEEEee.", "EEEEEEEEee", "EEEEEEEEee", "EEEEEEEEee"]];
+const HALLO_LETTRES = { B: ["##.", "#.#", "##.", "#.#", "##."], O: ["###", "#.#", "#.#", "#.#", "###"], U: ["#.#", "#.#", "#.#", "#.#", "###"], H: ["#.#", "#.#", "###", "#.#", "#.#"], I: ["###", ".#.", ".#.", ".#.", "###"], N: ["#.#", "###", "###", "###", "#.#"], "!": [".#.", ".#.", ".#.", "...", ".#."] };
+
 function halloweenScene(h) {
   const TAU = Math.PI * 2, R = h.rnd, pick = (a) => a[Math.floor(Math.random() * a.length)];
   const pumpkins = [], ghosts = [], candies = [], bats = [], leaves = [], bits = [], words = [];
-  let t = 0, layer = null, fog = null, moon = null, house = null, graves = [], eyes = [], P = null, held = null, trail = [], nextGhost = 2.5, awake = 0, party = false;
+  let t = 0, layer = null, moon = null, house = null, graves = [], eyes = [], P = null, held = null, trail = [], nextGhost = 2.5, awake = 0, party = false;
   let spider = { y: 70, to: 90, x: 0 };
   if (!(h.data.candy >= 0)) h.data.candy = 0;
-  const EYES = 5, MOUTHS = 5;
+  const EYES = 5, MOUTHS = 5, A = pxScreen(), F = pxScreen(), cache = new Map();
+  let W = 0, H = 0, sprites = null;
 
-  const ground = (x) => h.h - Math.min(58, h.h * 0.1) - 7 * Math.sin(x * 0.0067 + 2) - 4 * Math.sin(x * 0.017);
+  const ground = (x) => h.h - Math.round((Math.min(58, h.h * 0.1) + 7 * Math.sin(x * 0.0067 + 2) + 4 * Math.sin(x * 0.017)) / A.px) * A.px;
   function tell() {
     const lit = pumpkins.filter((p) => p.lit).length, n = h.data.candy;
     h.hint(!lit ? "Clique sur une citrouille pour la creuser. Attention aux fantômes…"
@@ -21,15 +31,22 @@ function halloweenScene(h) {
 
   /* ---------- taille et thème ---------- */
   const bat = (x, y) => ({ x, y, vx: R(-60, 60), vy: R(-30, 30), s: R(0.7, 1.25), ph: R(0, TAU), tx: R(0, h.w), ty: R(40, h.h * 0.45), wait: 0 });
-  const leaf = (y) => ({ x: R(0, h.w), y, a: R(0, TAU), ph: R(0, TAU), s: R(3.5, 6.5), c: pick(["#d9772b", "#b9512a", "#e0a03a", "#8c4a2f"]) });
+  const leaf = (y) => ({ x: R(0, h.w), y, a: R(0, TAU), ph: R(0, TAU), s: R(3.5, 6.5), c: pick(["#c9702c", "#9c4726", "#d69a3c", "#7a4a2c"]) });
   function resize(resized) {
+    A.fit(h); F.fit(h); W = A.W; H = A.H; cache.clear();
     P = h.dark
-      ? { sky: ["rgba(110,60,160,0)", "rgba(120,62,160,.30)", "rgba(255,130,50,.20)"], far: "#2a1e3b", mid: "#221830", near: "#33244a", edge: "#4a3568", wood: "#120c1b", stone: "#5a5270", stoneEdge: "#7a7194", fog: "190,170,230", bat: "#8f74b8", moon: ["#fff1cf", "#f3c478"], ghost: "245,243,255", thread: "rgba(255,255,255,.35)" }
-      : { sky: ["rgba(255,170,90,0)", "rgba(255,160,80,.34)", "rgba(230,105,50,.36)"], far: "#c3a3c4", mid: "#9d7ba8", near: "#5a4070", edge: "#7b5d94", wood: "#3b2850", stone: "#a79bb8", stoneEdge: "#c9bfd6", fog: "255,248,240", bat: "#4d3566", moon: ["#fff3cf", "#ffc766"], ghost: "255,255,255", thread: "rgba(60,40,80,.45)" };
+      ? { sky: [null, "#17222b", "#1f3034", "#2d423c"], far: "#25383a", mid: "#1c2b2e", wood: "#0f181b", ground: ["#4c5a35", "#36442b", "#2a3624"], bat: "#7d8f94", moon: ["#f2e3b3", "#d3bd84"], fog: "#5b7270", thread: "#5d6b70", star: "#aeb9b4" }
+      : { sky: [null, "#f3e3bd", "#ecc98f", "#dfa566"], far: "#b98f63", mid: "#8f6f52", wood: "#43362f", ground: ["#8d8a4a", "#6d6b3b", "#55542f"], bat: "#4b3d38", moon: ["#fff3cc", "#eac67c"], fog: "#f7ead0", thread: "#9a8a72", star: null };
+    sprites = {
+      bats: [HALLO_CHAUVE, HALLO_PETITE].map((q) => q.map((f) => pxSprite(f, { "#": P.bat }))),
+      ghosts: HALLO_TRAINE.map((q) => pxSprite([...HALLO_FANTOME, ...q])),
+      graves: HALLO_TOMBES.map((q) => pxSprite(q, h.dark ? {} : { E: "#b3ac9b", e: "#8b8474" })),
+      spider: [0, 1].map((k) => pxSprite([k ? "#..###..#" : ".#.###.#.", ".#######.", "#.#r#r#.#", ".#######.", "#.#####.#", k ? "#..###..#" : ".#.###.#."], { "#": h.dark ? "#8d9da0" : "#43362f", r: "#d9484c" })),
+    };
     const r = Math.max(34, Math.min(64, h.h * 0.09));
     moon = { x: h.w * 0.83, y: Math.max(r + 24, h.h * 0.2), r };
     const u = Math.min(1, h.h / 640);
-    house = { x: h.w * 0.14, y: h.h - 104 * u, u };
+    house = { x: h.w * 0.15, y: h.h - 88 * u, u };
     const kp = Math.max(4, Math.min(6, Math.round(h.w / 210))); // citrouilles ; les tombes sont entre elles
     graves = Array.from({ length: kp - 2 }, (_, i) => { const x = h.w * (0.09 + (0.84 * (i + 1.5)) / (kp - 1)) + ((i * 47) % 24); return { x, y: ground(x) + 5, s: (0.85 + ((i * 3) % 4) * 0.1) * u, k: i % 3 }; });
     spider.x = Math.min(120, h.w * 0.09) + 40;
@@ -38,7 +55,7 @@ function halloweenScene(h) {
       for (const p of pumpkins) { p.x *= h.w / old; p.y = Math.min(p.y, ground(p.x) - p.r * 0.8); }
       if (!pumpkins.length) {
         const k = kp;
-        for (let i = 0; i < k; i++) { const q = Math.max(18, Math.min(38, h.h * 0.05)) * (0.72 + ((i * 5) % 4) * 0.14), x = h.w * (0.09 + (0.84 * i) / (k - 1)) + ((i * 53) % 40) - 20; pumpkins.push({ x, y: ground(x) - q * 0.8, r: q, vx: 0, vy: 0, a: (i % 2 ? 1 : -1) * 0.06, va: 0, lit: false, face: null, hue: i % 3, sq: 0 }); }
+        for (let i = 0; i < k; i++) { const q = A.px * ((h.h < 560 ? 7 : 8) + ((i * 5) % 4)), x = h.w * (0.09 + (0.84 * i) / (k - 1)) + ((i * 53) % 40) - 20; pumpkins.push({ x, y: ground(x) - q * 0.8, r: q, vx: 0, vy: 0, a: 0, va: 0, lit: false, face: null, hue: i % 3, sq: 0 }); }
       }
       pumpkins.w = h.w;
       bats.length = leaves.length = 0;
@@ -46,65 +63,40 @@ function halloweenScene(h) {
       for (let i = 0; i < Math.max(6, Math.round(h.w / 110)); i++) leaves.push(leaf(R(0, h.h)));
       eyes = Array.from({ length: 5 }, (_, i) => ({ x: h.w * (0.06 + i * 0.21) + ((i * 71) % 60), ph: R(0, 9), s: R(0.8, 1.2) }));
     }
-    fog = document.createElement("canvas"); fog.width = 256; fog.height = 64;
-    const f = fog.getContext("2d"); f.scale(1, 0.25); const g = f.createRadialGradient(128, 128, 0, 128, 128, 128); g.addColorStop(0, `rgba(${P.fog},.26)`); g.addColorStop(1, `rgba(${P.fog},0)`); f.fillStyle = g; f.fillRect(0, 0, 256, 256);
-    layer = saisonLayer(h, landscape);
+    landscape();
     tell();
   }
-  function deadTree(c, x, y, s, dir) {
-    c.strokeStyle = c.fillStyle = P.wood; c.lineCap = "round";
-    const branch = (px, py, a, len, w, n) => {
-      const ex = px + Math.cos(a) * len, ey = py + Math.sin(a) * len;
-      c.lineWidth = w; c.beginPath(); c.moveTo(px, py); c.quadraticCurveTo((px + ex) / 2 + dir * len * 0.12, (py + ey) / 2, ex, ey); c.stroke();
-      if (!n) return;
-      branch(ex, ey, a - 0.52, len * 0.72, w * 0.62, n - 1); branch(ex, ey, a + 0.43, len * 0.66, w * 0.6, n - 1);
-      if (n > 2) branch((px + ex) / 2, (py + ey) / 2, a + dir * 0.95, len * 0.5, w * 0.45, n - 2);
-    };
-    branch(x, y, -Math.PI / 2 - dir * 0.1, s * 0.34, s * 0.075, 4);
-  }
-  function landscape(c) {
-    const { w, h: H } = h, u = house.u;
-    const g = c.createLinearGradient(0, H * 0.2, 0, H);
-    g.addColorStop(0, P.sky[0]); g.addColorStop(0.7, P.sky[1]); g.addColorStop(1, P.sky[2]);
-    c.fillStyle = g; c.fillRect(0, 0, w, H);
-    if (h.dark) for (let i = 0; i < 54; i++) { c.fillStyle = `rgba(255,240,220,${0.12 + ((i * 37) % 50) / 120})`; c.beginPath(); c.arc(szNoise(i) * w, 10 + szNoise(i + 99) * H * 0.55, 0.6 + (i % 3) * 0.35, 0, TAU); c.fill(); }
+  function landscape() {
+    layer = pxCanvas(W, H);
+    const c = layer.getContext("2d"), u = Math.min(1, H / 170);
+    pxSky(c, W, H * 0.26, H, P.sky);
+    if (P.star) { c.fillStyle = P.star; for (let i = 0; i < W / 5; i++) c.fillRect(Math.floor(szNoise(i) * W), 4 + Math.floor(szNoise(i + 99) * H * 0.5), 1, 1); }
     // toile d'araignée dans le coin
-    c.strokeStyle = P.thread; c.lineWidth = 1;
-    const L = Math.min(110, w * 0.12);
-    for (let i = 0; i <= 4; i++) { const a = (i / 4) * (Math.PI / 2); c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * L, Math.sin(a) * L); c.stroke(); }
-    for (let k = 1; k < 5; k++) { c.beginPath(); for (let i = 0; i <= 4; i++) { const a = (i / 4) * (Math.PI / 2), d = (L * k) / 5; if (!i) c.moveTo(d, 0); else { const m = a - Math.PI / 16; c.quadraticCurveTo(Math.cos(m) * d * 0.84, Math.sin(m) * d * 0.84, Math.cos(a) * d, Math.sin(a) * d); } } c.stroke(); }
-    const hill = (y, amp, f, ph, col) => { const at = (x) => y - amp * Math.sin((x / w) * f + ph) - amp * 0.3 * Math.sin((x / w) * f * 3.1 + ph); c.fillStyle = col; c.beginPath(); c.moveTo(0, H); for (let x = 0; x <= w + 8; x += 8) c.lineTo(x, at(x)); c.lineTo(w + 8, H); c.fill(); };
-    hill(H - 104 * u, 26 * u, 5, 1.1, P.far);
+    c.fillStyle = P.thread;
+    const L = Math.min(26, Math.round(W * 0.12)), at = (i, d) => [Math.round(Math.cos((i / 4) * 1.571) * d), Math.round(Math.sin((i / 4) * 1.571) * d)];
+    for (let i = 0; i < 5; i++) pxLine(c, 0, 0, ...at(i, L));
+    for (const d of [0.3, 0.55, 0.8]) for (let i = 0; i < 4; i++) { const [a, b] = at(i, L * d), [e, f] = at(i + 1, L * d), [m, n] = at(i + 0.5, L * d * 0.86); pxLine(c, a, b, m, n); pxLine(c, m, n, e, f); }
+    pxHill(c, W, H, (x) => H - 24 * u - 6 * u * Math.sin(x * 0.02 + 1.1) - 2 * Math.sin(x * 0.06), P.far);
     // manoir sur sa colline
-    c.save(); c.translate(house.x, house.y); c.scale(u, u); c.fillStyle = P.mid;
-    c.beginPath(); c.moveTo(-190, 60); c.quadraticCurveTo(-90, -4, 0, -4); c.quadraticCurveTo(100, -4, 210, 60); c.fill();
-    const roof = (x, y, rw, rh) => { c.beginPath(); c.moveTo(x - rw, y); c.quadraticCurveTo(x - rw * 0.25, y - rh * 0.4, x, y - rh); c.quadraticCurveTo(x + rw * 0.25, y - rh * 0.4, x + rw, y); c.fill(); };
+    const x = Math.round(house.x / A.px), y = Math.round((house.y - A.oy) / A.px), box = (a, b, w, hh) => c.fillRect(x + a, y + b, w, hh);
+    pxHill(c, W, H, (i) => { const d = Math.abs(i - x) / 46; return d < 1 ? y + 12 * u * d * d : H; }, P.mid);
     c.fillStyle = P.wood;
-    c.fillRect(-44, -58, 74, 58); roof(-7, -56, 48, 44); c.fillRect(20, -96, 26, 96); roof(33, -94, 22, 46); c.fillRect(-58, -40, 20, 40); roof(-48, -39, 16, 30); c.fillRect(-30, -98, 7, 24);
-    c.strokeStyle = P.wood; c.lineWidth = 1.6; c.beginPath(); c.moveTo(33, -138); c.lineTo(33, -152); c.stroke();
-    const win = (x, y, ww, hh) => { const k = c.createRadialGradient(x + ww / 2, y + hh / 2, 1, x + ww / 2, y + hh / 2, 20); k.addColorStop(0, "rgba(255,185,70,.5)"); k.addColorStop(1, "rgba(255,185,70,0)"); c.fillStyle = k; c.fillRect(x - 18, y - 18, ww + 36, hh + 36); c.fillStyle = "#ffc24d"; c.beginPath(); c.roundRect(x, y, ww, hh, [ww / 2, ww / 2, 0, 0]); c.fill(); };
-    win(-34, -44, 9, 14); win(-14, -44, 9, 14); win(28, -82, 9, 15); win(-52, -26, 7, 11); win(28, -40, 9, 14);
-    c.restore();
-    // clôture, arbre mort, sol
-    deadTree(c, w * 0.93, ground(w * 0.93) + 8, Math.max(150, Math.min(290, H * 0.4)), -1);
-    c.strokeStyle = P.wood; c.lineWidth = 2;
-    for (let x = w * 0.28; x < w * 0.8; x += 15) { const y = ground(x) + 4; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - 27 * u); c.stroke(); c.fillStyle = P.wood; c.beginPath(); c.moveTo(x - 3.2, y - 26 * u); c.lineTo(x, y - 34 * u); c.lineTo(x + 3.2, y - 26 * u); c.fill(); }
-    for (const d of [9, 21]) { c.beginPath(); for (let x = w * 0.28; x < w * 0.8; x += 15) c[x === w * 0.28 ? "moveTo" : "lineTo"](x, ground(x) + 4 - d * u); c.stroke(); }
-  }
-  function drawGround(c) {
-    const g = c.createLinearGradient(0, h.h - 70, 0, h.h); g.addColorStop(0, P.edge); g.addColorStop(0.35, P.near); g.addColorStop(1, P.near);
-    c.fillStyle = g; c.beginPath(); c.moveTo(0, h.h); for (let x = 0; x <= h.w + 8; x += 8) c.lineTo(x, ground(x)); c.lineTo(h.w + 8, h.h); c.fill();
-    c.strokeStyle = P.edge; c.lineWidth = 1.5; c.beginPath();
-    for (let x = 4; x < h.w; x += 11) { const y = ground(x); c.moveTo(x, y + 1); c.lineTo(x + ((x * 13) % 7) - 3, y - 4 - ((x * 7) % 5)); }
-    c.stroke();
-  }
-  function drawGrave(c, q) {
-    c.save(); c.translate(q.x, q.y); c.scale(q.s, q.s); c.rotate((q.k - 1) * 0.06);
-    c.fillStyle = P.stone; c.strokeStyle = P.stoneEdge; c.lineWidth = 1.5; c.beginPath();
-    if (q.k === 1) { c.roundRect(-5, -50, 10, 52, 2); c.roundRect(-17, -38, 34, 9, 2); } else c.roundRect(-17, -42, 34, 44, [17, 17, 0, 0]);
-    c.fill();
-    if (q.k !== 1) { c.stroke(); c.fillStyle = P.wood; c.font = "700 10px system-ui, sans-serif"; c.textAlign = "center"; c.fillText(q.k ? "BOUH" : "R.I.P.", 0, -19); }
-    c.restore();
+    box(-11, -15, 19, 16); pxTri(c, x - 2, y - 25, 13, 11); box(6, -25, 8, 26); pxTri(c, x + 9, y - 37, 6, 13); box(9, -41, 1, 5); box(-16, -10, 6, 11); pxTri(c, x - 13, y - 17, 5, 8); box(-8, -28, 3, 9);
+    c.fillStyle = "#f2c14e"; for (const [a, b, w, hh] of [[-8, -11, 3, 4], [-2, -11, 3, 4], [9, -21, 2, 4], [9, -11, 2, 4], [-14, -7, 2, 3], [-3, -19, 2, 2]]) box(a, b, w, hh);
+    c.fillStyle = P.wood; box(-7, -11, 1, 4); box(-1, -11, 1, 4);
+    c.fillStyle = "#b35a22"; box(2, -5, 3, 6);
+    // arbre mort
+    const ground1 = (i) => Math.round((ground(i * A.px) - A.oy) / A.px), dead = (px, py, a, len, w, n) => {
+      const ex = px + Math.cos(a) * len, ey = py + Math.sin(a) * len; pxLine(c, px, py, ex, ey, w);
+      if (n) { dead(ex, ey, a - 0.55, len * 0.72, Math.max(1, w - 1), n - 1); dead(ex, ey, a + 0.45, len * 0.66, Math.max(1, w - 1), n - 1); if (n > 2) dead((px + ex) / 2, (py + ey) / 2, a - 1, len * 0.5, 1, n - 2); }
+    };
+    c.fillStyle = P.wood; dead(Math.round(W * 0.93), ground1(Math.round(W * 0.93)) + 2, -1.48, Math.max(12, Math.min(24, H * 0.13)), 4, 4);
+    // clôture
+    for (let i = Math.round(W * 0.28); i < W * 0.8; i++) { const g = ground1(i); c.fillRect(i, g - 2, 1, 1); c.fillRect(i, g - 5, 1, 1); if (i % 5 === 0) c.fillRect(i, g - 8, 1, 9); if (i % 5 === 1 || i % 5 === 4) c.fillRect(i, g - 6, 1, 1); }
+    // sol
+    layer.sol = pxCanvas(W, H);
+    const s = layer.sol.getContext("2d");
+    for (let i = 0; i < W; i++) { const g = ground1(i); for (let j = g; j < H; j++) { const d = (j - g) / 6 + pxB(i, j) * 0.7; s.fillStyle = P.ground[d < 0.35 ? 0 : d < 1.5 ? 1 : 2]; s.fillRect(i, j, 1, 1); } s.fillStyle = P.ground[0]; if (i % 4 === 0) s.fillRect(i, g - 1 - (i % 3 === 0 ? 1 : 0), 1, 2); }
   }
 
   /* ---------- souris ---------- */
@@ -121,7 +113,7 @@ function halloweenScene(h) {
     const before = p.face;
     do p.face = { e: Math.floor(R(0, EYES)), m: Math.floor(R(0, MOUTHS)) }; while (before && before.e === p.face.e && before.m === p.face.m);
     p.lit = true; p.on = 0; p.sq = 1;
-    for (let i = 0; i < 12; i++) bits.push({ x: p.x + R(-8, 8), y: p.y, vx: R(-130, 130), vy: R(-260, -60), r: R(1.5, 3.6), life: 1, c: pick(["#ff9a3d", "#ffcf66", "#e87722"]) });
+    for (let i = 0; i < 12; i++) bits.push({ x: p.x + R(-8, 8), y: p.y, vx: R(-130, 130), vy: R(-260, -60), r: R(1.5, 3.6), life: 1, c: pick(["#e07f2c", "#f2c14e", "#bd5f1f"]) });
     if (!party && pumpkins.every((q) => q.lit)) { party = true; swarm(); for (let i = 0; i < 3; i++) if (!h.still) spook(); }
     tell();
   }
@@ -133,11 +125,12 @@ function halloweenScene(h) {
   function spook() { if (ghosts.length > 4) return; const g = pick(graves); ghosts.push({ x: g.x, y0: g.y - 12, y: g.y - 12, up: 0, s: R(0.8, 1.1), ph: R(0, TAU), vx: R(-16, 16) || 8, life: R(11, 17), pop: 0 }); }
   function bouh(g) {
     g.pop = 0.001;
-    words.push({ x: g.x, y: g.y - 40 * g.s, life: 1, text: pick(["Bouh !", "Hiii !", "Bouhou !", "Oh non !"]) });
-    for (let i = 0; i < 4; i++) candies.push({ x: g.x + R(-8, 8), y: g.y, vx: R(-130, 130), vy: R(-280, -120), a: R(0, TAU), va: R(-9, 9), c: pick(["#ff5d8f", "#57c7ff", "#7bd96a", "#ffcf3f", "#b98bff"]), k: i % 2, age: 0 });
+    words.push({ x: g.x, y: g.y - 40 * g.s, life: 1, text: pick(["BOUH!", "HIII!", "OUH!", "OH NON!"]) });
+    for (let i = 0; i < 4; i++) candies.push({ x: g.x + R(-8, 8), y: g.y, vx: R(-130, 130), vy: R(-280, -120), a: R(0, TAU), va: R(-9, 9), c: pick(["#d9484c", "#5b93d6", "#59a86a", "#f2c14e", "#e58fb0"]), k: i % 2, age: 0 });
     if (candies.length > 40) candies.splice(0, candies.length - 40);
   }
-  function down(x, y) {
+  function down(x, y, button) {
+    if (button === 2) return false;
     const o = hit(x, y);
     trail = [];
     if (!o) return false;
@@ -271,107 +264,86 @@ function halloweenScene(h) {
   }
   const busy = () => !!(held || bits.length || words.length || spider.back > 0 || candies.some((k) => !k.rest || pumpkins.some((p) => p.lit)) || ghosts.length || pumpkins.some((p) => p.vx || p.vy || p.va || p.sq || (p.lit && p.on < 1)) || (awake > 0.02 && awake < 0.98));
 
-  /* ---------- dessin ---------- */
-  /** Visage creusé, dans un carré de -1 à 1. */
-  function face(c, f) {
-    const tri = (x, y, s) => { c.moveTo(x - s, y + s * 0.7); c.lineTo(x, y - s); c.lineTo(x + s, y + s * 0.7); c.closePath(); };
-    c.beginPath();
-    for (const s of [-1, 1]) {
-      const x = s * 0.4, y = -0.2;
-      if (f.e === 0) tri(x, y, 0.21);
-      else if (f.e === 1) { c.moveTo(x + 0.2, y); c.arc(x, y, 0.2, 0, TAU); }
-      else if (f.e === 2) { c.moveTo(x - s * 0.24, y + 0.08); c.lineTo(x + s * 0.24, y - 0.24); c.lineTo(x + s * 0.2, y + 0.16); c.closePath(); }
-      else if (f.e === 3) { c.moveTo(x - 0.22, y + 0.08); c.quadraticCurveTo(x, y - 0.34, x + 0.22, y + 0.08); c.quadraticCurveTo(x, y - 0.1, x - 0.22, y + 0.08); }
-      else { for (let i = 0; i < 10; i++) { const q = -Math.PI / 2 + (i * Math.PI) / 5, d = i % 2 ? 0.1 : 0.24; c[i ? "lineTo" : "moveTo"](x + Math.cos(q) * d, y + Math.sin(q) * d); } c.closePath(); }
+  /* ---------- dessin (en cases) ---------- */
+  const cx = (v) => Math.round(v / A.px), cy = (v) => Math.round((v - A.oy) / A.px);
+  function face(c, x, y, f, k = 1) { [...HALLO_YEUX[f.e], "...........", ...HALLO_BOUCHES[f.m]].forEach((r, j) => [...r].forEach((ch, i) => { if (ch === "#") c.fillRect(x + i * k, y + j * k, k, k); })); }
+  /** Citrouille : côtes, ombre et visage, case par case. */
+  function pumpkinSprite(R, hue, f, lit) {
+    const key = [R, hue, f ? f.e + "-" + f.m : "", lit].join();
+    if (cache.has(key)) return cache.get(key);
+    const hh = Math.round(R * 0.82), s = pxCanvas(R * 2 + 1, hh * 2 + 5), c = s.getContext("2d"), cols = [["#f0a04b", "#e07f2c", "#bd5f1f", "#8c4216"], ["#eeac58", "#db8a33", "#b66a24", "#874b19"], ["#e8913f", "#cf6f26", "#a9521b", "#7b3a13"]][hue];
+    c.fillStyle = "#5e7a3a"; c.fillRect(R, 0, 2, 4); c.fillRect(R + 1, 0, 3, 1); c.fillStyle = "#43592a"; c.fillRect(R + 1, 1, 1, 4);
+    for (let y = -hh; y <= hh; y++) for (let x = -R; x <= R; x++) {
+      const nx = x / (R + 0.4), ny = y / (hh + 0.4), d = nx * nx + ny * ny;
+      if (d > 1) continue;
+      const rib = Math.abs(nx) / Math.sqrt(Math.max(0.12, 1 - ny * ny)), line = [0.3, 0.68].some((q) => Math.abs(rib - q) < 0.55 / R);
+      const v = 0.95 + (nx * 0.6 + ny * 0.8) * 1.3 + pxB(x + 64, y + 64) * 0.7;
+      c.fillStyle = cols[d > 0.88 && nx + ny > 0 ? 3 : line ? 2 : v < 0.8 ? 0 : v < 2 ? 1 : 2]; c.fillRect(x + R, y + hh + 4, 1, 1);
     }
-    if (f.m !== 3) tri(0, 0.08, 0.09);
-    if (f.m === 0) { c.moveTo(-0.62, 0.22); c.quadraticCurveTo(0, 0.5, 0.62, 0.22); c.quadraticCurveTo(0.42, 0.68, 0.2, 0.68); c.lineTo(0.16, 0.55); c.lineTo(0.02, 0.56); c.lineTo(-0.02, 0.72); c.quadraticCurveTo(-0.44, 0.7, -0.62, 0.22); }
-    else if (f.m === 1) { const n = 6; c.moveTo(-0.62, 0.3); for (let i = 1; i <= n; i++) c.lineTo(-0.62 + (1.24 * i) / n, i % 2 ? 0.46 : 0.3); for (let i = n; i >= 0; i--) c.lineTo(-0.62 + (1.24 * i) / n, i % 2 ? 0.72 : 0.54); c.closePath(); }
-    else if (f.m === 2) { c.moveTo(0.2, 0.46); c.ellipse(0, 0.46, 0.2, 0.24, 0, 0, TAU); }
-    else if (f.m === 3) { c.moveTo(-0.6, 0.16); c.quadraticCurveTo(0, 0.42, 0.6, 0.16); c.quadraticCurveTo(0, 1.1, -0.6, 0.16); }
-    else { c.moveTo(-0.55, 0.6); c.quadraticCurveTo(0, 0.12, 0.55, 0.6); c.quadraticCurveTo(0, 0.42, -0.55, 0.6); }
-    c.fill();
+    if (f) { c.fillStyle = cols[3]; face(c, R - 5, hh, f); c.fillStyle = lit; face(c, R - 5, hh + 1, f); }
+    cache.set(key, s);
+    return s;
   }
   function drawPumpkin(c, p) {
-    const r = p.r, on = p.lit ? p.on || 0 : 0, fl = h.still ? 1 : 0.86 + 0.14 * Math.sin(t * 11 + p.x) * Math.sin(t * 4.7 + p.r);
-    if (on) { const g = c.createRadialGradient(p.x, p.y, r * 0.3, p.x, p.y, r * 2.7); g.addColorStop(0, `rgba(255,150,40,${0.38 * on * fl})`); g.addColorStop(1, "rgba(255,150,40,0)"); c.fillStyle = g; c.fillRect(p.x - r * 2.7, p.y - r * 2.7, r * 5.4, r * 5.4); }
-    c.fillStyle = "rgba(10,5,20,.28)"; c.beginPath(); c.ellipse(p.x, Math.max(p.y + r * 0.82, ground(p.x) + 1), r * 1.05, r * 0.16, 0, 0, TAU); c.fill();
-    c.save(); c.translate(p.x, p.y); c.rotate(p.a); c.scale(1 + p.sq * 0.12, 1 - p.sq * 0.14);
-    c.strokeStyle = "#5d7a35"; c.lineCap = "round"; c.lineWidth = r * 0.2; c.beginPath(); c.moveTo(0, -r * 0.7); c.quadraticCurveTo(r * 0.02, -r * 1.02, r * 0.26, -r * 1.1); c.stroke();
-    const cols = [["#ff9a3a", "#d9621a"], ["#ffa64a", "#e0701f"], ["#f58a2e", "#c95614"]][p.hue];
-    const g = c.createRadialGradient(-r * 0.3, -r * 0.4, r * 0.1, 0, 0, r * 1.25); g.addColorStop(0, cols[0]); g.addColorStop(1, cols[1]);
-    c.strokeStyle = "rgba(120,45,10,.45)"; c.lineWidth = Math.max(1, r * 0.045);
-    for (const [x, w] of [[-0.68, 0.44], [0.68, 0.44], [-0.36, 0.48], [0.36, 0.48], [0, 0.46]]) { c.fillStyle = g; c.beginPath(); c.ellipse(x * r, 0, w * r, r * (0.82 - Math.abs(x) * 0.14), 0, 0, TAU); c.fill(); c.stroke(); }
-    if (p.face) { c.save(); c.scale(r, r * 0.92); c.fillStyle = "#7a2f0a"; c.translate(0.03, -0.035); face(c, p.face); c.translate(-0.03, 0.035); c.fillStyle = `rgb(255,${Math.round(196 * fl + 20)},${Math.round(70 * fl)})`; c.globalAlpha = 0.25 + 0.75 * on; face(c, p.face); c.restore(); }
-    c.restore();
+    const f = p.lit ? (!h.still && Math.sin(t * 9 + p.x) * Math.sin(t * 3.7 + p.r) > 0.35 ? "#ffe39a" : "#f7c64f") : "", R = Math.round(p.r / A.px), k = ((Math.round((p.a / TAU) * 16) % 16) + 16) % 16;
+    let s = pumpkinSprite(R, p.hue, p.face, f);
+    if (k) { const key = [R, p.hue, p.face ? p.face.e + "-" + p.face.m : "", f, "t", k].join(); if (!cache.has(key)) cache.set(key, pxTurn(s, (k / 16) * TAU)); s = cache.get(key); }
+    if (p.lit && !k) { c.fillStyle = "#c98f2c"; const g = cy(ground(p.x)); for (let i = -R - 3; i <= R + 3; i++) if ((i + g) % 2) c.fillRect(cx(p.x) + i, g + 1 + (Math.abs(i) < R ? 1 : 0), 1, 1); } // lumière au sol
+    const drop = p.sq > 0.4 ? 1 : 0;
+    c.drawImage(s, cx(p.x) - Math.floor(s.width / 2), cy(p.y) - Math.floor(s.height / 2) - (k ? 0 : 2) + drop, s.width, s.height - drop);
   }
   function drawGhost(c, g) {
-    const m = h.mouse, a = (g.pop ? 1 - g.pop : g.up) * 0.92, k = g.s * (g.pop ? 1 + g.pop * 0.7 : 1);
-    c.save(); c.translate(g.x, g.y); c.rotate(g.pop ? g.pop * 5 : Math.sin(t * 1.3 + g.ph) * 0.07); c.scale(k, k); c.globalAlpha = Math.max(0, a);
-    const halo = c.createRadialGradient(0, 0, 8, 0, 0, 58); halo.addColorStop(0, `rgba(${P.ghost},.28)`); halo.addColorStop(1, `rgba(${P.ghost},0)`); c.fillStyle = halo; c.fillRect(-58, -58, 116, 116);
-    c.fillStyle = `rgb(${P.ghost})`; c.strokeStyle = h.dark ? "rgba(150,130,200,.5)" : "rgba(110,85,140,.6)"; c.lineWidth = 1.3;
-    c.beginPath(); c.moveTo(-21, 26); c.lineTo(-21, -8); c.arc(0, -8, 21, Math.PI, 0); c.lineTo(21, 26);
-    for (let i = 0; i < 3; i++) { const x = 21 - i * 14, d = Math.sin(t * 4 + i) * 2.5; c.quadraticCurveTo(x - 3.5, 34 + d, x - 7, 26); c.quadraticCurveTo(x - 10.5, 19 - d, x - 14, 26); }
-    c.fill(); c.stroke();
-    const lx = m.in ? Math.max(-1, Math.min(1, (m.x - g.x) / 120)) * 3.5 : 0, ly = m.in ? Math.max(-1, Math.min(1, (m.y - g.y) / 120)) * 2.5 : 0;
-    c.fillStyle = "#2b2040"; const big = g.shy || g.pop ? 1.35 : 1;
-    for (const s of [-1, 1]) { c.beginPath(); c.ellipse(s * 7.5 + lx, -9 + ly, 3.1 * big, 4.4 * big, 0, 0, TAU); c.fill(); }
-    c.beginPath(); c.ellipse(lx, 3 + ly, g.shy || g.pop ? 4.5 : 2.6, g.shy || g.pop ? 6 : 2.2, 0, 0, TAU); c.fill();
-    c.fillStyle = "rgba(255,120,160,.35)"; for (const s of [-1, 1]) { c.beginPath(); c.ellipse(s * 13 + lx * 0.6, -1 + ly, 3.6, 2.2, 0, 0, TAU); c.fill(); }
-    c.restore();
-  }
-  function drawBat(c, b) {
-    if (b.wait > 0) return;
-    const f = h.still ? 0.4 : Math.sin(b.ph * 2.2), s = 11 * b.s;
-    c.save(); c.translate(b.x, b.y); c.rotate(Math.max(-0.4, Math.min(0.4, b.vx * 0.0016))); c.fillStyle = P.bat;
-    c.beginPath(); c.ellipse(0, 0, s * 0.2, s * 0.36, 0, 0, TAU); c.moveTo(-s * 0.17, -s * 0.25); c.lineTo(-s * 0.13, -s * 0.56); c.lineTo(0, -s * 0.3); c.lineTo(s * 0.13, -s * 0.56); c.lineTo(s * 0.17, -s * 0.25); c.fill();
-    for (const d of [-1, 1]) { c.beginPath(); c.moveTo(0, -s * 0.12); c.quadraticCurveTo(d * s * 0.6, -s * (0.45 + f * 0.7), d * s * 1.35, -s * f * 0.75); c.quadraticCurveTo(d * s * 1.0, -s * f * 0.3 + s * 0.08, d * s * 0.9, s * (0.32 - f * 0.25)); c.quadraticCurveTo(d * s * 0.68, s * 0.06, d * s * 0.5, s * (0.36 - f * 0.12)); c.quadraticCurveTo(d * s * 0.3, s * 0.1, 0, s * 0.2); c.fill(); }
-    c.restore();
-  }
-  function drawMoon(c) {
-    const { x, y, r } = moon, g = c.createRadialGradient(x, y, r * 0.8, x, y, r * 2.7);
-    g.addColorStop(0, `rgba(255,190,100,${0.3 + awake * 0.2})`); g.addColorStop(1, "rgba(255,190,100,0)"); c.fillStyle = g; c.fillRect(x - r * 2.7, y - r * 2.7, r * 5.4, r * 5.4);
-    const d = c.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r); d.addColorStop(0, P.moon[0]); d.addColorStop(1, P.moon[1]); c.fillStyle = d; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
-    c.globalAlpha = 1 - awake * 0.8; c.fillStyle = "rgba(200,140,70,.28)"; for (const [a, b, q] of [[-0.35, -0.25, 0.2], [0.3, 0.15, 0.27], [-0.15, 0.45, 0.15], [0.42, -0.42, 0.12], [-0.6, 0.18, 0.1]]) { c.beginPath(); c.arc(x + a * r, y + b * r, q * r, 0, TAU); c.fill(); } c.globalAlpha = 1;
-    if (awake > 0.02) { c.save(); c.globalAlpha = awake; c.translate(x, y); c.rotate(h.still ? 0 : Math.sin(t * 0.8) * 0.05); c.scale(r, r); c.fillStyle = "#6b2d12"; face(c, { e: 2, m: 1 }); c.restore(); }
-  }
-  function back(c) {
-    drawMoon(c);
-    c.drawImage(layer, 0, 0, h.w, h.h);
-    // yeux dans le noir
-    for (const e of eyes) { const k = h.still ? 1 : (t + e.ph) % 9; if (!h.still && (k > 5 || Math.abs(k - 2.5) < 0.08)) continue; const y = h.h - 84 * house.u - 8 * Math.sin(e.x); c.globalAlpha = h.still ? 0.8 : Math.min(1, k * 2, (5 - k) * 2) * 0.9; c.fillStyle = "#ffd35c"; for (const s of [-1, 1]) { c.beginPath(); c.ellipse(e.x + s * 5 * e.s, y, 2.7 * e.s, 1.9 * e.s, s * 0.35, 0, TAU); c.fill(); } }
+    const m = h.mouse, s = sprites.ghosts[h.still ? 0 : Math.floor(t * 4 + g.ph) % 2], x = cx(g.x) - 6, y = cy(g.y) - 8, big = g.shy || g.pop;
+    c.globalAlpha = Math.max(0, g.pop ? 1 - g.pop : g.up);
+    if (g.pop) { const k = 1 + Math.round(g.pop * 3); for (let j = 0; j < s.height; j++) c.drawImage(s, 0, j, s.width, 1, x + Math.round(Math.sin(j + g.pop * 9) * k), y - Math.round(g.pop * 8) + j, s.width, 1); }
+    else c.drawImage(s, x, y);
+    const lx = m.in ? Math.sign(Math.round((m.x - g.x) / 60)) : 0, ly = m.in ? Math.sign(Math.round((m.y - g.y) / 60)) : 0, up = g.pop ? Math.round(g.pop * 8) : 0;
+    c.fillStyle = PX_PAL.K; c.fillRect(x + 3 + lx, y + 4 + ly - up, 2, big ? 4 : 3); c.fillRect(x + 8 + lx, y + 4 + ly - up, 2, big ? 4 : 3); c.fillRect(x + 5 + lx, y + 9 + ly - up, 3, big ? 3 : 1);
+    c.fillStyle = "#e7a7b0"; c.fillRect(x + 1 + lx, y + 8 + ly - up, 2, 1); c.fillRect(x + 10 + lx, y + 8 + ly - up, 2, 1);
     c.globalAlpha = 1;
+  }
+  function drawBat(c, b) { if (b.wait > 0) return; const s = sprites.bats[b.s > 0.95 ? 0 : 1][h.still ? 1 : [0, 1, 2, 1][Math.floor(Math.abs(b.ph) * 0.9) % 4]]; c.drawImage(s, cx(b.x) - Math.floor(s.width / 2), cy(b.y) - 2); }
+  function drawCandy(c, k) { const x = cx(k.x), y = cy(k.y) - 1; c.fillStyle = k.c; if (k.rest || Math.sin(k.a) > -0.3) { c.fillRect(x - 1, y - 1, 3, 3); c.fillRect(x - 3, y - 1, 1, 3); c.fillRect(x + 3, y - 1, 1, 3); c.fillRect(x - 2, y, 5, 1); } else { c.fillRect(x - 1, y - 1, 3, 3); c.fillRect(x - 1, y - 3, 3, 1); c.fillRect(x - 1, y + 3, 3, 1); c.fillRect(x, y - 2, 1, 5); } c.fillStyle = "#ffffff"; c.fillRect(x - 1, y - 1, 1, 1); if (k.k) c.fillRect(x + 1, y + 1, 1, 1); }
+  function drawMoon(c) {
+    const x = cx(moon.x), y = cy(moon.y), r = Math.round(moon.r / A.px);
+    c.fillStyle = P.moon[1]; pxDisc(c, x, y, r); c.fillStyle = P.moon[0]; pxDisc(c, x - 1, y - 1, r - 1);
+    if (awake < 0.5) { c.fillStyle = P.moon[1]; for (const [a, b, q] of [[-0.4, -0.3, 0.2], [0.35, 0.2, 0.27], [-0.2, 0.5, 0.14], [0.4, -0.5, 0.1]]) pxDisc(c, x + a * r, y + b * r, Math.max(1, q * r)); }
+    else { c.fillStyle = "#6b3a1c"; const k = r > 13 ? 2 : 1; face(c, x - 5 * k - (k > 1 ? 1 : 0), y - 4 * k, { e: 2, m: 1 }, k); }
+  }
+  function draw() {
+    const c = A.clear();
+    c.drawImage(layer, 0, 0);
+    drawMoon(c);
+    // yeux dans le noir
+    c.fillStyle = "#f2c14e";
+    for (const e of eyes) { const k = h.still ? 1 : (t + e.ph) % 9; if (!h.still && (k > 5 || Math.abs(k - 2.5) < 0.1)) continue; const x = cx(e.x), y = cy(h.h - 74 * house.u - 8 * Math.sin(e.x)); c.fillRect(x - 2, y, 2, 1); c.fillRect(x + 1, y, 2, 1); }
     for (const b of bats) drawBat(c, b);
     for (const g of ghosts) if (!g.pop) drawGhost(c, g);
-    drawGround(c);
-    for (const q of graves) drawGrave(c, q);
-    for (const l of leaves) { c.save(); c.translate(l.x, l.y); c.rotate(l.a); c.fillStyle = l.c; c.beginPath(); c.moveTo(-l.s, 0); c.quadraticCurveTo(0, -l.s * 0.8, l.s, 0); c.quadraticCurveTo(0, l.s * 0.8, -l.s, 0); c.fill(); c.restore(); }
+    for (const q of graves) { const s = sprites.graves[q.k]; c.drawImage(s, cx(q.x) - 5, cy(q.y) - s.height); }
+    c.drawImage(layer.sol, 0, 0);
+    for (const l of leaves) { c.fillStyle = l.c; const x = cx(l.x), y = cy(l.y); if (Math.sin(l.a * 2) > 0) c.fillRect(x, y, 2, 1); else c.fillRect(x, y, 1, 2); }
     // araignée
-    c.strokeStyle = P.thread; c.lineWidth = 1; c.beginPath(); c.moveTo(spider.x, 0); c.lineTo(spider.x, spider.y); c.stroke();
-    c.strokeStyle = c.fillStyle = h.dark ? "#a58fc4" : "#3b2850"; c.lineWidth = 1.5; const w = h.still ? 0 : Math.sin(t * 5) * 1.3;
-    c.beginPath(); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const y = spider.y + 3 + i * 3; c.moveTo(spider.x + s * 4, y); c.quadraticCurveTo(spider.x + s * 13, y - 9 + i * 2 + w, spider.x + s * (13 + (i % 2) * 3), y + 5 + i + w); } c.stroke();
-    c.beginPath(); c.arc(spider.x, spider.y + 9, 7.5, 0, TAU); c.arc(spider.x, spider.y + 1, 4.5, 0, TAU); c.fill();
-    c.fillStyle = "#ff6b6b"; for (const s of [-1, 1]) { c.beginPath(); c.arc(spider.x + s * 1.9, spider.y, 1.2, 0, TAU); c.fill(); }
+    c.fillStyle = P.thread; c.fillRect(cx(spider.x), 0, 1, Math.max(0, cy(spider.y)));
+    c.drawImage(sprites.spider[h.still ? 0 : Math.floor(t * 3) % 2], cx(spider.x) - 4, cy(spider.y));
     for (const p of pumpkins) if (!(held && held.p === p)) drawPumpkin(c, p);
     for (const k of candies) drawCandy(c, k);
-    // brume
-    for (let i = 0; i < 6; i++) { const W = h.w * 0.62, x = ((i * h.w * 0.31 + (h.still ? 0 : t * (9 + i * 3))) % (h.w + W)) - W; c.drawImage(fog, x, h.h - 96 + (i % 3) * 14, W, 92); }
-    // lueur de lanterne autour de la souris
-    if (h.dark && h.mouse.in) { const { x, y } = h.mouse, g = c.createRadialGradient(x, y, 0, x, y, 150); g.addColorStop(0, "rgba(255,170,80,.13)"); g.addColorStop(1, "rgba(255,170,80,0)"); c.fillStyle = g; c.fillRect(x - 150, y - 150, 300, 300); }
+    // brume : traits d'une case qui glissent
+    c.fillStyle = P.fog;
+    for (let i = 0; i < 16; i++) { const len = 14 + Math.floor(szNoise(i) * 34), span = W + len, x = Math.floor((szNoise(i + 30) * span + (h.still ? 0 : t * (1.5 + (i % 4)))) % span) - len, y = H - 5 - Math.floor(szNoise(i + 60) * 15); for (let k = 0; k < len; k++) if ((k > 5 && k < len - 5) || k % 2) if ((x + k + y) % 2) c.fillRect(x + k, y, 1, 1); }
   }
-  function drawCandy(c, k) {
-    c.save(); c.translate(k.x, k.y); c.rotate(k.a); c.fillStyle = k.c;
-    c.beginPath(); c.moveTo(-5, 0); c.lineTo(-11, -4.5); c.lineTo(-11, 4.5); c.closePath(); c.moveTo(5, 0); c.lineTo(11, -4.5); c.lineTo(11, 4.5); c.closePath(); c.fill();
-    c.beginPath(); c.arc(0, 0, 6, 0, TAU); c.fill(); c.strokeStyle = "rgba(255,255,255,.75)"; c.lineWidth = 1.6; c.beginPath(); if (k.k) { c.arc(-2, 0, 6, -0.9, 0.9); c.moveTo(-0.5, -5); c.arc(-6, 0, 6, -0.8, 0.8); } else c.arc(0, 0, 3, 0, 4.6); c.stroke(); c.restore();
-  }
-  function front(c) {
+  function back(ctx) { draw(); A.blit(ctx); }
+  function front(ctx) {
+    const c = F.clear();
     if (held) drawPumpkin(c, held.p);
     for (const p of pumpkins) if (!(held && held.p === p) && Math.hypot(p.vx, p.vy) > 300) drawPumpkin(c, p); // lancée : passe devant les boutons
     for (const g of ghosts) if (g.pop) drawGhost(c, g);
-    for (const b of bits) { c.globalAlpha = Math.max(0, Math.min(1, b.life)); c.fillStyle = b.c; c.beginPath(); c.arc(b.x, b.y, b.r, 0, TAU); c.fill(); }
-    c.font = "700 17px system-ui, sans-serif"; c.textAlign = "center";
-    for (const w of words) { c.globalAlpha = Math.max(0, Math.min(1, w.life * 1.6)); c.fillStyle = h.dark ? "#fff" : "#4d3566"; c.fillText(w.text, w.x, w.y); }
-    c.globalAlpha = 1;
+    for (const b of bits) { c.fillStyle = b.c; const n = b.r > 2.6 ? 2 : 1; c.fillRect(cx(b.x), cy(b.y), n, n); }
+    for (const w of words) {
+      const L = [...w.text].length * 4 - 1, x = cx(w.x) - Math.floor(L / 2), y = cy(w.y);
+      c.fillStyle = PX_PAL.W; c.fillRect(x - 2, y - 2, L + 4, 9); c.fillRect(cx(w.x) - 1, y + 7, 3, 1); c.fillRect(cx(w.x), y + 8, 1, 1);
+      c.fillStyle = PX_PAL.K; [...w.text].forEach((ch, k) => (HALLO_LETTRES[ch] || []).forEach((r, j) => [...r].forEach((q, i) => { if (q === "#") c.fillRect(x + k * 4 + i, y + j, 1, 1); })));
+    }
+    F.blit(ctx);
   }
   return {
     resize, step, back, front, busy, down, move, up,
