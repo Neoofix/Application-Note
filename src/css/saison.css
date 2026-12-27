@@ -1,0 +1,33 @@
+/* Décors de saison (saison.js) : Noël et Halloween sur la page d'accueil */
+/* la barre de mise en forme est vide sur l'accueil : le décor prend sa place */
+.main:has(#empty.sz:not([hidden])) .toolbar-wrap { display: none; }
+.empty.sz { overflow: hidden; padding: 64px 20px clamp(20px, 22vh, 190px); user-select: none; -webkit-user-select: none; }
+.empty.sz > :not(canvas) { position: relative; z-index: 1; }
+.empty.sz > :is(h2, p, .empty-keys, .sz-logo) { pointer-events: none; }
+.sz-back, .sz-front { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sz-back { z-index: 0; touch-action: none; }
+.sz-front { z-index: 2; pointer-events: none; }
+.empty.sz.sz-grab, .empty.sz.sz-grab .sz-back { cursor: grab; }
+.empty.sz.sz-hold, .empty.sz.sz-hold * { cursor: grabbing; }
+.empty.sz.sz-hand, .empty.sz.sz-hand .sz-back { cursor: pointer; }
+.empty.sz > p.sz-hint { margin: 14px 0 0; max-width: 460px; min-height: 3em; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+
+/* chapeau posé sur le logo (page d'accueil et barre latérale) */
+.sz-logo { position: relative; display: inline-flex; flex: none; }
+.sz-logo svg { position: absolute; left: 50%; top: 0; pointer-events: none; overflow: visible; }
+.sz-logo.big { margin-bottom: 14px; animation: float 4s ease-in-out infinite; }
+.sz-logo.big .empty-logo { margin: 0; animation: none; }
+.sz-logo.big svg { width: 86px; height: 60px; transform: translate(-50%, -66%) rotate(-7deg); }
+.sz-logo.small svg { width: 27px; height: 19px; transform: translate(-50%, -52%) rotate(-7deg); }
+.sz-logo.small.on { cursor: pointer; border-radius: 9px; }
+.sz-logo.small.on:hover svg { transform: translate(-50%, -66%) rotate(6deg); }
+.sz-logo.small svg { transition: transform .25s var(--spring); }
+.sz-logo.small:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 3px; }
+.sz-try { display: flex; gap: 8px; flex: none; }
+@media (max-height: 720px) { /* petite fenêtre : le contenu laisse la place au sol */
+  .sz-logo.big { margin-bottom: 4px; }
+  .sz-logo.big .empty-logo { width: 60px; height: 60px; }
+  .sz-logo.big svg { width: 54px; height: 38px; }
+  .empty.sz > .empty-keys { margin-top: 10px; }
+  .empty.sz > p.sz-hint { margin-top: 6px; }
+}
