@@ -6,6 +6,7 @@
    notes.phone    photos, textes et notes échangés avec un téléphone (QR code, réseau local : telephone.js)
    notes.notify   notification du système
    notes.share    ce qu'une extension met à disposition des autres
+   notes.sandbox  matières, outils et effets du bac à sable (sable.js)
    notes.lib      bibliothèques livrées avec Notes (src/vendor), chargées à la demande
    Guide : src-tauri/extensions/GUIDE.md. */
 
@@ -137,6 +138,8 @@ function extPlusApi(rt, alive, api) {
     /** Objet donné par l'extension `id`, ou null si elle n'est pas là. */
     get: (id) => extShared.get(String(id)) || null,
   });
+
+  api.sandbox = bacApi(rt, alive); // bac à sable (sable.js)
 
   api.lib = (name) => {
     if (!Object.hasOwn(extLibs, name)) return Promise.reject(new Error(`Bibliothèque inconnue : « ${name} » (${Object.keys(extLibs).join(", ")}).`));

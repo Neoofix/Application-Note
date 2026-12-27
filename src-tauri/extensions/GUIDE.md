@@ -539,6 +539,41 @@ du curseur (images comprises), `add` est vrai si l'utilisateur a choisi « Ajout
 
 `notes.notify("Titre", "Texte")` montre une notification de l'ordinateur, même si Notes est réduit.
 
+### Bac à sable : notes.sandbox
+
+Ajoute des matières, des outils et des effets au bac à sable de la page d'accueil. Tout se range dans des onglets
+(`group`) et disparaît quand l'extension s'arrête.
+
+```js
+const bac = notes.sandbox;
+const { M } = bac;                                   // matières de Notes : M.SABLE, M.EAU, M.LAVE…
+
+const { code: miel } = bac.material({
+  id: "miel", label: "Miel", colors: ["#d99a2b", "#c98a1c"],   // thème sombre, thème clair (« #rrggbb »)
+  kind: "liquid",                                    // "powder", "liquid", "gas" ou "solid"
+  density: 14, slow: true,                           // eau 10, sable 20, lave 25 ; `steep` : tas plus raide
+  step(i, w) { return false; },                      // à chaque pas ; `true` = ne pas la faire tomber cette fois
+  heat(i, force, w) { w.put(i, M.EAU); return true; },         // touchée par du feu ou de la lave
+});
+
+bac.tool({ id: "pousser", label: "Pousser", icon: "wind", hold(p, w) {        // aussi : down, move, up, ghost
+  const i = p.y * w.WW + p.x;                        // p = { x, y, dx, dy, size, material }
+  if (w.loose(w.cell[i])) w.push(i, 2, -1);          // la case s'envole
+} });
+bac.effect({ id: "bruine", label: "Bruine", icon: "rain", step(w) { /* à chaque pas, tant qu'il est allumé */ } });
+bac.action({ id: "tourner", label: "Retourner", icon: "flip", undo: true, run: (w) => w.flip() });
+bac.onHeat("SABLE", (i, force, w) => false);         // une matière de Notes réagit autrement à la chaleur
+```
+
+Le monde `w` : `w.cell[i]` = la matière de la case `i`, `i + 1` celle d'à côté, `i + w.WW` celle du dessous ; `w.wall[i]` =
+hors du bac ; `w.aux[i]` = un nombre à toi (0 à 255) par case. Change une case avec `w.put(i, matière, aux)` ou
+`w.swap(i, j)`, jamais directement. Aussi : `w.wake(i)` (à recalculer au pas suivant), `w.push`, `w.blast(x, y, rayon)`,
+`w.heat(i, force)`, `w.flame(i)`, `w.rnd()`, `w.tick`. Et `bac.view()`, `bac.open()`, `bac.time({ pause, speed })`,
+`bac.picture()` (PNG), `bac.savePicture(titre)`.
+
+Le bac ne calcule plus rien quand tout est immobile : une matière qui doit continuer à agir appelle `w.wake(i)`, et
+seulement tant qu'il lui reste quelque chose à faire. 12 matières d'extension au plus, toutes extensions comprises.
+
 ### Entre extensions : notes.share
 
 ```js
@@ -719,6 +754,7 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
 - **Fiches de révision** : lecture des notes (`notes.notes.texts`), affichage d'un morceau de note avec ses formules (`preview`),
   clavier dans une fenêtre, statistiques, partage avec une autre extension.
 - **Devoirs et emploi du temps** : formulaires, notifications à heure fixe (`notes.notify`), lien avec Moyennes et Fiches (`notes.share`).
+- **Bac à sable +** : matières, outils et effets du bac à sable (`notes.sandbox`), réglages lus en direct.
 - **draw.io** : éditeur de fichiers (`notes.editors`) dans une `<iframe>` avec `postMessage`, thème suivi,
   message hors connexion, export d'images (`notes.fs.writeBytes`).
 

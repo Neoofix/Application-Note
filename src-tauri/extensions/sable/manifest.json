@@ -1,0 +1,16 @@
+{
+  "id": "neoofix.sable",
+  "name": "Bac à sable +",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Plus d'outils pour le bac à sable de l'accueil : vent, pluie, foudre, météorite, tourbillon, déplacer, ligne, remplir… et 11 nouvelles matières : acide, gaz, TNT, mèche, graine, béton…",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": { "notes": ">=1.9.0" },
+  "contributes": {
+    "settings": [
+      { "id": "vent", "type": "number", "label": "Force du vent", "description": "De 1 (brise) à 5 (tempête).", "default": 3, "min": 1, "max": 5 },
+      { "id": "pluie", "type": "number", "label": "Force de la pluie et de la neige", "description": "De 1 (quelques gouttes) à 5 (averse).", "default": 2, "min": 1, "max": 5 }
+    ]
+  }
+}

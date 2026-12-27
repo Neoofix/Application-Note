@@ -57,6 +57,15 @@ pub const OFFICIAL: &[(&str, Files)] = &[
         ],
     ),
     (
+        "neoofix.sable",
+        &[
+            ("manifest.json", include_str!("../extensions/sable/manifest.json")),
+            ("extension.js", include_str!("../extensions/sable/extension.js")),
+            ("README.md", include_str!("../extensions/sable/README.md")),
+            ("icon.svg", include_str!("../extensions/sable/icon.svg")),
+        ],
+    ),
+    (
         "neoofix.telephone",
         &[
             ("manifest.json", include_str!("../extensions/telephone/manifest.json")),
