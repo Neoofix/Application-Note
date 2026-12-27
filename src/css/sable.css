@@ -1,0 +1,17 @@
+/* Bac à sable (sable.js) : une barre, un fond uni, rien d'autre */
+#bac { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+#bac[hidden] { display: none; }
+#empty.bac-on { visibility: hidden; }
+.main:has(#bac:not([hidden])) .toolbar-wrap { display: none; }
+.bac-bar { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.bac-bar button { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; font: inherit; font-size: 13px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+.bac-bar button:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.bac-bar button.on { color: var(--text); border-color: var(--accent); }
+.bac-bar button:disabled { opacity: .4; cursor: default; }
+.bac-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.bac-bar i { width: 13px; height: 13px; border-radius: 4px; }
+.bac-bar svg { width: 15px; height: 15px; }
+.bac-sep { width: 1px; margin: 6px 8px; background: var(--border); }
+.bac-zone { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.bac-zone canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.bac-zone p { position: absolute; left: 0; right: 0; top: 14px; margin: 0; text-align: center; font-size: 12.5px; color: var(--muted); pointer-events: none; }
