@@ -1,8 +1,9 @@
 /* ================== Décors de saison ==================
    Page d'accueil (`#empty`) décorée et jouable : Noël pendant tout le mois de décembre (noel.js),
-   Halloween pendant 3 jours, du 30 octobre au 1er novembre (halloween.js). Dessins en pixel art (pixel.js). Ici : les dates, les
+   Halloween pendant 3 jours, du 30 octobre au 1er novembre (halloween.js). Dessins en pixel art (pixel.js),
+   mouvements calculés par un vrai moteur physique (physique.js). Ici : les dates, les
    deux <canvas> (derrière et devant le contenu), la souris, le chapeau du logo et les réglages
-   (Paramètres › Apparence, localStorage `notes.saison`).
+   (Paramètres › Apparence, et en haut de l'onglet Général pendant la saison ; localStorage `notes.saison`).
    Rien ne tourne quand la page d'accueil n'est pas visible. Animations coupées (`persoStill`) :
    décor fixe, seul ce que l'utilisateur bouge s'anime. Jamais rien sur les notes elles-mêmes. */
 
@@ -58,6 +59,40 @@ function saisonHost(id) {
     },
   };
 }
+/* ---------- palette d'outils, commune aux deux décors ---------- */
+const SZ_ICONES = {
+  main: ["...hh....", "..hWWh...", "..hWWh...", "..hWWhhh.", ".hhWWWWWh", "hWhWWWWWh", "hWWWWWWWh", ".hWWWWWh.", "..hhhhh.."],
+  annuler: ["...H.....", "..HH.....", ".HHHHHH..", "HHHHHHHH.", ".HH...HH.", "..H....HH", ".......HH", "......HH.", "...HHHH.."],
+  photo: ["..HHHH...", "HHHHHHHHH", "HHHwwwHYH", "HHwUUUwHH", "HHwUWUwHH", "HHwUUUwHH", "HHHwwwHHH", "HHHHHHHHH"],
+  vider: ["...rrr...", ".RRRRRRR.", ".........", ".HHHHHHH.", ".HhHhHhH.", ".HhHhHhH.", ".HhHhHhH.", ".HhHhHhH.", "..HHHHH.."],
+};
+function saisonBar(box, label, tools, choose) {
+  box.setAttribute("role", "toolbar"); box.setAttribute("aria-label", label);
+  for (const [k, l] of tools) { const b = document.createElement("button"); b.type = "button"; b.dataset.k = k; b.dataset.tip = l; b.setAttribute("aria-label", l); b.appendChild(pxCanvas(26, 26)); box.appendChild(b); }
+  box.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) choose(b.dataset.k); });
+}
+function saisonIcons(bar, tool, icon, canUndo) {
+  for (const b of bar.children) {
+    const k = b.dataset.k, c = b.firstChild.getContext("2d"), s = SZ_ICONES[k] ? pxSprite(SZ_ICONES[k]) : icon(k);
+    c.clearRect(0, 0, 26, 26); c.imageSmoothingEnabled = false;
+    const q = Math.min(3, Math.max(1, Math.floor(26 / Math.max(s.width, s.height)))), w = s.width * q, hh = s.height * q; // agrandi d'un nombre entier : reste net
+    c.drawImage(s, Math.floor((26 - w) / 2), Math.floor((26 - hh) / 2), w, hh);
+    const on = k === tool; b.classList.toggle("on", on);
+    if (["annuler", "photo", "vider"].includes(k)) b.disabled = k === "annuler" && !canUndo; else b.setAttribute("aria-pressed", on);
+  }
+}
+/** Le dessin (une `pxScreen`) enregistré en PNG, agrandi 4 fois. */
+async function saisonPhoto(screen, title) {
+  const c = pxCanvas(screen.W * 4, screen.H * 4), x = c.getContext("2d");
+  x.fillStyle = persoHex(persoCssRgb(getComputedStyle(document.body).backgroundColor) || [24, 24, 28]); x.fillRect(0, 0, c.width, c.height);
+  x.imageSmoothingEnabled = false; x.drawImage(screen.cv, 0, 0, c.width, c.height);
+  try {
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
+    const path = await invoke("save_drawing", { title, ext: "png", bytes: [...new Uint8Array(await blob.arrayBuffer())] });
+    if (path) toast(`Enregistré : ${fileName(path)}`, "ok", { label: "Afficher", fn: () => invoke("show_in_folder", { path }) });
+  } catch (e) { toast(String(e.message || e), "error"); }
+}
+
 /* ---------- place, taille, couleurs ---------- */
 /** Où sont les boutons et le logo dans le dessin. */
 function saisonRects() {
@@ -111,7 +146,7 @@ function saisonFrame(now) {
   catch (e) { console.warn("Décor de saison arrêté :", e); saisonStop(); return; }
   // fenêtre laissée de côté depuis un moment : le décor se met en pause (batterie)
   const paused = saison.blurred && now - saison.blurred > 20000;
-  if (!paused && (!saison.h.still || saison.scene.busy())) saison.raf = requestAnimationFrame(saisonFrame);
+  if (!paused && ((!saison.h.still && !saison.scene.calm) || saison.scene.busy())) saison.raf = requestAnimationFrame(saisonFrame);
 }
 function saisonWake() {
   if (saison.raf || !saison.scene || !saison.seen || document.hidden) return;
@@ -142,7 +177,7 @@ function saisonStop() {
   saison.back = saison.front = null;
   el.empty.querySelector(".sz-hint")?.remove();
   el.empty.querySelector(".sz-tools")?.remove();
-  el.empty.classList.remove("sz", "sz-grab", "sz-hold", "sz-hand", "sz-draw");
+  el.empty.classList.remove("sz", "sz-grab", "sz-hold", "sz-hand", "sz-draw", "sz-calm");
   saisonLogo(document.querySelector(".brand-logo"), "small", null);
   saisonLogo(el.empty.querySelector(".empty-logo"), "big", null);
 }
@@ -151,6 +186,10 @@ function saisonApply() {
   if (id === saison.id) return;
   if (saison.id) saisonStop();
   if (!id) return;
+  if (!window.Matter) { // moteur physique chargé à la première utilisation
+    if (!saison.loading) { saison.loading = true; phyLoad().then(() => { saison.loading = false; saisonApply(); }, (e) => { saison.loading = false; console.warn("Décor de saison :", e.message); }); }
+    return;
+  }
   const s = SEASONS[id];
   saison.id = id;
   // logos
@@ -177,6 +216,7 @@ function saisonApply() {
   el.empty.classList.add("sz");
   saison.h = saisonHost(id);
   saison.scene = id === "noel" ? noelScene(saison.h) : halloweenScene(saison.h);
+  el.empty.classList.toggle("sz-calm", !!saison.scene.calm);
   if (saison.scene.mount) { // palette d'outils du décor
     const bar = document.createElement("div");
     bar.className = "sz-tools";
@@ -225,7 +265,7 @@ addEventListener("pointermove", (e) => {
   Object.assign(h.mouse, { x, y, in: held || el.empty.contains(e.target), ui: !held && !!e.target.closest?.("button, .sz-tools") });
   if (held) scene.move(x, y);
   else if (h.mouse.in) saisonCursor(h.mouse.ui ? null : scene.over(x, y));
-  if (held || h.still) saisonWake();
+  if (held || h.still || scene.calm) saisonWake();
 });
 for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (e) => { if (saison.pointer != null && e.pointerId === saison.pointer) { saisonRelease(); saisonWake(); } });
 el.empty.addEventListener("contextmenu", (e) => { if (saison.scene?.right) e.preventDefault(); }); // clic droit = creuser
@@ -266,6 +306,7 @@ async function saisonTry(id) {
   noteToFront();
   if (el.empty.hidden) await saisonHome();
   saison.force = id;
+  await phyLoad().catch(() => {});
   saisonApply();
 }
 /** Une fois par saison : dire que la page d'accueil est décorée (pas pendant la visite ni une fenêtre). */
@@ -289,31 +330,33 @@ setInterval(saisonApply, 10 * 60 * 1000); // Notes laissée ouverte à minuit
   const before = focusSettings;
   focusSettings = function (d) { before(d); saisonSettings(d); };
 }
+/** Allume ou coupe un décor, partout où son interrupteur est affiché. */
+function saisonToggle(k) {
+  saison.prefs[k] = saison.prefs[k] === false;
+  if (saison.force === k) saison.force = null;
+  saisonSave();
+  saisonApply();
+  document.querySelectorAll("[data-saison]").forEach(saisonSwitch);
+}
+function saisonSwitch(b) { const on = saison.prefs[b.dataset.saison] !== false; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); b.setAttribute("aria-label", "Décor " + SEASONS[b.dataset.saison].label); }
+const saisonKnob = (k) => `<button class="switch" role="switch" data-saison="${k}"><span class="knob"></span></button>`;
 function saisonSettings(d) {
   const at = d.querySelector("#sLayout");
   if (!at || d.querySelector("#sSaison")) return;
   const box = document.createElement("div");
   box.id = "sSaison";
-  const sw = (k) => `<button class="switch" role="switch" data-saison="${k}"><span class="knob"></span></button>`;
   box.innerHTML = `
     <h4>${svg("snow")} Décors de saison</h4>
-    <div class="s-row"><div><b>Décor de Noël</b><small>Tout le mois de décembre, il neige sur la page d'accueil : la neige se sculpte, avec des outils, des moules et des objets à planter.</small></div>${sw("noel")}</div>
-    <div class="s-row"><div><b>Décor d'Halloween</b><small>Du 30 octobre au 1er novembre : citrouilles à creuser, fantômes et chauves-souris sur la page d'accueil.</small></div>${sw("halloween")}</div>
+    <div class="s-row"><div><b>Décor de Noël</b><small>Tout le mois de décembre, il neige sur la page d'accueil : la neige se sculpte, avec des outils, des moules et des objets à planter.</small></div>${saisonKnob("noel")}</div>
+    <div class="s-row"><div><b>Décor d'Halloween</b><small>Du 30 octobre au 1er novembre, un atelier sur la page d'accueil : citrouilles à sculpter, objets à empiler, à pendre et à lancer.</small></div>${saisonKnob("halloween")}</div>
     <div class="s-row"><div><b>Voir un décor maintenant</b><small>À n'importe quel moment de l'année. Il disparaît quand tu ouvres une note.</small></div>
       <div class="sz-try">${Object.entries(SEASONS).map(([k, s]) => `<button class="btn" data-essai="${k}">${svg(s.icon)}<span>${s.label}</span></button>`).join("")}</div></div>`;
   at.before(box);
-  const render = () => box.querySelectorAll("[data-saison]").forEach((b) => { const on = saison.prefs[b.dataset.saison] !== false; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); b.setAttribute("aria-label", "Décor " + SEASONS[b.dataset.saison].label); });
-  box.addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    if (b.dataset.essai) { saisonTry(b.dataset.essai); return; }
-    saison.prefs[b.dataset.saison] = saison.prefs[b.dataset.saison] === false;
-    if (saison.force === b.dataset.saison) saison.force = null;
-    saisonSave();
-    saisonApply();
-    render();
-  });
-  render();
+  // pendant la saison (ou un essai) : l'interrupteur est la première chose qu'on voit dans les Paramètres
+  const now = saison.force || Object.keys(SEASONS).find((k) => SEASONS[k].active(new Date())), general = d.querySelector('[data-panel="general"] h2');
+  if (now && general) general.insertAdjacentHTML("afterend", `<div class="s-row sz-now"><span class="sz-now-icon">${svg(SEASONS[now].icon)}</span><div><b>Décor ${now === "noel" ? "de Noël" : "d'Halloween"}</b><small>Le décor de la page d'accueil et le chapeau du logo. Coupe-le ici, tout redevient normal.</small></div>${saisonKnob(now)}</div>`);
+  d.querySelectorAll("[data-saison]").forEach((b) => { saisonSwitch(b); b.addEventListener("click", () => saisonToggle(b.dataset.saison)); });
+  box.querySelectorAll("[data-essai]").forEach((b) => b.addEventListener("click", () => saisonTry(b.dataset.essai)));
 }
 BUILTIN_COMMANDS.push(
   ["noel", "Voir le décor de Noël", () => saisonTry("noel")],

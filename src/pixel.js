@@ -17,7 +17,7 @@ function pxSprite(rows, pal = {}) {
 function pxFlip(s) { const c = pxCanvas(s.width, s.height), x = c.getContext("2d"); x.translate(s.width, 0); x.scale(-1, 1); x.drawImage(s, 0, 0); return c; }
 /** Le même dessin tourné, case par case (reste net). */
 function pxTurn(s, a) {
-  const n = Math.max(s.width, s.height) + 4, c = pxCanvas(n, n), x = c.getContext("2d");
+  const n = Math.ceil(Math.hypot(s.width, s.height)) + 1, c = pxCanvas(n, n), x = c.getContext("2d");
   const src = (s.bits ||= s.getContext("2d").getImageData(0, 0, s.width, s.height)), out = x.createImageData(n, n), cos = Math.cos(a), sin = Math.sin(a);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const u = i - (n - 1) / 2, v = j - (n - 1) / 2, sx = Math.round(u * cos + v * sin + (s.width - 1) / 2), sy = Math.round(-u * sin + v * cos + (s.height - 1) / 2);

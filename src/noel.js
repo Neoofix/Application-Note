@@ -2,7 +2,10 @@
    La neige est une matière : une grille de cases (`grid` : 0 rien, 1 neige fraîche qui coule, 2 neige tassée
    qui tient). Palette d'outils à gauche : la main (attraper, rouler, lancer, poser une boule ; déplacer un
    objet), la neige (dessiner), la pelle (creuser ; aussi au clic droit), les moules et des objets à planter.
-   Un morceau qui ne tient plus à rien tombe d'un bloc. Le monde a une taille fixe (640 × 320 cases, centré en
+   Ce qui bouge (boules lancées, morceaux détachés, objets qui tombent) est un vrai corps du moteur physique
+   (physique.js) : il bascule, roule, rebondit, se casse, puis redevient de la neige une fois arrêté. Le relief
+   est donné au moteur par carrés de `CH` cases, seulement autour de ce qui bouge. Une création dont le poids
+   dépasse son appui bascule ; une boule lancée assez fort coupe un cou de neige. Le monde a une taille fixe (640 × 320 cases, centré en
    bas de la fenêtre) : agrandir ou réduire la fenêtre ne perd rien. Créations gardées dans `h.data`. */
 
 const NOEL_OBJ = {
@@ -20,6 +23,8 @@ const NOEL_OBJ = {
   cadeau: ["Cadeau", ["..YY.YY..", "...YYY...", "RRRRYRRRr", "rrrrYrrrr", ".RRRYRRr.", ".RRRYRRr.", ".RRRYRRr.", ".rrrYrrr."]],
   etoile: ["Étoile", ["...Y...", "...Y...", "..YYY..", "YYYYYYy", ".YYYYy.", ".YY.yy.", ".Y...y."]],
 };
+/** Plantés tout droits dans la neige quand ils retombent debout. */
+const NOEL_PIQUE = ["sapin", "drapeau", "baton", "lanterne"];
 /** Moules : « # » = neige, « o » = petit creux sombre. */
 const NOEL_MOULES = {
   tour: ["Tour", ["###..###..###", "###..###..###", "#############", "#############", ".###########.", ".###########.", ".#####o#####.", ".#####o#####.", ".#####o#####.", ".###########.", ".###########.", ".###########.", ".###########.", ".###########.", "#############", "#############"]],
@@ -38,15 +43,15 @@ const NOEL_PINGOUIN = [
 const NOEL_TRAINEAU = ["...........RRR.....", "..........RRRRR....", "...BBB...WWWWWWW...", "..BBBBB...CCKCC....", ".BBBbBBB..WWWWW....", ".BBBBBBB.RRWWWR....", ".BBBBBbB.RRRRRRR...", "rrRRRRRRRRRRRRRrr.r", ".RRRRRRRRRRRRRRRRRr", ".rRRRRRRRRRRRRRRRr.", "...Y......Y....Y...", "YYYYYYYYYYYYYYYYYY."];
 const NOEL_RENNE = ["........b.b.b", ".........bbb.", ".........BB..", "........BBKB.", "........BBBBn", ".BBBBBBBBB...", "bBBBBBBBBB...", ".BBBBBBBBB..."];
 const NOEL_PATTES = [[".BB....BB....", ".b.b..b.b....", "b...b.b..b..."], [".BB....BB....", "..bb...bb....", "..bb...bb...."]];
-const NOEL_MAIN = ["...hh....", "..hWWh...", "..hWWh...", "..hWWhhh.", ".hhWWWWWh", "hWhWWWWWh", "hWWWWWWWh", ".hWWWWWh.", "..hhhhh.."];
 const NOEL_PELLE = ["......bb.", "......BBb", ".....Bb..", "....Bb...", ".HHBb....", "HHHHh....", "HHHHh....", "HHHh.....", ".hh......"];
 
 function noelScene(h) {
   const WW = 640, WH = 320, MAX = 13, R = h.rnd, pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const { Body, Sleeping } = Matter, phy = phyWorld(), CH = 20, CW = Math.ceil(WW / CH), chunks = [], dirty = new Uint8Array(CW * Math.ceil(WH / CH)).fill(1), hits = [];
   const grid = new Uint8Array(WW * WH), tone = new Uint8Array(WW * WH), solid = new Uint8Array(WW * WH), base = new Int16Array(WW);
   const A = pxScreen(), F = pxScreen();
   const flakes = [], bits = [], balls = [], pieces = [], stuck = [], undo = [];
-  let objs = [], W = 0, H = 0, X0 = 0, Y0 = 0, t = 0, bg = null, snow = null, img = null, lut = null, bulbs = [], lights = [], tree = null, cabin = null;
+  let hole = null, objs = [], W = 0, H = 0, X0 = 0, Y0 = 0, t = 0, bg = null, snow = null, img = null, lut = null, bulbs = [], lights = [], tree = null, cabin = null;
   let tool = "main", size = 3, moule = 0, flip = false, held = null, trail = [], sleigh = null, nextSleigh = 14, changed = false, check = 0, rects = "", bar = null, saveAt = 0, sprites = {}, treeShake = 0;
   const pet = { x: 0, y: 0, dir: 1, go: 2, vy: 0, step: 0, oops: 0 };
 
@@ -55,7 +60,10 @@ function noelScene(h) {
   const occ = (x, y) => (x < 0 || x >= WW || y >= WH ? true : y < 0 ? false : !!(grid[y * WW + x] || solid[y * WW + x]));
   const toWorld = (x, y) => [X0 + x / A.px, Y0 + (y - A.oy) / A.px];
   const groundTone = (x, y) => { const d = (y - base[x]) / 5 + pxB(x, y) * 0.8; return d < 1.1 ? 1 : d < 2.4 ? 2 : 3; };
-  function set(x, y, v, tn) { if (!inside(x, y) || y >= WH - 2) return; const i = y * WW + x; if (solid[i] && v) return; grid[i] = v; tone[i] = tn; changed = true; }
+  /** Relief changé : le carré est à refaire (et celui du dessous, pour la neige fraîche tassée). */
+  const touch = (x, y) => { const k = Math.floor(y / CH) * CW + Math.floor(x / CH); dirty[k] = 1; if (y % CH > CH - 3 && k + CW < dirty.length) dirty[k + CW] = 1; };
+  const wakeAt = (x, y) => { hole = hole ? [Math.min(hole[0], x), Math.min(hole[1], y), Math.max(hole[2], x), Math.max(hole[3], y)] : [x, y, x, y]; };
+  function set(x, y, v, tn) { if (!inside(x, y) || y >= WH - 2) return; const i = y * WW + x; if (solid[i] && v) return; if (grid[i] === 2 && v !== 2) wakeAt(x, y); grid[i] = v; tone[i] = tn; changed = true; touch(x, y); }
   /** Première case pleine à partir de (x, y) : vers le haut si on est dans la neige, sinon vers le bas. */
   function surface(x, y) {
     x = Math.max(0, Math.min(WW - 1, Math.floor(x))); y = Math.max(0, Math.min(WH - 1, Math.floor(y)));
@@ -75,53 +83,165 @@ function noelScene(h) {
   function dig(cx, cy, r) {
     let n = 0;
     disc(cx, cy, r, (x, y) => { if (y < WH - 2 && grid[y * WW + x]) { set(x, y, 0, 0); n++; } });
-    objs = objs.filter((o) => { const s = sprites[o.k], hitIt = cx >= o.x - 0.5 && cx < o.x + s.width + 0.5 && cy >= o.y - 0.5 && cy < o.y + s.height + 0.5; if (hitIt) puff(cx, cy, 6); return !hitIt; });
+    objs = objs.filter((o) => { const hitIt = over1(o, cx, cy, 0.5); if (hitIt) { puff(cx, cy, 6); loose(o); } return !hitIt; });
     return n;
   }
   const line = (x0, y0, x1, y1, fn) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0))); for (let i = 1; i <= n; i++) fn(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n); };
 
   /* ---------- morceaux qui ne tiennent plus ---------- */
-  function settle() {
+  /** Groupes de cases qui se touchent. */
+  function groups(cells) {
+    const left = new Map(cells.map((c) => [c[1] * 4096 + c[0], c])), out = [];
+    for (const [k] of left) {
+      if (!left.has(k)) continue;
+      const stack = [k], g = [];
+      while (stack.length) { const q = stack.pop(), c = left.get(q); if (!c) continue; left.delete(q); g.push(c); stack.push(q + 1, q - 1, q + 4096, q - 4096); }
+      out.push(g);
+    }
+    return out;
+  }
+  /** Corps de neige : `cells` = [x, y, teinte]. `pose` : morceau déjà en mouvement dont il vient. */
+  function addPiece(cells, pose, vx = 0, vy = 0, w = 0) {
+    const local = (x, y) => (pose ? phyRot(x - pose.c[0], y - pose.c[1], pose.a) : [x - cells[0][0], y - cells[0][1]]), at = pose ? pose.p : [cells[0][0], cells[0][1]];
+    if (cells.length < 9 || pieces.length > 24) { // trop petit : de la poudre
+      for (const [x, y, c] of cells) { const [i, j] = local(x + 0.5, y + 0.5); bits.push({ x: at[0] + i, y: at[1] + j, vx: vx + R(-14, 14), vy: vy + R(-20, 0), c: Math.min(2, c), keep: true, life: 6 }); }
+      return null;
+    }
+    const b = phyBody(cells, { density: 0.0008, friction: 0.75, frictionStatic: 1.2, restitution: 0.02 }, true), c = [b.position.x / PHY, b.position.y / PHY];
+    if (pose) { const [i, j] = local(c[0], c[1]); Body.setPosition(b, { x: (at[0] + i) * PHY, y: (at[1] + j) * PHY }); Body.setAngle(b, pose.a); }
+    phyPush(b, vx, vy, w);
+    const p = { b, c, cells, map: new Map(cells.map((q) => [q[1] * 4096 + q[0], q[2]])), objs: [], age: 0, calm: 0, cool: 0.12 };
+    b.p = p; phy.add(b); pieces.push(p);
+    return p;
+  }
+  /** Case du morceau sous un point du monde (clé de `map`). */
+  const inPiece = (p, x, y) => { const [i, j] = phyRot(x - p.b.position.x / PHY, y - p.b.position.y / PHY, -p.b.angle); return Math.floor(j + p.c[1]) * 4096 + Math.floor(i + p.c[0]); };
+  function eachCell(p, fn) {
+    const { min, max } = p.b.bounds;
+    for (let y = Math.floor(min.y / PHY); y <= max.y / PHY; y++) for (let x = Math.floor(min.x / PHY); x <= max.x / PHY; x++) { const c = p.map.get(inPiece(p, x + 0.5, y + 0.5)); if (c !== undefined) fn(x, y, c); }
+  }
+  /** Arrêté : il redevient de la neige, à l'angle où il est tombé. */
+  function landPiece(p) {
+    eachCell(p, (x, y, c) => { if (inside(x, y) && grid[y * WW + x] !== 2) set(x, y, 2, c); });
+    for (const o of p.objs) o.on = null;
+    phy.remove(p.b); p.done = true; keep();
+  }
+  /** Choc violent : le morceau se fend, près du point touché. */
+  function breakPiece(p, x, y) {
+    const [i, j] = phyRot(x - p.b.position.x / PHY, y - p.b.position.y / PHY, -p.b.angle), a = R(0, 6.28), nx = Math.cos(a), ny = Math.sin(a), cx = p.c[0] + i * 0.35, cy = p.c[1] + j * 0.35;
+    const side = [[], []], [vx, vy] = phySpeed(p.b), pose = { c: p.c, p: [p.b.position.x / PHY, p.b.position.y / PHY], a: p.b.angle }, made = [];
+    for (const q of p.cells) { const d = (q[0] - cx) * nx + (q[1] - cy) * ny + Math.sin((q[0] * ny - q[1] * nx) * 0.9) * 1.6; side[d > 0 ? 1 : 0].push(q); }
+    phy.remove(p.b); p.done = true;
+    side.forEach((cells, k) => { for (const g of groups(cells)) { const n = addPiece(g, pose, vx + (k ? 1 : -1) * nx * 14, vy * 0.6 + (k ? 1 : -1) * ny * 14 - 8, p.b.angularVelocity * 60 + (k ? 1 : -1) * R(0, 1.5)); if (n) made.push(n); } });
+    for (const o of p.objs) { o.on = null; const n = made.find((m) => m.map.has(Math.floor(o.rel[1] + p.c[1]) * 4096 + Math.floor(o.rel[0] + p.c[0]))); if (n) ride(o, n, [o.rel[0] + p.c[0] - n.c[0], o.rel[1] + p.c[1] - n.c[1]], o.a0); else free(o, vx, vy - 20, R(-4, 4)); }
+    puff(x, y, 10, true);
+  }
+  /** Un objet planté dans un morceau part avec lui. */
+  function ride(o, p, rel, a0) { o.on = p; o.rel = rel; o.a0 = a0; p.objs.push(o); }
+  /** Cases détachées de la grille → morceau en mouvement. */
+  function detach(cells, kick) {
+    for (const g of groups(cells.filter((i) => grid[i] === 2).map((i) => [i % WW, Math.floor(i / WW), tone[i]]))) {
+      const riders = objs.filter((o) => !o.b && !o.on && !o.held), on = new Set(g.map(([x, y]) => y * WW + x));
+      for (const [x, y] of g) { const i = y * WW + x; grid[i] = 0; touch(x, y); wakeAt(x, y); }
+      let v = [0, 0, 0];
+      if (kick) { const k = kick.m / (kick.m + g.length * 0.6), my = g.reduce((a, q) => a + q[1], 0) / g.length; v = [kick.vx * k, Math.min(0, kick.vy * k) - Math.abs(kick.vx) * k * 0.15, Math.max(-6, Math.min(6, (kick.vx * k * (my - kick.y)) / -60))]; }
+      const p = addPiece(g, null, ...v);
+      for (const o of riders) { const c = cellsOf(o), n = c.filter(([x, y]) => on.has(y * WW + x)).length; if (!n) continue; if (p) ride(o, p, [o.x - p.c[0], o.y - p.c[1]], o.a); else free(o, v[0], v[1]); }
+    }
+    changed = true;
+  }
+  /** `kick` : ce qui vient de taper. `tip` : vérifier aussi l'équilibre des créations. */
+  function settle(kick, tip) {
     const mark = new Uint8Array(WW * WH), stack = [];
     const push = (i) => { if (!mark[i] && grid[i]) { mark[i] = 1; stack.push(i); } };
     for (let x = 0; x < WW; x++) push((WH - 1) * WW + x);
     for (let i = 0; i < WW * (WH - 1); i++) if (grid[i] && solid[i + WW]) push(i); // posé sur un bouton
     const flood = (out) => { while (stack.length) { const i = stack.pop(), x = i % WW; if (out) out.push(i); if (x) push(i - 1); if (x < WW - 1) push(i + 1); if (i >= WW) push(i - WW); if (i < WW * (WH - 1)) push(i + WW); } };
     flood();
-    for (let i = 0; i < WW * WH; i++) {
-      if (grid[i] !== 2 || mark[i]) continue;
-      const cells = [];
-      push(i); flood(cells);
-      const p = { cells, tones: cells.map((q) => tone[q]), kinds: cells.map((q) => grid[q]), vy: 0, acc: 0, objs: [] }, on = new Set(cells);
-      p.objs = objs.filter((o) => cellsOf(o).some(([x, y]) => on.has(y * WW + x)));
-      p.objs.forEach((o) => (o.carried = true));
-      for (const q of cells) grid[q] = 0;
-      pieces.push(p);
+    for (let i = 0; i < WW * WH; i++) if (grid[i] === 2 && !mark[i]) { const cells = []; push(i); flood(cells); detach(cells, kick); }
+    if (tip) balance();
+  }
+  /** Une création penche si son poids sort de son appui : elle bascule pour de vrai. */
+  function balance() {
+    const seen = new Uint8Array(WW * WH), high = (i) => grid[i] === 2 && Math.floor(i / WW) < base[i % WW] - 1;
+    for (let s0 = 0; s0 < WW * WH; s0++) {
+      if (seen[s0] || !high(s0)) continue;
+      const stack = [s0], cells = []; let sx = 0, lo = 1e9, hi = -1;
+      seen[s0] = 1;
+      while (stack.length) {
+        const i = stack.pop(), x = i % WW; cells.push(i); sx += x;
+        if (!high(i + WW) && (grid[i + WW] === 2 || solid[i + WW])) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+        for (const q of [x ? i - 1 : i, x < WW - 1 ? i + 1 : i, i - WW, i + WW]) if (q >= 0 && !seen[q] && high(q)) { seen[q] = 1; stack.push(q); }
+      }
+      const cx = sx / cells.length;
+      if (cells.length > 30 && hi >= 0 && (cx < lo - 1.5 || cx > hi + 1.5)) detach(cells, null);
     }
   }
-  function stepPiece(p, dt) {
-    p.vy = Math.min(200, p.vy + 300 * dt); p.acc += p.vy * dt;
-    while (p.acc >= 1) {
-      p.acc--;
-      if (p.cells.some((i) => i + WW >= WW * WH || grid[i + WW] || solid[i + WW])) {
-        p.cells.forEach((i, k) => { grid[i] = p.kinds[k]; tone[i] = p.tones[k]; });
-        p.objs.forEach((o) => (o.carried = false));
-        const low = p.cells.reduce((a, b) => (b > a ? b : a)); // retombée
-        if (p.vy > 40) puff(low % WW, Math.floor(low / WW), Math.min(14, p.cells.length / 6));
-        p.done = true; changed = true;
-        return;
-      }
-      p.cells = p.cells.map((i) => i + WW);
-      for (const o of p.objs) o.y++;
+  /** Boule reçue : si elle est assez forte, le passage le plus étroit sous le choc cède. */
+  function cutNeck(x, y, r, v) {
+    let best = null, first = null, wide = 0;
+    for (let j = Math.floor(y); j < Math.min(WH - 3, y + 14); j++) {
+      let a = null;
+      for (let d = 0; d < 9 && a == null; d++) for (const q of [Math.floor(x) + d, Math.floor(x) - d]) if (inside(q, j) && j < base[q] - 1 && grid[j * WW + q] === 2) { a = q; break; }
+      if (a == null) continue;
+      let l = a, m = a; while (l > 0 && grid[j * WW + l - 1] === 2) l--; while (m < WW - 1 && grid[j * WW + m + 1] === 2) m++;
+      const n = m - l + 1;
+      if (n <= wide * 0.9 && (!best || n < best[2] - best[1] + 1)) best = [j, l, m]; // un cou : plus étroit que ce qu'il porte
+      wide = Math.max(wide, n);
+      first ||= [j, l, m];
     }
+    if (!best && first && wide < (r * v) / 190) best = first; // tour droite et fine : elle casse à l'endroit du choc
+    if (!best || best[2] - best[1] + 1 > 1 + (r * v) / 105) return;
+    for (let q = best[1]; q <= best[2]; q++) { set(q, best[0], 0, 0); if (q % 2) bits.push({ x: q, y: best[0], vx: R(-30, 30), vy: R(-30, 0), c: 1, keep: true, life: 6 }); }
   }
 
-  /* ---------- objets plantés ---------- */
-  const bitsOf = {}; // cases pleines de chaque dessin
-  function cellsOf(o) { return bitsOf[o.k][o.f ? 1 : 0].map(([i, j]) => [o.x + i, o.y + j]); }
-  const holds = (o) => cellsOf(o).some(([x, y]) => occ(x, y) || occ(x, y + 1) || (inside(x, y) && ((x && occ(x - 1, y)) || (x < WW - 1 && occ(x + 1, y)))));
-  function objAt(x, y) { for (let i = objs.length - 1; i >= 0; i--) { const o = objs[i], s = sprites[o.k], m = s.width < 4 ? 1 : 0; if (x >= o.x - m && x < o.x + s.width + m && y >= o.y - m && y < o.y + s.height + m) return o; } return null; }
-  function addObj(k, x, y, f) { const s = sprites[k], o = { k, x: Math.round(x - s.width / 2), y: Math.round(y - s.height / 2), f: !!f, vy: 0, acc: 0 }; objs.push(o); if (objs.length > 150) objs.shift(); changed = true; return o; }
+  /* ---------- relief donné au moteur ---------- */
+  const hard = (x, y) => { const i = y * WW + x; return solid[i] || grid[i] === 2 || (grid[i] === 1 && y > 1 && !!grid[i - 2 * WW]); }; // la neige fraîche s'enfonce de deux cases
+  function terrain() {
+    for (const b of phy.bodies.slice()) {
+      if (b.isStatic || b.isSleeping) continue;
+      const m = PHY * 5, x0 = Math.max(0, Math.floor((b.bounds.min.x - m) / PHY / CH)), x1 = Math.min(CW - 1, Math.floor((b.bounds.max.x + m) / PHY / CH)), y0 = Math.max(0, Math.floor((b.bounds.min.y - m) / PHY / CH)), y1 = Math.min(dirty.length / CW - 1, Math.floor((b.bounds.max.y + m) / PHY / CH));
+      for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+        const k = j * CW + i;
+        if (!dirty[k]) continue;
+        dirty[k] = 0;
+        if (chunks[k]) { phy.remove(chunks[k]); chunks[k] = null; }
+        const cells = [];
+        for (let y = j * CH; y < Math.min(WH, (j + 1) * CH); y++) for (let x = i * CH; x < (i + 1) * CH; x++) if (hard(x, y)) cells.push([x, y]);
+        if (cells.length) { chunks[k] = phyBody(cells, { isStatic: true, friction: 0.8, restitution: 0.05 }, true); chunks[k].relief = true; phy.add(chunks[k]); }
+      }
+    }
+  }
+  const rim = { isStatic: true, friction: 0.3 }, edges = [Matter.Bodies.rectangle(0, 0, 200, 6000, rim), Matter.Bodies.rectangle(0, 0, 200, 6000, rim), Matter.Bodies.rectangle((WW * PHY) / 2, WH * PHY + 96, 9000, 200, rim)];
+  phy.add(edges); edges[2].relief = true;
+  phy.onHit((a, b, v, x, y) => { if (v > 25) hits.push({ a, b, v, x, y, va: phySpeed(a), vb: phySpeed(b) }); });
+
+  /* ---------- objets plantés ou libres ---------- */
+  /* `x`, `y` = centre du dessin. Sans corps : planté dans la neige. `b` : libre. `on` : planté dans un morceau qui bouge. */
+  const bitsOf = {}, bodyOf = {}; // cases pleines de chaque dessin
+  const spr = (o) => sprites[o.f ? o.k + "'" : o.k];
+  function cellsOf(o) {
+    const s = spr(o), cells = bitsOf[o.k][o.f ? 1 : 0];
+    if (!o.a) { const x = Math.round(o.x - s.width / 2), y = Math.round(o.y - s.height / 2); return cells.map(([i, j]) => [x + i, y + j]); }
+    return cells.map(([i, j]) => { const [u, v] = phyRot(i + 0.5 - s.width / 2, j + 0.5 - s.height / 2, o.a); return [Math.floor(o.x + u), Math.floor(o.y + v)]; });
+  }
+  const planted = (o) => { const c = cellsOf(o); let n = 0; for (const [x, y] of c) if (inside(x, y) && grid[y * WW + x] === 2) n++; return n > 0; };
+  function over1(o, x, y, m) { const s = spr(o), [i, j] = phyRot(x - o.x, y - o.y, -o.a); return Math.abs(i) < s.width / 2 + m && Math.abs(j) < s.height / 2 + m; }
+  function objAt(x, y) { for (let i = objs.length - 1; i >= 0; i--) if (over1(objs[i], x, y, spr(objs[i]).width < 4 ? 1 : 0)) return objs[i]; return null; }
+  function addObj(k, x, y, f) { const s = sprites[k], o = { k, x: Math.round(x - s.width / 2) + s.width / 2, y: Math.round(y - s.height / 2) + s.height / 2, a: 0, f: !!f }; objs.push(o); if (objs.length > 150) loose(objs.shift()); changed = true; return o; }
+  /** Retire le corps d'un objet (il est pris, planté ou enlevé). */
+  function loose(o) { if (o.b) { phy.remove(o.b); o.b = null; } if (o.on) { o.on.objs.splice(o.on.objs.indexOf(o), 1); o.on = null; } }
+  /** L'objet ne tient plus à rien : il tombe, tourne, roule. */
+  function free(o, vx = 0, vy = 0, w = 0, asleep) {
+    loose(o);
+    const s = spr(o), key = o.k + (o.f ? "'" : ""), cells = bitsOf[o.k][o.f ? 1 : 0];
+    const b = phyBody(cells, { density: 0.0012, friction: 0.65, frictionStatic: 0.9, restitution: 0.18 });
+    const off = (bodyOf[key] ||= [s.width / 2 - b.position.x / PHY, s.height / 2 - b.position.y / PHY]), [i, j] = phyRot(...off, o.a);
+    Body.setPosition(b, { x: (o.x - i) * PHY, y: (o.y - j) * PHY }); Body.setAngle(b, o.a);
+    phyPush(b, vx, vy, w);
+    o.b = b; o.off = off; b.o = o; phy.add(b);
+    if (asleep) Sleeping.set(b, true);
+  }
 
   /* ---------- effets ---------- */
   const puff = (x, y, n, keep) => { for (let i = 0; i < n; i++) bits.push({ x, y, vx: R(-34, 34), vy: R(-62, -6), c: pick([0, 1, 2]), keep, life: keep ? 6 : R(0.35, 0.8) }); };
@@ -129,8 +249,15 @@ function noelScene(h) {
   function burst(b, x, y) { const n = Math.min(70, b.r * b.r * 1.6); for (let i = 0; i < n; i++) bits.push({ x: x + R(-b.r, b.r) * 0.6, y: y - R(0, b.r), vx: b.vx * -0.12 + R(-46, 46), vy: R(-80, 10), c: pick([0, 0, 1, 2]), keep: true, life: 6 }); }
 
   /* ---------- annuler, garder ---------- */
-  function remember() { undo.push({ g: grid.slice(), t: tone.slice(), o: objs.map((o) => ({ ...o, carried: false })) }); if (undo.length > 15) undo.shift(); paintBar(); }
-  function goBack() { const u = undo.pop(); if (!u) return; grid.set(u.g); tone.set(u.t); objs = u.o; pieces.length = balls.length = 0; changed = true; keep(); paintBar(); }
+  const objData = (o) => [o.k, o.x, o.y, o.f, o.a, o.b ? 1 : 0];
+  function remember() {
+    const g = grid.slice(), tn = tone.slice();
+    for (const p of pieces) eachCell(p, (x, y, c) => { const i = y * WW + x; if (inside(x, y) && g[i] !== 2 && !solid[i]) { g[i] = 2; tn[i] = c; } }); // en l'air : retombera
+    undo.push({ g, t: tn, o: objs.map(objData) }); if (undo.length > 15) undo.shift(); paintBar();
+  }
+  function clearAll() { for (const o of objs) loose(o); for (const x of [...pieces, ...balls]) if (x.b) phy.remove(x.b); objs = []; pieces.length = balls.length = 0; dirty.fill(1); changed = true; }
+  const putObjs = (list) => { for (const [k, x, y, f, a, b] of list) { const o = { k, x, y, f: !!f, a: a || 0 }; objs.push(o); if (b) free(o, 0, 0, 0, true); } };
+  function goBack() { const u = undo.pop(); if (!u) return; clearAll(); grid.set(u.g); tone.set(u.t); putObjs(u.o); phy.wake(); keep(); paintBar(); }
   const keep = () => { saveAt = t + 0.7; };
   /** Grille par colonnes : lettre = teinte (f = neige fraîche, z = vide), nombre en base 36 = longueur. */
   function pack() {
@@ -145,7 +272,7 @@ function noelScene(h) {
     for (const m of s.matchAll(/([a-fz])([0-9A-Z]+)/g)) { const n = parseInt(m[2], 36), k = "abcdef".indexOf(m[1]); if (p + n > WW * WH) return false; if (k >= 0) for (let q = p; q < p + n; q++) { const i = (q % WH) * WW + Math.floor(q / WH); grid[i] = k > 4 ? 1 : 2; tone[i] = k > 4 ? 0 : k; } p += n; }
     return p === WW * WH;
   }
-  function store() { saveAt = 0; h.data.neige = pack(); h.data.objets = objs.map((o) => [o.k, o.x, o.y, o.f ? 1 : 0]); h.save(); }
+  function store() { saveAt = 0; h.data.neige = pack(); h.data.objets = objs.map((o) => { const s = spr(o), n = (v) => Math.round(v * 100) / 100; return [o.k, n(o.x - s.width / 2), n(o.y - s.height / 2), o.f ? 1 : 0, Math.round(phyAngle(o.a) * 1e3) / 1e3, o.b ? 1 : 0]; }); h.save(); }
   function ground() { grid.fill(0); for (let x = 0; x < WW; x++) for (let y = base[x]; y < WH; y++) { grid[y * WW + x] = 2; tone[y * WW + x] = groundTone(x, y); } }
 
   /* ---------- taille et thème ---------- */
@@ -162,7 +289,7 @@ function noelScene(h) {
     for (const [k, [, rows]] of Object.entries(NOEL_OBJ)) {
       if (rows) sprites[k] = pxSprite(rows, pal); else { sprites[k] = pxCanvas(15, 19); pxFir(sprites[k].getContext("2d"), 7, 19, 19, P.tree); }
       sprites[k + "'"] = pxFlip(sprites[k]);
-      if (!bitsOf[k]) bitsOf[k] = [sprites[k], sprites[k + "'"]].map((s) => { const d = s.getContext("2d").getImageData(0, 0, s.width, s.height).data, out = []; for (let j = 0; j < s.height; j++) for (let i = 0; i < s.width; i++) if (d[(j * s.width + i) * 4 + 3]) out.push([i, j]); return out; });
+      if (!bitsOf[k]) bitsOf[k] = [sprites[k], sprites[k + "'"]].map(phyCells);
     }
     sprites.pet = NOEL_PINGOUIN.map((r) => pxSprite(r, pal)); sprites.petL = sprites.pet.map(pxFlip);
     sprites.sleigh = pxSprite(NOEL_TRAINEAU);
@@ -171,10 +298,12 @@ function noelScene(h) {
       for (let x = 0; x < WW; x++) base[x] = WH - 17 - Math.round(3 * Math.sin(x * 0.024 + 1) + 1.6 * Math.sin(x * 0.071));
       ground();
       if (typeof h.data.neige === "string" && !(unpackSafe(h.data.neige))) ground();
-      for (const o of Array.isArray(h.data.objets) ? h.data.objets.slice(-150) : []) if (Array.isArray(o) && Object.hasOwn(NOEL_OBJ, o[0]) && inside(o[1], o[2])) objs.push({ k: o[0], x: o[1] | 0, y: o[2] | 0, f: !!o[3], vy: 0, acc: 0 });
+      for (const o of Array.isArray(h.data.objets) ? h.data.objets.slice(-150) : []) if (Array.isArray(o) && Object.hasOwn(NOEL_OBJ, o[0]) && inside(o[1], o[2])) { const s = sprites[o[0]]; putObjs([[o[0], o[1] + s.width / 2, o[2] + s.height / 2, !!o[3], Number.isFinite(o[4]) ? o[4] : 0, o[5]]]); }
       pet.x = WW / 2 - 40; pet.y = surface(pet.x, 0) - 1;
       ready = true;
     }
+    Body.setPosition(edges[0], { x: X0 * PHY - 100, y: 0 }); Body.setPosition(edges[1], { x: (X0 + W) * PHY + 100, y: 0 });
+    sprites.turn = {};
     pet.x = Math.max(X0 + 6, Math.min(X0 + W - 6, pet.x));
     snow = pxCanvas(W, H); img = snow.getContext("2d").createImageData(W, H);
     flakes.length = 0;
@@ -219,7 +348,7 @@ function noelScene(h) {
     rects = key;
     solid.fill(0);
     for (const b of h.buttons) { const [x0, y0] = toWorld(b.x, b.y), [x1, y1] = toWorld(b.x + b.w, b.y + b.h); for (let y = Math.ceil(y0); y < Math.floor(y1); y++) for (let x = Math.ceil(x0); x < Math.floor(x1); x++) if (inside(x, y)) { const i = y * WW + x; solid[i] = 1; if (grid[i] === 1) grid[i] = 0; } }
-    changed = true;
+    changed = true; dirty.fill(1); phy.wake();
   }
 
   /* ---------- outils ---------- */
@@ -234,46 +363,23 @@ function noelScene(h) {
   }
   function choose(k) {
     if (k === "annuler") goBack();
-    else if (k === "photo") photo();
-    else if (k === "vider") { remember(); ground(); objs = []; pieces.length = balls.length = 0; changed = true; keep(); }
+    else if (k === "photo") { draw(true); saisonPhoto(A, "Ma création en neige"); }
+    else if (k === "vider") { remember(); clearAll(); ground(); keep(); }
     else { if (k === "moule" && tool === "moule") moule = (moule + 1) % Object.keys(NOEL_MOULES).length; tool = k; }
     paintBar(); tell(); saisonWake();
   }
   function mount(box) {
     bar = box;
-    box.setAttribute("role", "toolbar"); box.setAttribute("aria-label", "Outils pour la neige");
-    const add = (k, label) => { const b = document.createElement("button"); b.type = "button"; b.dataset.k = k; b.dataset.tip = label; b.setAttribute("aria-label", label); b.appendChild(pxCanvas(26, 26)); box.appendChild(b); };
-    for (const [k, l] of [["main", "Main : attraper, rouler, lancer"], ["neige", "Neige : dessiner"], ["pelle", "Pelle : creuser (ou clic droit)"], ["moule", "Moule : tour, igloo, chat, cœur"]]) add(k, l);
-    for (const [k, [l]] of Object.entries(NOEL_OBJ)) add(k, l);
-    for (const [k, l] of [["annuler", "Annuler"], ["photo", "Prendre en photo (PNG)"], ["vider", "Recommencer avec de la neige neuve"]]) add(k, l);
-    box.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) choose(b.dataset.k); });
+    saisonBar(box, "Outils pour la neige", [["main", "Main : attraper, rouler, lancer"], ["neige", "Neige : dessiner"], ["pelle", "Pelle : creuser (ou clic droit)"], ["moule", "Moule : tour, igloo, chat, cœur"], ...Object.entries(NOEL_OBJ).map(([k, [l]]) => [k, l]), ["annuler", "Annuler"], ["photo", "Prendre en photo (PNG)"], ["vider", "Recommencer avec de la neige neuve"]], choose);
   }
   function paintBar() {
     if (!bar || !P) return;
-    const extra = { main: () => pxSprite(NOEL_MAIN), pelle: () => pxSprite(NOEL_PELLE), annuler: () => pxSprite(["...H.....", "..HH.....", ".HHHHHH..", "HHHHHHHH.", ".HH...HH.", "..H....HH", ".......HH", "......HH.", "...HHHH.."]), photo: () => pxSprite(["..HHHH...", "HHHHHHHHH", "HHHwwwHYH", "HHwUUUwHH", "HHwUWUwHH", "HHwUUUwHH", "HHHwwwHHH", "HHHHHHHHH"]), vider: () => pxSprite(["...rrr...", ".RRRRRRR.", ".........", ".HHHHHHH.", ".HhHhHhH.", ".HhHhHhH.", ".HhHhHhH.", ".HhHhHhH.", "..HHHHH.."]) };
     const snowy = (draw) => { const s = pxCanvas(13, 13), c = s.getContext("2d"); draw(c, (x, y, k) => { c.fillStyle = P.snow[k]; c.fillRect(x, y, 1, 1); }); return s; };
-    for (const b of bar.children) {
-      const k = b.dataset.k, c = b.firstChild.getContext("2d");
-      const s = extra[k] ? extra[k]() : k === "neige" ? snowy((c, dot) => { for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) { const d = Math.hypot(x - 6, y - 6); if (d < 5.2) dot(x, y, ballTone(x, y, 6.5, 6.5, 5.2, d)); } })
-        : k === "charbon" ? snowy((c, dot) => { for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) if (Math.hypot(x - 6, y - 6) < 5.2) dot(x, y, 1); c.fillStyle = PX_PAL.K; c.fillRect(3, 5, 2, 2); c.fillRect(8, 5, 2, 2); }) // deux yeux : du noir seul ne se verrait pas
-        : k === "moule" ? snowy((c, dot) => { const r = mould()[1], q = Math.max(r.length, r[0].length) / 13; for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) { const ch = r[Math.floor((y - 6.5 + r.length / q / 2) * q + 0.01)]?.[Math.floor((x - 6.5 + r[0].length / q / 2) * q + 0.01)]; if (ch && ch !== ".") dot(x, y, ch === "o" ? 4 : 2); } }) : sprites[k];
-      c.clearRect(0, 0, 26, 26); c.imageSmoothingEnabled = false;
-      const q = Math.min(3, Math.max(1, Math.floor(26 / Math.max(s.width, s.height)))), w = s.width * q, hh = s.height * q; // agrandi d'un nombre entier : reste net
-      c.drawImage(s, Math.floor((26 - w) / 2), Math.floor((26 - hh) / 2), w, hh);
-      const on = k === tool; b.classList.toggle("on", on);
-      if (["annuler", "photo", "vider"].includes(k)) b.disabled = k === "annuler" && !undo.length; else b.setAttribute("aria-pressed", on);
-    }
-  }
-  async function photo() {
-    const c = pxCanvas(W * 4, H * 4), x = c.getContext("2d");
-    x.fillStyle = persoHex(persoCssRgb(getComputedStyle(document.body).backgroundColor) || [24, 24, 28]); x.fillRect(0, 0, c.width, c.height);
-    draw(true);
-    x.imageSmoothingEnabled = false; x.drawImage(A.cv, 0, 0, c.width, c.height);
-    try {
-      const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
-      const path = await invoke("save_drawing", { title: "Ma création en neige", ext: "png", bytes: [...new Uint8Array(await blob.arrayBuffer())] });
-      if (path) toast(`Enregistré : ${fileName(path)}`, "ok", { label: "Afficher", fn: () => invoke("show_in_folder", { path }) });
-    } catch (e) { toast(String(e.message || e), "error"); }
+    saisonIcons(bar, tool, (k) => (k === "pelle" ? pxSprite(NOEL_PELLE)
+      : k === "neige" ? snowy((c, dot) => { for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) { const d = Math.hypot(x - 6, y - 6); if (d < 5.2) dot(x, y, ballTone(x, y, 6.5, 6.5, 5.2, d)); } })
+      : k === "charbon" ? snowy((c, dot) => { for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) if (Math.hypot(x - 6, y - 6) < 5.2) dot(x, y, 1); c.fillStyle = PX_PAL.K; c.fillRect(3, 5, 2, 2); c.fillRect(8, 5, 2, 2); }) // deux yeux : du noir seul ne se verrait pas
+      : k === "moule" ? snowy((c, dot) => { const r = mould()[1], q = Math.max(r.length, r[0].length) / 13; for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) { const ch = r[Math.floor((y - 6.5 + r.length / q / 2) * q + 0.01)]?.[Math.floor((x - 6.5 + r[0].length / q / 2) * q + 0.01)]; if (ch && ch !== ".") dot(x, y, ch === "o" ? 4 : 2); } })
+      : sprites[k]), undo.length);
   }
 
   /* ---------- souris ---------- */
@@ -283,9 +389,9 @@ function noelScene(h) {
     if (k === "main") {
       if (Math.abs(x - pet.x) < 5 && y > pet.y - 10 && y < pet.y + 2) { pet.vy = -62; pet.oops = 0.8; return false; }
       const o = objAt(x, y);
-      if (o) { remember(); objs.splice(objs.indexOf(o), 1); objs.push(o); held = { obj: o, dx: o.x - x, dy: o.y - y }; o.held = true; return true; }
+      if (o) { remember(); loose(o); objs.splice(objs.indexOf(o), 1); objs.push(o); o.a = 0; held = { obj: o, dx: Math.max(-6, Math.min(6, o.x - x)), dy: Math.max(-6, Math.min(6, o.y - y)) }; o.held = true; move(px, py); phy.wake(); return true; }
       const i = balls.findIndex((b) => Math.hypot(b.x - x, b.y - y) < b.r + 1.5);
-      if (i >= 0) { held = { ball: balls.splice(i, 1)[0] }; return true; }
+      if (i >= 0) { const b = balls.splice(i, 1)[0]; phy.remove(b.b); b.b = null; held = { ball: b }; return true; }
       const s = surface(x, y);
       if (occ(Math.floor(x), Math.floor(y)) ? !grid[Math.floor(y) * WW + Math.floor(x)] : s - y > 3) {
         if (Math.abs(x - X0 - tree.x) < tree.h * 0.25 && y - Y0 > tree.y - tree.h) { treeShake = 0.6; for (let q = 0; q < 5; q++) puff(x + R(-6, 6), y + R(-6, 6), 4, true); }
@@ -315,7 +421,7 @@ function noelScene(h) {
     trail.push({ x, y, now });
     while (trail.length > 2 && now - trail[0].now > 90) trail.shift();
     if (held.paint) { line(held.x, held.y, x, y, paint); held.x = x; held.y = y; return; }
-    if (held.obj) { held.obj.x = Math.round(x + held.dx); held.obj.y = Math.round(y + held.dy); return; }
+    if (held.obj) { const s = spr(held.obj); held.obj.x = Math.round(x + held.dx - s.width / 2) + s.width / 2; held.obj.y = Math.round(y + held.dy - s.height / 2) + s.height / 2; return; }
     const b = held.ball;
     line(b.x, b.y, x, y, (nx, ny) => {
       const dx = Math.abs(nx - b.x);
@@ -331,50 +437,95 @@ function noelScene(h) {
   function up() {
     if (!held) return;
     const a = trail[0], z = trail[trail.length - 1], k = a && z.now > a.now && performance.now() - z.now < 80 ? 1000 / (z.now - a.now) : 0, cap = (v) => Math.max(-420, Math.min(420, v));
-    if (held.ball) {
-      const b = held.ball; b.vx = k ? cap((z.x - a.x) * k) : 0; b.vy = k ? cap((z.y - a.y) * k) : 0;
-      if (Math.hypot(b.vx, b.vy) < 70) b.vx = b.vy = 0; // posée, pas lancée
-      b.age = 0; balls.push(b);
+    const vx = k ? cap((z.x - a.x) * k) : 0, vy = k ? cap((z.y - a.y) * k) : 0, slow = Math.hypot(vx, vy) < 60;
+    if (held.ball) launch(held.ball, slow ? 0 : vx, slow ? 0 : vy);
+    if (held.obj) {
+      const o = held.obj; o.held = false;
+      if (o.x < X0 - 4 || o.x > X0 + W + 4) objs.splice(objs.indexOf(o), 1);
+      else if (!slow || !planted(o)) free(o, slow ? 0 : vx, slow ? 0 : vy, slow ? 0 : vx / 40);
     }
-    if (held.obj) { const o = held.obj, s = sprites[o.k]; o.held = false; o.vy = o.acc = 0; if (o.x + s.width < X0 || o.x > X0 + W) objs.splice(objs.indexOf(o), 1); }
     held = null;
     after();
   }
-  const after = () => { settle(); keep(); paintBar(); };
-  function wheel(d) { if (isObj()) flip = !flip; else if (tool === "moule") { const n = Object.keys(NOEL_MOULES).length; moule = (moule + (d > 0 ? 1 : n - 1)) % n; paintBar(); tell(); } else size = Math.max(0, Math.min(9, size - Math.sign(d))); }
+  const after = () => { settle(null, true); keep(); paintBar(); };
+  function wheel(d) { if (held?.obj) held.obj.a = phyAngle(held.obj.a + (Math.sign(d) * Math.PI) / 8); else if (isObj()) flip = !flip; else if (tool === "moule") { const n = Object.keys(NOEL_MOULES).length; moule = (moule + (d > 0 ? 1 : n - 1)) % n; paintBar(); tell(); } else size = Math.max(0, Math.min(9, size - Math.sign(d))); }
 
   /* ---------- le temps passe ---------- */
+  /** Boule lâchée ou lancée (cases par seconde). Sans vitesse : elle colle là où on la pose. */
+  function launch(b, vx, vy) {
+    b.b = Matter.Bodies.circle(b.x * PHY, b.y * PHY, b.r * PHY, { density: 0.0011, friction: 0.55, frictionStatic: 0.8, frictionAir: 0.002, restitution: 0.12 });
+    b.b.ball = b; b.put = !vx && !vy; b.age = b.stay = 0; b.done = false;
+    phyPush(b.b, vx, vy, vx / b.r);
+    phy.add(b.b); balls.push(b);
+  }
+  const endBall = (b) => { b.done = true; phy.remove(b.b); };
   function stepBall(b, dt) {
-    b.age += dt; b.vy += 330 * dt;
-    const n = Math.max(1, Math.ceil(Math.hypot(b.vx, b.vy) * dt)), s = dt / n;
-    for (let i = 0; i < n; i++) {
-      const v = Math.hypot(b.vx, b.vy);
-      if (v > 90) {
-        const sx = (b.x - X0) * A.px, sy = (b.y - Y0) * A.px + A.oy, L = h.logo, q = h.buttons.find((r) => sx > r.x && sx < r.x + r.w && sy > r.y && sy < r.y + r.h);
-        const onLogo = L && Math.hypot(sx - L.x - L.w / 2, sy - L.y - L.h / 2) < L.w * 0.42;
-        if (onLogo) h.knock(Math.sign(b.vx) || 1);
-        if (q || onLogo) { stuck.push({ x: b.x, y: b.y, r: Math.min(5, b.r), life: 9, seed: Math.floor(R(0, 99)) }); burst({ ...b, r: b.r * 0.7 }, b.x, b.y); b.done = true; return; }
-        if (sleigh && Math.abs(b.x - X0 - sleigh.x) < 14 && Math.abs(b.y - Y0 - sleighY(sleigh.x)) < 9) { sleigh.bump = 0.6; drop(); burst(b, b.x, b.y); b.done = true; return; }
-        if (Math.abs(b.x - pet.x) < b.r + 3 && Math.abs(b.y - pet.y + 5) < b.r + 5) { pet.vy = -80; pet.oops = 1.2; pet.dir = Math.sign(b.vx) || 1; burst(b, b.x, b.y); b.done = true; return; }
-      }
-      const nx = b.x + b.vx * s, ny = b.y + b.vy * s;
-      let hit = 0, side = 0;
-      disc(nx, ny, b.r, (x, y) => { if (grid[y * WW + x] || (solid[y * WW + x] && v <= 90)) { hit++; side += x + 0.5 - nx; } });
-      if (ny + b.r >= WH - 2) hit = 99;
-      if (hit > 1) {
-        if (v > 150 || (v > 100 && b.r < 4)) { // lancée : elle éclate et creuse un peu
-          disc(nx + (b.vx / v) * b.r * 0.7, ny + (b.vy / v) * b.r * 0.7, b.r * 0.75, (x, y) => { if (y < base[x] && grid[y * WW + x]) { set(x, y, 0, 0); if (Math.random() < 0.5) bits.push({ x, y, vx: b.vx * 0.25 + R(-20, 20), vy: R(-50, 0), c: 1, keep: true, life: 6 }); } });
-          burst(b, b.x, b.y); b.done = true; settle(); keep(); return;
-        }
-        const off = side / hit / b.r;
-        if (Math.abs(off) > 0.62 && b.age < 3) { b.x -= Math.sign(off) * 0.5; b.vx = -Math.sign(off) * 8; b.vy = Math.min(b.vy, 30); b.y += 0.2; continue; } // glisse sur le côté
-        stampBall(b.x, Math.min(b.y + 0.5, WH - 3 - b.r * 0.6), b.r);
-        puff(b.x, b.y + b.r, Math.min(12, b.r)); b.done = true; settle(); keep();
-        return;
-      }
-      b.x = nx; b.y = ny;
-      if (b.x < X0 - 20 || b.x > X0 + W + 20) { b.done = true; return; }
+    b.age += dt;
+    const x1 = b.b.position.x / PHY, y1 = b.b.position.y / PHY, [vx, vy] = phySpeed(b.b), v = Math.hypot(vx, vy);
+    let end = false;
+    // ce qui n'est pas dans le moteur : boutons éclaboussés, logo, traîneau, pingouin, objets plantés
+    if (v > 90) line(b.x, b.y, x1, y1, (x, y) => {
+      if (end) return;
+      const sx = (x - X0) * A.px, sy = (y - Y0) * A.px + A.oy, L = h.logo, m = b.r * A.px + 3, q = h.buttons.find((r) => sx > r.x - m && sx < r.x + r.w + m && sy > r.y - m && sy < r.y + r.h + m), onLogo = L && Math.hypot(sx - L.x - L.w / 2, sy - L.y - L.h / 2) < L.w * 0.42;
+      Object.assign(b, { vx, vy });
+      if (q || onLogo) { if (onLogo) h.knock(Math.sign(vx) || 1); stuck.push({ x, y, r: Math.min(5, b.r), life: 9, seed: Math.floor(R(0, 99)) }); burst({ ...b, r: b.r * 0.7 }, x, y); end = true; return; }
+      if (sleigh && Math.abs(x - X0 - sleigh.x) < 14 && Math.abs(y - Y0 - sleighY(sleigh.x)) < 9) { sleigh.bump = 0.6; drop(); burst(b, x, y); end = true; return; }
+      if (Math.abs(x - pet.x) < b.r + 3 && Math.abs(y - pet.y + 5) < b.r + 5) { pet.vy = -80; pet.oops = 1.2; pet.dir = Math.sign(vx) || 1; burst(b, x, y); end = true; return; }
+      const o = objs.find((k) => !k.b && !k.on && !k.held && k.y < base[Math.max(0, Math.min(WW - 1, Math.floor(k.x)))] && over1(k, x, y, b.r * 0.7));
+      if (o) { const k = Math.min(0.9, (b.r * b.r * 3) / (b.r * b.r * 3 + bitsOf[o.k][0].length)); free(o, vx * k, vy * k - 30, Math.max(-9, Math.min(9, vx / 25))); phyPush(b.b, vx * 0.6, vy * 0.6); }
+    });
+    if (end) { endBall(b); return; }
+    b.x = x1; b.y = y1;
+    if (x1 < X0 - 20 || x1 > X0 + W + 20 || y1 > WH + 20) { endBall(b); return; }
+    let near = false;
+    disc(x1, y1, b.r + 0.6, (x, y) => { if (hard(x, y)) near = true; });
+    b.stay = near && v < (b.put ? 26 : 10) ? b.stay + dt : 0;
+    if (b.stay > (b.put ? 0.07 : 0.25) || b.age > 9) { stampBall(x1, Math.min(y1 + 0.3, WH - 3 - b.r * 0.6), b.r); puff(x1, y1 + b.r, Math.min(10, b.r)); endBall(b); settle(null, true); keep(); }
+  }
+  /** Chocs relevés par le moteur pendant ce pas. */
+  function crash(q) {
+    const ball = q.a.ball || q.b.ball, p = q.a.p || q.b.p, o = q.a.o || q.b.o, ground = q.a.relief || q.b.relief;
+    if (ball && !ball.done) {
+      const [vx, vy] = q.a.ball ? q.va : q.vb, v = Math.hypot(vx, vy);
+      if (q.v < 110 || (q.v < 150 && ball.r > 5)) return; // elle rebondit ou roule
+      const x = ball.b.position.x / PHY, y = ball.b.position.y / PHY;
+      if (ground) { // elle éclate, creuse, et peut casser ce qu'elle touche
+        cutNeck(x + (vx / v) * ball.r, y, ball.r, v);
+        disc(x + (vx / v) * ball.r * 0.8, y + (vy / v) * ball.r * 0.8, ball.r * 0.75, (i, j) => { if (j < base[i] && grid[j * WW + i]) { set(i, j, 0, 0); if (Math.random() < 0.5) bits.push({ x: i, y: j, vx: vx * 0.25 + R(-20, 20), vy: R(-50, 0), c: 1, keep: true, life: 6 }); } });
+      } else { const t2 = q.a.ball ? q.b : q.a, k = ball.b.mass / (ball.b.mass + t2.mass), [ox, oy] = phySpeed(t2); phyPush(t2, ox + vx * k * 0.6, oy + vy * k * 0.6); }
+      Object.assign(ball, { vx, vy }); burst(ball, x, y); endBall(ball);
+      settle({ x, y, vx, vy, m: ball.r * ball.r * 3 }, true); keep();
+      return;
     }
+    if (p && !p.done && p.cool <= 0 && q.v > 60) {
+      if (q.v > 150 && p.cells.length > 40) breakPiece(p, q.x, q.y); else puff(q.x, q.y, Math.min(9, q.v / 16), true);
+      p.cool = 0.25;
+    }
+    if (o && ground && o.b && q.v > 45 && NOEL_PIQUE.includes(o.k)) { // retombé debout : il se plante
+      const a = phyAngle(o.b.angle), [vx] = q.a.o ? q.va : q.vb;
+      if (Math.abs(a) < 0.3 && Math.abs(vx) < 50) { sync(o); o.a = Math.abs(a) < 0.1 ? 0 : a; o.y += 2; const b = o.b; loose(o); if (!planted(o)) { o.y -= 2; free(o); phyPush(o.b, ...phySpeed(b)); } else { puff(q.x, q.y, 5); keep(); } }
+    }
+  }
+  function sync(o) { const [i, j] = phyRot(...o.off, o.b.angle); o.x = o.b.position.x / PHY + i; o.y = o.b.position.y / PHY + j; o.a = o.b.angle; }
+  function physics(dt) {
+    if (hole) { // la neige a changé sous un objet endormi
+      const [a, b, c, d] = hole.map((v) => v * PHY); hole = null;
+      phy.wake((q) => Matter.Bounds.overlaps(q.bounds, { min: { x: a - 12, y: b - 12 }, max: { x: c + 16, y: d + 16 } }));
+    }
+    if (!phy.awake()) return;
+    terrain();
+    phy.step(dt);
+    for (const b of balls) if (!b.done) stepBall(b, dt);
+    for (const q of hits.splice(0)) crash(q);
+    for (const p of pieces) {
+      if (p.done) continue;
+      p.age += dt; p.cool -= dt;
+      const [vx, vy] = phySpeed(p.b), slow = Math.hypot(vx, vy) < 5 && Math.abs(p.b.angularVelocity * 60) < 0.25;
+      p.calm = slow && p.age > 0.2 ? p.calm + dt : 0;
+      if (p.calm > 0.3 || p.b.isSleeping || p.age > 9 || p.b.position.y > (WH + 40) * PHY) { landPiece(p); continue; }
+      for (const o of p.objs) { const [i, j] = phyRot(...o.rel, p.b.angle); o.x = p.b.position.x / PHY + i; o.y = p.b.position.y / PHY + j; o.a = o.a0 + p.b.angle; }
+    }
+    for (const o of objs) if (o.b) { if (!o.b.isSleeping) keep(); sync(o); }
   }
   /** Neige fraîche : elle coule comme du sable. */
   function flow() {
@@ -384,11 +535,11 @@ function noelScene(h) {
       if (grid[i] !== 1) continue;
       const u = i + WW, free = (q) => !grid[q] && !solid[q], d = Math.random() < 0.5 ? 1 : -1;
       const to = free(u) ? u : free(u + d) && free(i + d) ? u + d : free(u - d) && free(i - d) ? u - d : 0;
-      if (to) { grid[to] = 1; tone[to] = tone[i]; grid[i] = 0; changed = true; }
+      if (to) { grid[to] = 1; tone[to] = tone[i]; grid[i] = 0; changed = true; touch(x, y); touch(to % WW, y + 1); }
     }
   }
   const sleighY = (x) => Math.round(Math.max(20, H * 0.17) + Math.sin(x * 0.03) * 4);
-  function drop() { const o = addObj("cadeau", X0 + sleigh.x, Y0 + sleighY(sleigh.x) + 10, false); o.vy = 10; keep(); }
+  function drop() { free(addObj("cadeau", X0 + sleigh.x, Y0 + sleighY(sleigh.x) + 11, false), 34, 10, R(-3, 3)); keep(); }
   function stepPet(dt) {
     pet.oops = Math.max(0, pet.oops - dt);
     const x = Math.floor(pet.x);
@@ -416,7 +567,7 @@ function noelScene(h) {
         if (f.x < 0) f.x += W; else if (f.x >= W) f.x -= W;
         const x = Math.floor(f.x) + X0, y = Math.floor(f.y) + Y0;
         if (y >= WH - 2 || (y > 0 && occ(x, y))) { // se pose, sans jamais ensevelir une création
-          if (f.z > 0.35 && y > 0 && !held) { const top = surface(x, y); let n = 0; while (n < 4 && grid[(top + n) * WW + x] === 1) n++; const under = solid[(top + n) * WW + x] ? 3 : top > base[x] ? 4 : 1; if (n < under && top > 1 && !occ(x, top - 1)) { grid[(top - 1) * WW + x] = 1; tone[(top - 1) * WW + x] = 0; } }
+          if (f.z > 0.35 && y > 0 && !held) { const top = surface(x, y); let n = 0; while (n < 4 && grid[(top + n) * WW + x] === 1) n++; const under = solid[(top + n) * WW + x] ? 3 : top > base[x] ? 4 : 1; if (n < under && top > 1 && !occ(x, top - 1)) { grid[(top - 1) * WW + x] = 1; tone[(top - 1) * WW + x] = 0; touch(x, top - 1); } }
           Object.assign(f, flake(-2));
         }
       }
@@ -426,18 +577,12 @@ function noelScene(h) {
     }
     if (sleigh) { sleigh.x += 34 * dt; sleigh.bump = Math.max(0, sleigh.bump - dt); if (sleigh.x > W * sleigh.gift) { sleigh.gift = 9; drop(); } if (sleigh.x > W + 30) sleigh = null; }
     flow();
-    for (const b of balls) stepBall(b, dt);
-    for (const p of pieces) stepPiece(p, dt);
-    for (const o of objs) {
-      if (o.held || o.carried) continue;
-      if (holds(o)) { o.vy = o.acc = 0; continue; }
-      o.vy = Math.min(150, o.vy + 260 * dt); o.acc += o.vy * dt;
-      while (o.acc >= 1) { o.acc--; o.y++; if (holds(o)) { o.vy = o.acc = 0; keep(); break; } }
-    }
+    physics(dt);
+    if (!held) for (const o of objs) if (!o.b && !o.on && !planted(o)) free(o);
     for (const b of bits) {
       b.vy += 260 * dt; b.life -= dt;
       const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt, x = Math.floor(nx), y = Math.floor(ny);
-      if (y > 0 && occ(x, y)) { if (b.keep) { const i = Math.floor(b.y) * WW + Math.floor(b.x); if (inside(Math.floor(b.x), Math.floor(b.y)) && !grid[i] && !solid[i]) { grid[i] = 1; tone[i] = b.c; changed = true; } } b.life = 0; }
+      if (y > 0 && occ(x, y)) { if (b.keep) { const i = Math.floor(b.y) * WW + Math.floor(b.x); if (inside(Math.floor(b.x), Math.floor(b.y)) && !grid[i] && !solid[i]) { grid[i] = 1; tone[i] = b.c; changed = true; touch(i % WW, Math.floor(b.y)); } } b.life = 0; }
       b.x = nx; b.y = ny;
     }
     for (const s of stuck) s.life -= dt;
@@ -446,11 +591,16 @@ function noelScene(h) {
     for (const a of [bits, stuck]) for (let i = a.length - 1; i >= 0; i--) if (a[i].life <= 0) a.splice(i, 1);
     if (bits.length > 700) bits.splice(0, bits.length - 700);
     if (!held && t > check) { check = t + 0.6; if (changed && !pieces.length) { changed = false; settle(); } }
-    if (saveAt && t > saveAt && !held && !pieces.length && !balls.length) store();
+    if (saveAt && t > saveAt && !held && !pieces.length && !balls.length && (!phy.awake() || t > saveAt + 4)) store();
   }
-  const busy = () => !!(held || balls.length || bits.length || pieces.length || stuck.length || treeShake || saveAt || changed || objs.some((o) => o.vy));
+  const busy = () => !!(held || balls.length || bits.length || pieces.length || stuck.length || treeShake || saveAt || changed || phy.awake());
 
   /* ---------- dessin ---------- */
+  function drawObj(c, o) {
+    const n = ((Math.round((o.a / 6.28319) * 64) % 64) + 64) % 64, key = o.k + (o.f ? "'" : "");
+    const s = n ? ((sprites.turn[key] ||= {})[n] ||= pxTurn(spr(o), (n / 64) * 6.28319)) : spr(o);
+    c.drawImage(s, Math.round(o.x - s.width / 2) - X0, Math.round(o.y - s.height / 2) - Y0);
+  }
   function draw(clean) {
     const c = A.clear();
     c.drawImage(bg, 0, 0);
@@ -476,10 +626,10 @@ function noelScene(h) {
       if (i >= WW && !grid[i - WW]) tn = top; else if (tn < 4 && !(grid[i + 1] && grid[i + WW])) tn = Math.max(tn, 3); else if (!h.dark && !grid[i - 1]) tn = 3;
       px[k] = lut[tn];
     }
-    for (const p of pieces) p.cells.forEach((i, k) => { const x = (i % WW) - X0, y = Math.floor(i / WW) - Y0; if (x >= 0 && x < W && y >= 0 && y < H) px[y * W + x] = lut[p.tones[k]]; });
+    for (const p of pieces) eachCell(p, (i, j, k) => { const x = i - X0, y = j - Y0; if (x >= 0 && x < W && y >= 0 && y < H) px[y * W + x] = lut[k]; });
     snow.getContext("2d").putImageData(img, 0, 0);
     c.drawImage(snow, 0, 0);
-    for (const o of objs) if (!o.held) c.drawImage(sprites[o.f ? o.k + "'" : o.k], o.x - X0, o.y - Y0);
+    for (const o of objs) if (!o.held) drawObj(c, o);
     const pf = h.still || !pet.walk ? 0 : Math.floor(pet.step) % 2;
     c.drawImage((pet.dir > 0 ? sprites.pet : sprites.petL)[pf], Math.floor(pet.x) - X0 - 3, Math.floor(pet.y) - Y0 - 8);
     if (pet.oops) { c.fillStyle = PX_PAL.R; const x = Math.floor(pet.x) - X0, y = Math.floor(pet.y) - Y0 - 15; c.fillRect(x, y, 1, 3); c.fillRect(x, y + 4, 1, 1); }
@@ -501,7 +651,7 @@ function noelScene(h) {
     for (const s of stuck) { c.fillStyle = P.snow[1]; pxDisc(c, Math.round(s.x - X0), Math.round(s.y - Y0), s.r * 0.7); for (let i = 0; i < 8; i++) { const a = i * 0.8 + s.seed, d = s.r * (0.9 + szNoise(i + s.seed) * 0.7); c.fillRect(Math.round(s.x - X0 + Math.cos(a) * d), Math.round(s.y - Y0 + Math.sin(a) * d + (9 - s.life) * 0.5), 1 + (i % 2), 1); } }
     for (const b of balls) drawBall(c, b);
     if (held?.ball) drawBall(c, held.ball);
-    if (held?.obj) c.drawImage(sprites[held.obj.f ? held.obj.k + "'" : held.obj.k], held.obj.x - X0, held.obj.y - Y0);
+    if (held?.obj) drawObj(c, held.obj);
     for (const b of bits) { c.fillStyle = P.snow[h.dark ? b.c : b.c + 1]; c.fillRect(Math.floor(b.x) - X0, Math.floor(b.y) - Y0, 1, 1); }
     // aperçu de l'outil
     const m = h.mouse;
@@ -531,10 +681,10 @@ function noelScene(h) {
       remember();
       const x = Math.round(X0 + R(W * 0.3, W * 0.7)), y = surface(x, base[x] - 1); // au sol, jamais sur les boutons
       stampBall(x, y - 8, 10); stampBall(x, y - 22, 7.5); stampBall(x, y - 33, 5.6);
-      addObj("baton", x + 11, y - 26, false); addObj("baton", x - 11, y - 26, true); addObj("echarpe", x, y - 25, false);
+      addObj("baton", x + 10, y - 25, false); addObj("baton", x - 10, y - 25, true); addObj("echarpe", x, y - 25, false);
       addObj("charbon", x - 2, y - 34, false); addObj("charbon", x + 3, y - 34, false); addObj("carotte", x + 4, y - 31.5, false); addObj(pick(["chapeau", "bonnet"]), x, y - 41, false);
       puff(x, y - 20, 24); after();
     },
-    state: { grid, solid, get objs() { return objs; }, balls, pieces, pet, stuck, undo, choose, surface, store, WW, WH, base, get view() { return { X0, Y0, W, H, px: A.px, oy: A.oy }; }, get held() { return held; }, get tool() { return tool; }, get size() { return size; }, set sleigh(v) { sleigh = v; } },
+    state: { grid, solid, phy, launch, settle, free, get objs() { return objs; }, balls, pieces, pet, stuck, undo, choose, surface, store, WW, WH, base, get view() { return { X0, Y0, W, H, px: A.px, oy: A.oy }; }, get held() { return held; }, get tool() { return tool; }, get size() { return size; }, set sleigh(v) { sleigh = v; } },
   };
 }
