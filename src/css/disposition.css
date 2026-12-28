@@ -8,8 +8,6 @@
 .app.lay .main > :is(.topbar, .tabs-bar, .toolbar-wrap) { background: var(--surface); }
 .app.lay.side-hidden .sidebar { display: none; }
 .lay-away { display: none !important; }
-/* anciennes poignées de taille : remplacées par les traits */
-.app.lay :is(.con-grip, .side-panel-grip), .zone-win :is(.con-grip, .side-panel-grip) { display: none; }
 
 /* ---------- traits entre les zones ---------- */
 .lay-sep { position: absolute; z-index: 5; pointer-events: none; }

@@ -5,7 +5,7 @@
    pour C, C++, Rust) et envoie sa sortie au fil de l'eau dans la console. */
 
 const con = {
-  box: $("console"), out: $("conOut"), input: $("conIn"), state: $("conState"), grip: $("conGrip"),
+  box: $("console"), out: $("conOut"), input: $("conIn"), state: $("conState"),
   running: false, installing: null, height: 230, wanted: false,
   /** Promesses qui attendent la fin du programme (commandes lancées par les extensions). */
   waiters: [],
@@ -840,23 +840,6 @@ $("conCopy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(text); toast("Sortie copiée", "ok"); } catch { toast("Impossible de copier la sortie.", "error"); }
 });
 $("conStop").disabled = true;
-
-// hauteur de la console : on tire le bord du haut
-con.grip.addEventListener("pointerdown", (e) => {
-  e.preventDefault();
-  const y0 = e.clientY, h0 = con.box.offsetHeight;
-  const move = (ev) => {
-    con.height = Math.max(110, Math.min(innerHeight - 220, h0 + (y0 - ev.clientY)));
-    con.box.style.height = con.height + "px";
-  };
-  const up = () => {
-    document.removeEventListener("pointermove", move);
-    document.removeEventListener("pointerup", up);
-    if (!el.codeHost.hidden) code.refresh();
-  };
-  document.addEventListener("pointermove", move);
-  document.addEventListener("pointerup", up);
-});
 
 /* --- Paramètres › Programmation : outils installés --- */
 let toolsCache = null;

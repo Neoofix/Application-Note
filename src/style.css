@@ -942,7 +942,6 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .btn.run.busy svg.ic { animation: pulse 1s ease-in-out infinite; }
 
 .console { position: relative; display: flex; flex-direction: column; flex: none; height: 230px; min-height: 110px; border-top: 1px solid var(--line-2); background: var(--code-bg); }
-.con-grip { position: absolute; top: -4px; left: 0; right: 0; height: 8px; cursor: ns-resize; z-index: 2; }
 .con-head { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); flex: none; }
 .con-title { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 12.5px; }
 .con-title svg.ic { width: 15px; height: 15px; color: var(--accent-text); }
@@ -1252,13 +1251,10 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 @media (max-width: 900px) { .app.with-panel { grid-template-columns: 240px minmax(0, 1fr) auto; } }
 .side-panel {
   /* l'éditeur garde au moins ~500 px : le panneau rétrécit avec la fenêtre (260 px au moins) */
-  position: relative; display: flex; flex-direction: column; width: min(var(--side-panel-w, 380px), max(260px, calc(100vw - 790px))); min-width: 0; min-height: 0; height: 100vh;
+  position: relative; display: flex; flex-direction: column; width: 380px; min-width: 0; min-height: 0; height: 100vh;
   background: var(--side); border-left: 1px solid var(--line-2); color: var(--text);
 }
 .side-panel[hidden] { display: none; }
-.side-panel-grip { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: ew-resize; z-index: 3; }
-.side-panel-grip:hover, .side-panel.resizing .side-panel-grip { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
-.side-panel.resizing { user-select: none; }
 .side-panel-head { display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 10px 0 16px; flex: none; border-bottom: 1px solid var(--line); }
 .side-panel-ic { display: grid; place-items: center; color: var(--accent-text); }
 .side-panel-ic svg.ic { width: 17px; height: 17px; }

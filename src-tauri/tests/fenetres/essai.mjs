@@ -25,7 +25,11 @@ const drag = async ([x, y], [X, Y], n = 25) => { await mouse(`va ${x} ${y}`); aw
 try {
   let browser = null;
   for (let i = 0; i < 60 && !browser; i++) { await wait(500); browser = await chromium.connectOverCDP("http://127.0.0.1:9333").catch(() => null); }
-  if (!browser) throw new Error("WebView2 ne répond pas");
+  if (!browser) {
+    const sh = (c) => spawnSync("powershell", ["-NoProfile", "-Command", c], { encoding: "utf8" }).stdout;
+    console.log("Notes : code", app.exitCode, "\n", sh("Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'notes|webview2' } | ForEach-Object { $_.Name + ' ' + $_.CommandLine.Substring(0, [Math]::Min(700, $_.CommandLine.Length)) }"), sh("Get-Process | Where-Object MainWindowTitle | Format-Table Name, MainWindowTitle, Responding | Out-String"), sh("Get-Content $env:APPDATA/com.neoofix.notes/plantages.log"), await fetch("http://127.0.0.1:9333/json/version").then((r) => r.text(), (e) => String(e.cause || e)));
+    throw new Error("WebView2 ne répond pas");
+  }
   const ctx = browser.contexts()[0];
   let page = null;
   for (let i = 0; i < 60 && !page; i++) { page = ctx.pages().find((p) => /index\.html|tauri\.localhost/.test(p.url())); await wait(250); }

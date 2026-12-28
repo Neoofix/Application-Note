@@ -517,10 +517,8 @@ new MutationObserver(() => themeTell()).observe(document.documentElement, { attr
 
 /* ---------- panneaux latéraux (à droite de l'éditeur) ---------- */
 /* Un seul panneau visible à la fois (comme la barre latérale secondaire de VS Code) ;
-   largeur réglable en tirant le bord gauche, retrouvée au prochain lancement. */
+   place et taille : disposition.js. */
 const extPanels = { list: [], shown: null };
-const EXT_PANEL_W = "notes.panneau.largeur";
-const extPanelClamp = (w) => Math.round(Math.max(260, Math.min(w, 900, window.innerWidth - 790)));
 function extPanelHost() {
   let h = document.getElementById("sidePanel");
   if (h) return h;
@@ -528,30 +526,10 @@ function extPanelHost() {
   h.id = "sidePanel";
   h.className = "side-panel";
   h.hidden = true;
-  h.innerHTML = `<div class="side-panel-grip" data-tip="Glisser pour changer la largeur"></div>
-    <header class="side-panel-head"><span class="side-panel-ic"></span><span class="side-panel-title"></span>
+  h.innerHTML = `<header class="side-panel-head"><span class="side-panel-ic"></span><span class="side-panel-title"></span>
     <button type="button" class="mini-btn side-panel-close" data-tip="Fermer le panneau">${svg("x")}</button></header>
     <div class="side-panel-bodies"></div>`;
-  h.style.setProperty("--side-panel-w", extPanelClamp(+localStorage.getItem(EXT_PANEL_W) || 380) + "px");
   h.querySelector(".side-panel-close").addEventListener("click", () => extPanelShow(null));
-  const grip = h.querySelector(".side-panel-grip");
-  grip.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const x0 = e.clientX, w0 = h.getBoundingClientRect().width;
-    grip.setPointerCapture(e.pointerId);
-    h.classList.add("resizing");
-    const move = (ev) => h.style.setProperty("--side-panel-w", extPanelClamp(w0 + x0 - ev.clientX) + "px");
-    const up = () => {
-      grip.removeEventListener("pointermove", move);
-      h.classList.remove("resizing");
-      localStorage.setItem(EXT_PANEL_W, String(Math.round(h.getBoundingClientRect().width)));
-    };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up, { once: true });
-    grip.addEventListener("pointercancel", up, { once: true });
-  });
-  grip.addEventListener("dblclick", () => { h.style.setProperty("--side-panel-w", "380px"); localStorage.removeItem(EXT_PANEL_W); });
   (document.querySelector(".app") || document.body).appendChild(h);
   return h;
 }

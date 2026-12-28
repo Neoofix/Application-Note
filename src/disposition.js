@@ -345,6 +345,7 @@ function layApply() {
     return;
   }
   set(app, "lay", true);
+  set(app, "side-hidden", lay.sideHidden); // avant de mesurer
   const r = layCompute(lay.tree, app.clientWidth, app.clientHeight, layInfo), m = r.rects.main;
   Object.assign(layState, r);
   for (const z of Object.keys(LAY_ZONES)) {
@@ -396,7 +397,6 @@ function layButtons(set) {
     pf.classList.toggle("flip", right === lay.panelMin);
     pf.dataset.tip = lay.panelMin ? "Déplier le panneau" : "Replier le panneau";
   }
-  set(layEls.app, "side-hidden", lay.sideHidden);
 }
 
 /* ---------- traits entre les zones : changer les tailles ---------- */
