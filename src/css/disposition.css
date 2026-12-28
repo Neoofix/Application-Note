@@ -44,6 +44,9 @@ body:is(.lay-resizing, .lay-resizing-v, .lay-dragging) iframe { pointer-events: 
 .con-head .lay-handle { margin-left: -8px; }
 .side-panel-head .lay-handle { margin-left: -10px; }
 
+.toolbar-wrap.lay-low { padding: 9px 20px; }
+.topbar.lay-low { border-bottom: 0; border-top: 1px solid var(--line); }
+
 /* ---------- barres à gauche ou à droite ---------- */
 .toolbar-wrap.lay-v { padding: 10px 5px; overflow: hidden auto; align-items: flex-start; scrollbar-width: none; }
 .toolbar-wrap.lay-v > .lay-handle { left: calc(50% - 11px); top: 0; height: 14px; transform: rotate(90deg); z-index: 1; }

@@ -18,8 +18,12 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - run: cargo build
+      # même application, avec le port de débogage de WebView2 en plus (jamais dans les vraies versions)
+      - shell: bash
         working-directory: src-tauri
+        run: |
+          export TAURI_CONFIG="$(node -e 'const c=require("./tauri.conf.json").app;c.windows[0].additionalBrowserArgs="--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9333";console.log(JSON.stringify({app:{windows:c.windows}}))')"
+          cargo build
       - name: Essai
         shell: bash
         working-directory: src-tauri/tests/fenetres

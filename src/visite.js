@@ -17,7 +17,7 @@
    Clavier : → / Entrée = suivant, ← = précédent, Échap = quitter (dans la bulle pour le tutoriel). */
 
 /** Nouveautés annoncées après une mise à jour (à tenir à jour à chaque version). */
-const NOUVEAUTES = "Un bac à sable sur la page d'accueil : sable, eau, neige, glace, métal, lave, feu, plantes, poudre à canon… chaque matière réagit avec les autres ; à couper dans Paramètres › Apparence. L'extension « Bac à sable + » y ajoute du vent, de la pluie, la foudre, des outils et 11 matières (Paramètres › Extensions). Git dans tes projets : enregistre des versions, reviens en arrière et envoie sur GitHub (Ctrl+Alt+G). Cinq nouveautés dans Paramètres › Extensions : « Côte à côte » (deux notes, ou une note et un PDF), « Téléphone » (photos et notes entre l'ordinateur et ton iPhone ou ton Android, avec un QR code), « Fiches de révision » (écris « question :: réponse » dans tes notes), « Devoirs et emploi du temps » (avec un rappel la veille), et « Moyennes », qui accepte maintenant plusieurs écoles et peut lire un bulletin en photo avec Claude (facultatif).";
+const NOUVEAUTES = "Range Notes comme tu veux : prends la barre latérale, la barre du haut, la barre d'outils, la console ou le panneau par sa poignée et pose-la à gauche, à droite, en haut, en bas ou contre une autre (elles s'empilent toutes seules) ; lâchée ailleurs, elle part dans sa propre fenêtre, que tu peux reprendre et remettre. Un bac à sable sur la page d'accueil : sable, eau, neige, glace, métal, lave, feu, plantes, poudre à canon… chaque matière réagit avec les autres ; à couper dans Paramètres › Apparence. L'extension « Bac à sable + » y ajoute du vent, de la pluie, la foudre, des outils et 11 matières (Paramètres › Extensions). Git dans tes projets : enregistre des versions, reviens en arrière et envoie sur GitHub (Ctrl+Alt+G). Cinq nouveautés dans Paramètres › Extensions : « Côte à côte » (deux notes, ou une note et un PDF), « Téléphone » (photos et notes entre l'ordinateur et ton iPhone ou ton Android, avec un QR code), « Fiches de révision » (écris « question :: réponse » dans tes notes), « Devoirs et emploi du temps » (avec un rappel la veille), et « Moyennes », qui accepte maintenant plusieurs écoles et peut lire un bulletin en photo avec Claude (facultatif).";
 
 const TOUR_STEPS = [
   {
@@ -335,7 +335,7 @@ function runTour(steps, opts = {}) {
   if (tour) return tour.done;
   if (typeof closeMenu === "function") closeMenu();
   if (typeof hideTip === "function") hideTip();
-  // ce que la visite montre doit être à l'écran : ni mode focus, ni tableau Kanban (barre latérale : disposition.js)
+  // ce que la visite montre doit être à l'écran : ni mode focus, ni tableau Kanban (zones à part : disposition.js)
   if (typeof exitFocus === "function") exitFocus();
   noteToFront();
   const root = document.createElement("div");

@@ -158,8 +158,8 @@ notes.toolbar.add({ icon: "rocket", tooltip: "Lancer ma fusée", onClick: () => 
 ### Panneau à droite de la note : notes.panels
 
 Un panneau latéral, à droite de l'éditeur, que ton extension remplit comme elle veut (HTML, boutons,
-champs…). Un bouton (en haut à droite, ou dans la barre d'état) l'ouvre et le ferme ; on change sa largeur
-en tirant son bord gauche (double-clic : largeur normale). Un seul panneau est visible à la fois.
+champs…). Un bouton (en haut à droite, ou dans la barre d'état) l'ouvre et le ferme ; on change sa taille
+en tirant son bord (double-clic : replié). Un seul panneau est visible à la fois.
 
 ```js
 const panneau = notes.panels.create({
@@ -189,6 +189,11 @@ panneau (elle disparaît avec lui) et préfixe tes classes (`.mon-aide-…`) pou
 
 Les attributs `onclick="…"`, `onerror="…"`… écrits dans du HTML sont **ignorés** (sécurité) : utilise
 `el.querySelector("button").addEventListener("click", …)`.
+
+L'utilisateur met ce panneau où il veut, y compris **dans une fenêtre à part**. Ton code n'a rien à faire : `document.querySelector`,
+`document.addEventListener("keydown" / "pointerdown"…)`, `innerWidth` et les menus marchent dans toutes les fenêtres. Deux conseils :
+garde tes éléments dans des variables plutôt que de les chercher, et prévois une largeur de 240 px comme de 900 px. Une `<iframe>` du
+panneau est rechargée quand il change de fenêtre.
 
 ### Fenêtre web : notes.browser
 

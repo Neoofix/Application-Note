@@ -235,6 +235,7 @@ function layInfo(z) {
       if (n.style.width !== cross + "px") n.style.width = cross + "px";
       n.style.height = "auto";
       n.classList.remove("lay-v");
+      n.classList.toggle("lay-low", laySideOf(lay.tree, z) === "bottom");
       return n.offsetHeight;
     },
   };

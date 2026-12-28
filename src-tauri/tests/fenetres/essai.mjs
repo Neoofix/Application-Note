@@ -8,7 +8,7 @@ const out = [];
 let ok = 0, ko = 0;
 const check = (v, name, extra) => { v ? ok++ : ko++; const l = `${v ? "OK   " : "ÉCHEC"} ${name}${extra === undefined ? "" : " " + JSON.stringify(extra)}`; out.push(l); console.log(l); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const app = spawn(process.argv[2], [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333" }, stdio: "inherit" });
+const app = spawn(process.argv[2], [], { stdio: "inherit" });
 // souris : PowerShell garde un petit programme ouvert, une commande par ligne
 const ps = spawn("powershell", ["-NoProfile", "-Command", `
 Add-Type @'
