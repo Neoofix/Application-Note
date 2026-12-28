@@ -72,7 +72,8 @@ try {
     const grab = [s.float.x + Math.round(60 * o.k), s.float.y + Math.round(30 * o.k)];
     await drag(grab, [grab[0] - 150, grab[1] - 60]); await mouse("haut"); await wait(900);
     const s2 = await st();
-    check(Math.abs(s2.float.x - s.float.x + 150) <= 3 && Math.abs(s2.float.y - s.float.y + 60) <= 3, "déplacée avec la souris", [s.float, s2.float]);
+    // le robot saute 6 px d'un coup avant que la fenêtre soit prise : petit écart admis
+    check(Math.abs(s2.float.x - s.float.x + 150) <= 12 && Math.abs(s2.float.y - s.float.y + 60) <= 12, "déplacée avec la souris", [s.float, s2.float]);
     // reposée au bord droit de Notes
     const W = await page.evaluate(() => [document.documentElement.clientWidth, document.documentElement.clientHeight]);
     await drag([s2.float.x + Math.round(60 * o.k), s2.float.y + Math.round(30 * o.k)], at(W[0] - 8, W[1] / 2));

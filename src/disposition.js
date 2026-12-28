@@ -286,7 +286,7 @@ function laySetup() {
   new MutationObserver(() => { follow(); layApply(); }).observe(app, { childList: true });
   new MutationObserver((l) => { if (l.some((m) => [...m.addedNodes].some((n) => n.id === "tabsBar"))) { follow(); layApply(); } }).observe(main, { childList: true });
   new MutationObserver(layLater).observe(main, { attributes: true, attributeFilter: ["class"] });
-  new MutationObserver(layLater).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-p-densite"] });
+  new MutationObserver(layApply).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-p-densite"] });
   follow();
   addEventListener("resize", layApply);
 }
