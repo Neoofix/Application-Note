@@ -1996,6 +1996,7 @@ document.addEventListener("pointerover", (e) => {
   tipTarget = t;
   tipTimer = setTimeout(() => {
     const tip = el.tooltip;
+    if (tip.parentNode !== winBody()) winBody().appendChild(tip); // zone dans une fenêtre à part
     tip.textContent = typeof persoKeyText === "function" ? persoKeyText(t.dataset.tip) : t.dataset.tip;
     tip.style.whiteSpace = "pre-line";
     const r = t.getBoundingClientRect();

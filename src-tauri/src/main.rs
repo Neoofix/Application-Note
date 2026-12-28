@@ -7,6 +7,7 @@ mod cloud;
 mod dictee;
 mod export;
 mod ext;
+mod fenetres;
 mod git;
 mod images;
 mod importer;
@@ -1109,11 +1110,11 @@ fn remind(app: &AppHandle, fired: &[rappels::Fired]) {
 }
 
 /// Fenêtre principale remise au premier plan (icône de la zone de notification…).
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
+        fenetres::show_all(app, true);
         let _ = w.set_focus();
     }
 }
@@ -1132,6 +1133,7 @@ fn hide_to_tray(app: &AppHandle) -> bool {
     dictee::stop(true);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
+        fenetres::show_all(app, false);
     }
     true
 }
@@ -1641,6 +1643,7 @@ fn ui_zoom(window: WebviewWindow, scale: f64) -> Result<f64, String> {
     let dpi = window.scale_factor().unwrap_or(1.0);
     let zoom = perso::fit_zoom(scale, f64::from(size.width) / dpi, f64::from(size.height) / dpi);
     window.set_zoom(zoom).map_err(|e| e.to_string())?;
+    fenetres::zoom_all(window.app_handle(), zoom);
     Ok(zoom)
 }
 
@@ -1865,11 +1868,8 @@ fn remember_window(window: &tauri::Window, save: bool) {
 /// Remet la fenêtre comme au dernier lancement, si elle tient sur un des écrans branchés.
 fn restore_window(w: &WebviewWindow, st: Option<store::WindowState>) {
     let Some(st) = st.filter(|s| s.width >= 200 && s.height >= 150) else { return };
-    let visible = w.available_monitors().unwrap_or_default().iter().any(|m| {
-        let (p, s) = (m.position(), m.size());
-        // au moins le haut de la fenêtre (barre de titre) doit être sur l'écran
-        st.x + 100 < p.x + s.width as i32 && st.x + st.width as i32 - 100 > p.x && st.y >= p.y - 10 && st.y + 40 < p.y + s.height as i32
-    });
+    // au moins le haut de la fenêtre (barre de titre) doit être sur l'écran
+    let visible = fenetres::on_screen(st.x, st.y, st.width, &fenetres::screens(w));
     if !visible {
         return;
     }
@@ -1902,11 +1902,7 @@ fn main() {
     tauri::Builder::default()
         // une seule fenêtre : un 2e lancement ouvre le fichier dans la fenêtre existante
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
+            show_main(app);
             if let Some(p) = file_arg(&args, Path::new(&cwd)) {
                 open_and_notify(app, &p);
             }
@@ -1958,7 +1954,21 @@ fn main() {
             let handle = app.handle().clone();
             let _ = std::thread::Builder::new().name("rappels".into()).spawn(move || watch(handle));
 
-            if let Some(w) = app.get_webview_window("main") {
+            // fenêtre principale (réglages dans tauri.conf.json, `create: false`) : créée ici pour décider
+            // de ce que `window.open` a le droit d'ouvrir (zones dans une fenêtre à part)
+            let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("fenêtre principale absente")?;
+            let handle = app.handle().clone();
+            let main = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.on_new_window(move |url, f| fenetres::on_new_window(&handle, url, f)).build()?;
+            // Linux : une zone à part se rouvre au lancement, sans clic
+            #[cfg(target_os = "linux")]
+            let _ = main.with_webview(|w| {
+                use webkit2gtk::{SettingsExt, WebViewExt};
+                if let Some(s) = w.inner().settings() {
+                    s.set_javascript_can_open_windows_automatically(true);
+                }
+            });
+            {
+                let w = main;
                 let _ = w.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
                 restore_window(&w, saved_window);
                 // filet de sécurité : la fenêtre s'affiche même si l'interface tarde
@@ -1973,6 +1983,9 @@ fn main() {
             // taille et position retrouvées au prochain lancement
             if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::CloseRequested { .. }) {
                 remember_window(window, matches!(event, WindowEvent::CloseRequested { .. }));
+            }
+            if let Some(zone) = fenetres::zone_of(window.label()) {
+                fenetres::on_event(window, zone, event);
             }
             if window.label() != "main" {
                 return;
@@ -1992,6 +2005,7 @@ fn main() {
             // et les clés des notes verrouillées ouvertes sont oubliées
             if matches!(event, WindowEvent::Destroyed) {
                 web::close(window.app_handle());
+                fenetres::close_all(window.app_handle());
                 if let Some(db) = window.try_state::<Db>() {
                     lock(&db).relock_all();
                 }
@@ -2197,6 +2211,12 @@ fn main() {
             open_windows_settings,
             window_effect,
             ui_zoom,
+            fenetres::zone_ready,
+            fenetres::zone_show,
+            fenetres::zone_close,
+            fenetres::zone_close_all,
+            fenetres::zone_focus_main,
+            fenetres::zone_drag,
             prefs_export,
             prefs_import,
             set_fullscreen,

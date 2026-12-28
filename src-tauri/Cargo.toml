@@ -53,6 +53,10 @@ windows = { version = "0.62", features = ["Foundation", "Foundation_Collections"
 # effets de fond de la fenêtre (Mica, Acrylique, Flou) : la bibliothèque déjà utilisée par Tauri
 window-vibrancy = "0.8"
 
+# zones rouvertes dans leur fenêtre au lancement : même version que Tauri
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3.1"
+
 # Argon2 est très lent sans optimisation : compilé optimisé même en mode développement
 [profile.dev.package.argon2]
 opt-level = 3

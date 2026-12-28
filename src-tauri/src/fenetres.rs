@@ -1,0 +1,290 @@
+//! Zones de Notes dans une fenêtre à part (barre latérale, console, panneau), comme dans Visual Studio.
+//!
+//! L'interface appelle `window.open("about:blank#side,x,y,largeur,hauteur")` (`src/fenetres.js`) : la
+//! fenêtre créée ici partage le moteur de la fenêtre principale (`window_features`), qui y déplace
+//! ses propres éléments. Rien d'autre ne s'y charge : toute autre adresse est refusée (un lien https
+//! part dans le navigateur), et aucune capability ne vise ces fenêtres.
+//!
+//! Position en pixels de l'écran, ou `souris` ; taille en pixels « logiques ». Pas de barre de titre :
+//! on prend l'en-tête de la zone (`zone_drag` suit la souris, même au-dessus de la fenêtre principale).
+
+use std::sync::Mutex;
+
+use serde::Serialize;
+use tauri::webview::{NewWindowFeatures, NewWindowResponse, Url};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
+
+/// Zones qui peuvent avoir leur fenêtre, et son titre.
+const ZONES: [(&str, &str); 3] = [("side", "Notes : barre latérale"), ("con", "Notes : console"), ("panel", "Notes : panneau")];
+const PREFIX: &str = "zone-";
+
+/// Écart entre la souris et le coin de la fenêtre qu'on déplace.
+static GRAB: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0));
+/// Zoom de l'interface (`ui_zoom`) : le même dans toutes les fenêtres.
+static ZOOM: Mutex<f64> = Mutex::new(1.0);
+
+/// Fenêtre demandée par l'interface.
+#[derive(Debug, PartialEq)]
+struct Ask {
+    zone: &'static str,
+    title: &'static str,
+    /// `None` : sous la souris
+    at: Option<(i32, i32)>,
+    size: (f64, f64),
+}
+
+/// Lit `about:blank#side,souris,300,600` ou `about:blank#con,120,-40,600,240`.
+fn parse(url: &Url) -> Option<Ask> {
+    if url.scheme() != "about" || url.path() != "blank" {
+        return None;
+    }
+    let mut it = url.fragment()?.split(',');
+    let id = it.next()?;
+    let &(zone, title) = ZONES.iter().find(|(z, _)| *z == id)?;
+    let first = it.next()?;
+    let at = if first == "souris" { None } else { Some((first.parse().ok()?, it.next()?.parse().ok()?)) };
+    let (w, h): (f64, f64) = (it.next()?.parse().ok()?, it.next()?.parse().ok()?);
+    if it.next().is_some() || !w.is_finite() || !h.is_finite() {
+        return None;
+    }
+    Some(Ask { zone, title, at, size: (w.clamp(180.0, 4000.0), h.clamp(100.0, 4000.0)) })
+}
+
+/// Zone d'une fenêtre d'après son étiquette (`zone-side` → `side`).
+pub fn zone_of(label: &str) -> Option<&'static str> {
+    let id = label.strip_prefix(PREFIX)?;
+    ZONES.iter().find(|(z, _)| *z == id).map(|(z, _)| *z)
+}
+
+fn windows(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> + '_ {
+    ZONES.iter().filter_map(|(z, _)| app.get_webview_window(&format!("{PREFIX}{z}")))
+}
+
+/// Le haut de la fenêtre est-il sur un des écrans branchés ? (`screens` : x, y, largeur, hauteur)
+pub fn on_screen(x: i32, y: i32, width: u32, screens: &[(i32, i32, u32, u32)]) -> bool {
+    screens.iter().any(|&(sx, sy, sw, sh)| x + 100 < sx + sw as i32 && x + width as i32 - 100 > sx && y >= sy - 10 && y + 40 < sy + sh as i32)
+}
+
+pub fn screens(w: &WebviewWindow) -> Vec<(i32, i32, u32, u32)> {
+    let list = w.available_monitors().unwrap_or_default();
+    list.iter().map(|m| (m.position().x, m.position().y, m.size().width, m.size().height)).collect()
+}
+
+/// `window.open` dans la fenêtre principale.
+pub fn on_new_window(app: &AppHandle, url: Url, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
+    let Some(ask) = parse(&url) else {
+        if url.scheme() == "https" || url.scheme() == "http" {
+            let _ = crate::windows::open_url(url.as_str());
+        }
+        return NewWindowResponse::Deny;
+    };
+    match open(app, &ask, features) {
+        Ok(window) => NewWindowResponse::Create { window },
+        Err(e) => {
+            eprintln!("fenêtre « {} » : {e}", ask.zone);
+            NewWindowResponse::Deny
+        }
+    }
+}
+
+fn open(app: &AppHandle, ask: &Ask, features: NewWindowFeatures) -> tauri::Result<WebviewWindow> {
+    let label = format!("{PREFIX}{}", ask.zone);
+    let main = app.get_webview_window("main").ok_or(tauri::Error::WindowNotFound)?;
+    if app.get_webview_window(&label).is_some() {
+        return Err(tauri::Error::WindowLabelAlreadyExists(label));
+    }
+    let b = WebviewWindowBuilder::new(app, &label, WebviewUrl::External("about:blank".parse().expect("adresse fixe")))
+        .window_features(features)
+        // rien d'autre ne s'affiche jamais dans cette fenêtre
+        .on_navigation(|u| u.scheme() == "about")
+        .on_new_window(|u, _| {
+            if u.scheme() == "https" || u.scheme() == "http" {
+                let _ = crate::windows::open_url(u.as_str());
+            }
+            NewWindowResponse::Deny
+        })
+        .title(ask.title)
+        .inner_size(ask.size.0, ask.size.1)
+        .min_inner_size(180.0, 100.0)
+        .decorations(false)
+        .resizable(true)
+        .visible(false);
+    // reste devant Notes et se réduit avec elle
+    #[cfg(windows)]
+    let b = b.owner(&main)?;
+    #[cfg(target_os = "linux")]
+    let b = b.transient_for(&main)?;
+    let w = b.build()?;
+    let scale = main.scale_factor().unwrap_or(1.0);
+    let width = (ask.size.0 * scale) as u32;
+    let at = ask.at.filter(|&(x, y)| on_screen(x, y, width, &screens(&main))).or_else(|| {
+        let c = app.cursor_position().ok()?;
+        Some(((c.x - 60.0 * scale) as i32, (c.y - 18.0 * scale) as i32))
+    });
+    if let Some((x, y)) = at {
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+    }
+    let _ = w.set_zoom(*ZOOM.lock().unwrap_or_else(|e| e.into_inner()));
+    Ok(w)
+}
+
+/// Même zoom partout (`ui_zoom`).
+pub fn zoom_all(app: &AppHandle, zoom: f64) {
+    *ZOOM.lock().unwrap_or_else(|e| e.into_inner()) = zoom;
+    windows(app).for_each(|w| drop(w.set_zoom(zoom)));
+}
+
+/// La fenêtre principale part dans la zone de notification, ou en revient.
+pub fn show_all(app: &AppHandle, visible: bool) {
+    windows(app).for_each(|w| drop(if visible { w.show() } else { w.hide() }));
+}
+
+pub fn close_all(app: &AppHandle) {
+    windows(app).for_each(|w| drop(w.destroy()));
+}
+
+/// Place d'une fenêtre, retenue par l'interface (`zone-place`).
+#[derive(Clone, Serialize)]
+struct Place {
+    zone: &'static str,
+    x: i32,
+    y: i32,
+    w: f64,
+    h: f64,
+}
+
+/// Évènements d'une fenêtre de zone. Fermée (Alt+F4…) : l'interface remet d'abord la zone dans Notes.
+pub fn on_event(window: &tauri::Window, zone: &'static str, event: &WindowEvent) {
+    match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = window.emit_to("main", "zone-close", zone);
+        }
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            if window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(false) {
+                return;
+            }
+            if let (Ok(p), Ok(s)) = (window.outer_position(), window.inner_size()) {
+                let s = s.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
+                let _ = window.emit_to("main", "zone-place", Place { zone, x: p.x, y: p.y, w: s.width.round(), h: s.height.round() });
+            }
+        }
+        _ => {}
+    }
+}
+
+fn find(app: &AppHandle, zone: &str) -> Result<WebviewWindow, String> {
+    app.get_webview_window(&format!("{PREFIX}{zone}")).filter(|w| zone_of(w.label()).is_some()).ok_or_else(|| "Cette fenêtre est fermée.".to_string())
+}
+
+/// Les vraies fenêtres sont-elles possibles ? Pas sous Wayland, qui ne laisse ni placer une fenêtre
+/// ni suivre la souris : la zone flotte alors dans Notes.
+#[tauri::command]
+pub fn zone_ready() -> bool {
+    !cfg!(target_os = "linux") || std::env::var_os("WAYLAND_DISPLAY").is_none() || std::env::var("GDK_BACKEND").is_ok_and(|b| b == "x11")
+}
+
+/// Affiche la fenêtre, une fois la zone déplacée dedans.
+#[tauri::command]
+pub fn zone_show(app: AppHandle, zone: String, focus: bool) -> Result<(), String> {
+    let w = find(&app, &zone)?;
+    w.show().map_err(|e| e.to_string())?;
+    if focus {
+        let _ = w.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn zone_close(app: AppHandle, zone: String) {
+    if let Ok(w) = find(&app, &zone) {
+        let _ = w.destroy();
+    }
+}
+
+/// Ferme les fenêtres restées ouvertes (interface rechargée).
+#[tauri::command]
+pub fn zone_close_all(app: AppHandle) {
+    close_all(&app);
+}
+
+/// Une fenêtre de dialogue s'ouvre dans la fenêtre principale : elle passe devant.
+#[tauri::command]
+pub fn zone_focus_main(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// Souris par rapport à la fenêtre principale (pixels « logiques »).
+#[derive(Serialize)]
+pub struct Pointer {
+    x: f64,
+    y: f64,
+    inside: bool,
+}
+
+/// Déplace la fenêtre avec la souris ; `start` : on vient de la prendre. Dit où est la souris dans
+/// la fenêtre principale, pour montrer les places possibles.
+#[tauri::command]
+pub fn zone_drag(app: AppHandle, zone: String, start: bool) -> Result<Pointer, String> {
+    let err = |e: tauri::Error| e.to_string();
+    let w = find(&app, &zone)?;
+    let c = app.cursor_position().map_err(err)?;
+    let mut grab = GRAB.lock().unwrap_or_else(|e| e.into_inner());
+    if start {
+        let p = w.outer_position().map_err(err)?;
+        *grab = (c.x - f64::from(p.x), c.y - f64::from(p.y));
+    } else {
+        let _ = w.set_position(PhysicalPosition::new((c.x - grab.0).round() as i32, (c.y - grab.1).round() as i32));
+    }
+    let main = app.get_webview_window("main").ok_or("fenêtre principale fermée")?;
+    let (o, s) = (main.inner_position().map_err(err)?, main.inner_size().map_err(err)?);
+    let scale = main.scale_factor().unwrap_or(1.0);
+    let (x, y) = (c.x - f64::from(o.x), c.y - f64::from(o.y));
+    let seen = main.is_visible().unwrap_or(true) && !main.is_minimized().unwrap_or(false);
+    let inside = seen && x >= 0.0 && y >= 0.0 && x < f64::from(s.width) && y < f64::from(s.height);
+    Ok(Pointer { x: x / scale, y: y / scale, inside })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adresse_d_une_zone() {
+        let p = |u: &str| parse(&Url::parse(u).unwrap());
+        let a = p("about:blank#side,120,-40,300,600").unwrap();
+        assert_eq!((a.zone, a.at, a.size), ("side", Some((120, -40)), (300.0, 600.0)));
+        assert_eq!(p("about:blank#con,souris,600,240").unwrap().at, None);
+        // taille ramenée dans les limites
+        assert_eq!(p("about:blank#panel,souris,1,99999").unwrap().size, (180.0, 4000.0));
+        for non in [
+            "about:blank",
+            "about:blank#main,souris,300,300",
+            "about:blank#side",
+            "about:blank#side,1,2,3",
+            "about:blank#side,1,2,3,4,5",
+            "about:blank#side,souris,NaN,300",
+            "about:blank#side,souris,inf,300",
+            "about:srcdoc#side,souris,300,300",
+            "https://exemple.fr/#side,souris,300,300",
+        ] {
+            assert!(p(non).is_none(), "{non}");
+        }
+        assert_eq!(zone_of("zone-con"), Some("con"));
+        assert_eq!(zone_of("zone-main"), None);
+        assert_eq!(zone_of("main"), None);
+    }
+
+    #[test]
+    fn fenetre_sur_un_ecran_branche() {
+        let ecrans = [(0, 0, 1920, 1080), (1920, 0, 2560, 1440)];
+        assert!(on_screen(100, 100, 300, &ecrans));
+        assert!(on_screen(2500, 900, 300, &ecrans));
+        assert!(!on_screen(2500, 900, 300, &ecrans[..1])); // deuxième écran débranché
+        assert!(!on_screen(-900, 100, 300, &ecrans));
+        assert!(!on_screen(100, 1070, 300, &ecrans));
+    }
+}

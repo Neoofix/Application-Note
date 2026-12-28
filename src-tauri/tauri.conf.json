@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Notes",
         "width": 1220,
         "height": 800,

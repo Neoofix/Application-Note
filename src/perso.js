@@ -1197,11 +1197,13 @@ function persoRescue() {
 }
 
 /* ================== Exporter / importer mes réglages ================== */
+/** Disposition : vérifiée pour de bon par `layRead` (disposition.js). Avant la 1.9 : side, con, panel. */
 const PERSO_LAY_OK = {
-  side: (v) => ["left", "right"].includes(v), sideW: (v) => v === null || (Number.isFinite(v) && v >= 200 && v <= 520), sideHidden: (v) => typeof v === "boolean",
-  con: (v) => ["bottom", "right"].includes(v), conH: (v) => Number.isFinite(v) && v >= 110 && v <= 2000, conW: (v) => Number.isFinite(v) && v >= 240 && v <= 900, conMin: (v) => typeof v === "boolean",
-  panel: (v) => ["left", "right"].includes(v), panelMin: (v) => typeof v === "boolean",
+  tree: (v) => layValid(v), w: (v) => persoSizes(v), h: (v) => persoSizes(v), sideHidden: (v) => typeof v === "boolean", conMin: (v) => typeof v === "boolean", panelMin: (v) => typeof v === "boolean", inside: (v) => typeof v === "boolean",
+  side: (v) => ["left", "right"].includes(v), sideW: (v) => v === null || (Number.isFinite(v) && v >= 200 && v <= 520),
+  con: (v) => ["bottom", "right"].includes(v), conH: (v) => Number.isFinite(v) && v >= 110 && v <= 2000, conW: (v) => Number.isFinite(v) && v >= 240 && v <= 900, panel: (v) => ["left", "right"].includes(v),
 };
+const persoSizes = (v) => !!v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, n]) => LAY_MOVE.includes(k) && Number.isFinite(n) && n >= 60 && n <= 3000);
 const PERSO_FOCUS_OK = { fullscreen: (v) => typeof v === "boolean", dim: (v) => typeof v === "boolean", goal: (v) => Number.isInteger(v) && v >= 0 && v <= 100000, timer: (v) => ["off", "25", "50"].includes(v) };
 const PERSO_MAIN_OK = {
   dark: (v) => typeof v === "boolean", accent: (v) => v === "" || PERSO_HEX.test(v), editorSize: (v) => Number.isInteger(v) && v >= 12 && v <= 24, editorFont: (v) => v === "" || (typeof v === "string" && PERSO_FONT_OK.test(v)),
@@ -1227,7 +1229,7 @@ function persoBundle() {
     apparence: only(state.settings, PERSO_MAIN_OK),
     personnalisation: Object.fromEntries(Object.keys(PERSO_FIELDS).filter((k) => !persoSame(k)).map((k) => [k, perso[k]])),
     raccourcis: { ...pkMap },
-    disposition: only({ ...lay, conH: con.height }, PERSO_LAY_OK),
+    disposition: only(layExport(), PERSO_LAY_OK),
     onglets: tabsEnabled(),
     focus: only(focusPrefs, PERSO_FOCUS_OK),
     code: { zoom: code.zoomLevel, wrap: !!code.wrap },
@@ -1257,12 +1259,7 @@ function persoRead(text) {
 }
 function persoUse(x) {
   if (x.keys) { pkMap = x.keys; pkStore(); }
-  if (Object.keys(x.lay).length) {
-    Object.assign(lay, x.lay);
-    if (x.lay.conH) { con.height = layClamp(x.lay.conH, 110, Math.max(110, innerHeight - 220)); if (!con.box.hidden) con.box.style.height = con.height + "px"; }
-    layApply();
-    laySave();
-  }
+  if (Object.keys(x.lay).length) layImport(x.lay.side || x.lay.con || x.lay.panel ? x.lay : { ...layExport(), ...x.lay });
   if (x.tabs !== null) tabsSetEnabled(x.tabs);
   for (const [k, v] of Object.entries(x.focus)) focusSet(k, v);
   if (x.code.wrap !== undefined && x.code.wrap !== !!code.wrap) code.setWrap(x.code.wrap);
