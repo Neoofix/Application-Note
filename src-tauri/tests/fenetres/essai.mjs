@@ -50,20 +50,23 @@ try {
   const st = () => page.evaluate(() => { const r = wins.open.get("side"); return { float: lay.float.side || null, doc: !!r?.doc, size: r?.doc ? [r.win.innerWidth, r.win.innerHeight] : null, url: r?.doc?.URL, cards: r?.doc ? !!r.doc.querySelector(".sidebar #search") : false, css: r?.doc ? getComputedStyle(r.doc.querySelector(".sidebar")).display : "", main: layState.rects.side || null }; });
   let s = await st();
   check(s.float?.win && s.doc && s.cards && s.css === "flex" && !s.main, "barre latérale dans sa propre fenêtre", s);
-  check(ctx.pages().length === 2, "deux fenêtres", ctx.pages().map((p) => p.url()));
   check(Number.isFinite(s.float?.x), "place retenue", s.float);
-  const w = ctx.pages().find((p) => p !== page);
-  if (w) {
-    w.setDefaultTimeout(5000);
-    await w.click('[data-tab="projet"]'); await wait(300);
+  if (s.doc) {
+    // clics avec la souris de Windows, à la place des éléments de cette fenêtre
+    const click = async (sel) => {
+      const [x, y] = await page.evaluate((q) => { const d = wins.open.get("side").doc, r = d.querySelector(q).getBoundingClientRect(), f = lay.float.side, k = devicePixelRatio; return [Math.round(f.x + (r.left + r.width / 2) * k), Math.round(f.y + (r.top + r.height / 2) * k)]; }, sel);
+      await mouse(`va ${x} ${y}`); await wait(120); await mouse("bas"); await wait(60); await mouse("haut"); await wait(700);
+    };
+    await click('[data-tab="projet"]');
     check(await page.evaluate(() => state.settings.tab) === "projet", "un clic dedans agit sur Notes");
-    await w.click('[data-tab="notes"]');
-    await w.click("#btnSort"); await wait(300);
-    check(await w.evaluate(() => !!document.querySelector(".np-menu")), "le menu s'ouvre dans cette fenêtre");
-    await w.keyboard.press("Escape");
-    await w.click("#btnNew"); await wait(700);
+    await click('[data-tab="notes"]');
+    await click("#btnSort");
+    check(await page.evaluate(() => !!wins.open.get("side").doc.querySelector(".np-menu")), "le menu s'ouvre dans cette fenêtre");
+    await click(".list-head");
+    check(await page.evaluate(() => !document.querySelector(".np-menu")), "un clic à côté le ferme");
+    await click("#btnNew");
     check(await page.evaluate(() => !!document.querySelector(".backdrop")), "« Nouvelle note » s'ouvre dans Notes");
-    await page.keyboard.press("Escape"); await wait(400);
+    await page.keyboard.press("Escape"); await wait(500);
     // la fenêtre suit la souris
     s = await st();
     const grab = [s.float.x + Math.round(60 * o.k), s.float.y + Math.round(30 * o.k)];
@@ -77,7 +80,6 @@ try {
     await mouse("haut"); await wait(1500);
     s = await st();
     check(!s.float && !s.doc && s.main && Math.round(s.main.x + s.main.w) === W[0], "remise à droite dans Notes", s);
-    check(ctx.pages().length === 1, "la fenêtre est fermée", ctx.pages().length);
     // console, puis rechargement de l'interface : rouverte toute seule
     await page.evaluate(() => { layFloat("side"); }); await wait(2500);
     s = await st(); check(s.doc, "à part depuis le menu", s);

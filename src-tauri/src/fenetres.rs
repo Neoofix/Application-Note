@@ -160,16 +160,18 @@ pub fn on_event(window: &tauri::Window, zone: &'static str, event: &WindowEvent)
             api.prevent_close();
             let _ = window.emit_to("main", "zone-close", zone);
         }
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-            if window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(false) {
-                return;
-            }
-            if let (Ok(p), Ok(s)) = (window.outer_position(), window.inner_size()) {
-                let s = s.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
-                let _ = window.emit_to("main", "zone-place", Place { zone, x: p.x, y: p.y, w: s.width.round(), h: s.height.round() });
-            }
-        }
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => tell_place(window, zone),
         _ => {}
+    }
+}
+
+fn tell_place(window: &tauri::Window, zone: &'static str) {
+    if window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    if let (Ok(p), Ok(s)) = (window.outer_position(), window.inner_size()) {
+        let s = s.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
+        let _ = window.emit_to("main", "zone-place", Place { zone, x: p.x, y: p.y, w: s.width.round(), h: s.height.round() });
     }
 }
 
@@ -191,6 +193,9 @@ pub fn zone_show(app: AppHandle, zone: String, focus: bool) -> Result<(), String
     w.show().map_err(|e| e.to_string())?;
     if focus {
         let _ = w.set_focus();
+    }
+    if let Some(z) = zone_of(w.label()) {
+        tell_place(&w.as_ref().window(), z); // retenue même si on ne la bouge pas
     }
     Ok(())
 }
