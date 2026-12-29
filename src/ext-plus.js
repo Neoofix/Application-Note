@@ -36,6 +36,11 @@ function extMenuItems(where, ctx) {
   return out;
 }
 
+/** Nom d'une icône de Notes ou des extensions, utilisable par `svg` (sinon `other`). */
+function extIconName(name, other) {
+  if (!ICONS[name] && EXT_ICONS[name]) ICONS[name] = EXT_ICONS[name];
+  return ICONS[name] ? name : other;
+}
 /* ---------- vues à la place de l'éditeur ---------- */
 const extViews = { list: [], shown: null, back: null };
 /** Une seule vue à la fois ; ouvrir une note la cache, son onglet y revient. */
@@ -175,7 +180,7 @@ function extPlusApi(rt, alive, api) {
       need(o.render, "views.create");
       if (!alive()) return null;
       const cb = (f, w) => (typeof f === "function" ? extGuard(rt, f, `views.${w}`) : () => {});
-      const v = { title: String(o.title || ext.name), icon: ICONS[o.icon] ? o.icon : "puzzle", tooltip: String(o.tooltip || o.title || ext.name), el: null, open: false, render: extGuard(rt, o.render, "views.render"), onShow: cb(o.onShow, "onShow"), onHide: cb(o.onHide, "onHide") };
+      const v = { title: String(o.title || ext.name), icon: extIconName(o.icon, "puzzle"), tooltip: String(o.tooltip || o.title || ext.name), el: null, open: false, render: extGuard(rt, o.render, "views.render"), onShow: cb(o.onShow, "onShow"), onHide: cb(o.onHide, "onHide") };
       extViews.list.push(v);
       const undo = extTrack(rt, () => { viewClose(v); v.el?.remove(); extViews.list = extViews.list.filter((x) => x !== v); });
       const show = () => { if (alive() && extViews.list.includes(v)) viewShow(v); }, hide = () => { if (extViews.shown === v) viewLeave(); };
@@ -186,7 +191,7 @@ function extPlusApi(rt, alive, api) {
         /** Retour à la note, sans l'onglet. */
         close: () => { if (extViews.shown === v) viewLeave(); viewClose(v); },
         toggle: () => (extViews.shown === v ? hide() : show()),
-        update(x = {}) { if (x.title) v.title = String(x.title); if (x.tooltip) v.tooltip = String(x.tooltip); if (ICONS[x.icon]) v.icon = x.icon; tabsRender(); },
+        update(x = {}) { if (x.title) v.title = String(x.title); if (x.tooltip) v.tooltip = String(x.tooltip); if (x.icon) v.icon = extIconName(x.icon, v.icon); tabsRender(); },
         get visible() { return extViews.shown === v; },
         get el() { return v.el; },
         dispose: undo.dispose,
@@ -304,7 +309,7 @@ function extPlusApi(rt, alive, api) {
     /** Menu à cet endroit ({ x, y } ou un élément) : [{ label, icon, key, check, disabled, run }], null = trait. */
     menu(items, at) {
       if (!alive()) return;
-      openMenu(items.map((i) => (i ? { label: String(i.label), icon: ICONS[i.icon] ? i.icon : undefined, key: i.key, check: i.check, disabled: !!i.disabled, kind: i.danger ? "danger" : "", fn: extGuard(rt, need(i.run, "ui.menu"), `menu « ${i.label} »`) } : null)), at, "left");
+      openMenu(items.map((i) => (i ? { label: String(i.label), icon: extIconName(i.icon), key: i.key, check: i.check, disabled: !!i.disabled, kind: i.danger ? "danger" : "", fn: extGuard(rt, need(i.run, "ui.menu"), `menu « ${i.label} »`) } : null)), at, "left");
     },
     /** Fenêtre « Ouvrir » : chemin choisi, ou null. */
     pickFile: (o = {}) => invoke("pick_file", { title: String(o.title || "Choisir un fichier"), label: String(o.label || "Fichiers"), extensions: (o.extensions || []).map(String) }),

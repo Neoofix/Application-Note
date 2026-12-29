@@ -3,7 +3,7 @@
   "name": "Calendrier",
   "version": "1.0.0",
   "author": "Neoofix",
-  "description": "Tes tâches, rappels, devoirs et notes du jour sur un seul mois.",
+  "description": "Tes tâches, rappels, devoirs et notes du jour sur un seul mois. Coche, déplace en glissant, ajoute tes évènements, importe un calendrier (.ics).",
   "main": "extension.js",
   "icon": "icon.svg",
   "engines": {

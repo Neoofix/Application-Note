@@ -333,10 +333,10 @@ notes.commands.register("examen", "Agenda : ajouter un examen", () => ouvrir({ o
 if (notes.share) notes.share.provide({
   ajouter: (x = {}) => ouvrir({ onglet: "liste", ajout: { type: x.type === "examen" ? "examen" : "devoir", matiere: String(x.matiere || ""), titre: String(x.titre || ""), ...(estDate(x.date) ? { date: x.date } : {}) } }),
   /** Devoirs, examens et cours entre deux jours compris (AAAA-MM-JJ, 400 jours au plus) : ce que montre le calendrier. */
-  entre(a, b) {
+  entre(a, b, { cours = true } = {}) {
     if (!estDate(a) || !estDate(b)) return [];
     const l = D.travaux.filter((t) => t.date >= a && t.date <= b).map((t) => ({ type: t.type, id: t.id, matiere: t.matiere, titre: t.titre, date: t.date, fait: fini(t) }));
-    for (let i = 0, j = a; j <= b && i < 400; i++, j = plus(j, 1)) for (const c of coursDu(D, j)) l.push({ type: "cours", id: c.id, matiere: c.matiere, titre: "", date: j, debut: c.debut, fin: c.fin, salle: c.salle, fait: false });
+    if (cours) for (let i = 0, j = a; j <= b && i < 400; i++, j = plus(j, 1)) for (const c of coursDu(D, j)) l.push({ type: "cours", id: c.id, matiere: c.matiere, titre: "", date: j, debut: c.debut, fin: c.fin, salle: c.salle, fait: false });
     return l;
   },
   /** Coche ou décoche un devoir. */
