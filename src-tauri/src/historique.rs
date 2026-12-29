@@ -322,6 +322,8 @@ struct Seen {
     last: Instant,
     /// Quittée depuis la dernière version.
     left: bool,
+    /// Modifiée dans Notes depuis : un fichier relu ne doit pas emporter ce texte.
+    typed: bool,
 }
 
 #[derive(Default)]
@@ -543,27 +545,29 @@ impl History {
         if note.sealed.is_some() || note.readonly {
             return;
         }
-        let why = {
-            let l = grab(&self.0.live);
-            if !l.config.on {
-                return;
-            }
-            let since = l.seen.get(&note.id).map(|s| (s.last.elapsed(), s.left));
-            match since {
-                None => Some(Why::Auto),
-                Some((t, left)) if t >= GAP || ((left || reload) && t >= SHORT_GAP) => Some(Why::Auto),
-                _ => None,
-            }
-        };
         if old == note.blocks {
             return;
         }
+        let due = {
+            let mut l = grab(&self.0.live);
+            if !l.config.on {
+                return;
+            }
+            l.seen.get_mut(&note.id).is_none_or(|s| {
+                let t = s.last.elapsed();
+                let typed = std::mem::replace(&mut s.typed, !reload);
+                t >= GAP || (reload && typed) || ((s.left || reload) && t >= SHORT_GAP)
+            })
+        };
         let big = removed(&old, &note.blocks) >= BIG;
-        if why.is_none() && !big {
+        if !due && !big {
             return;
         }
         let why = if reload { Why::Reload } else if big { Why::Big } else { Why::Auto };
         self.push(self.job(note, Some(old), why, None));
+        if let Some(s) = grab(&self.0.live).seen.get_mut(&note.id) {
+            s.typed = !reload;
+        }
     }
 
     /// Garde le contenu actuel de la note, avant un changement qui ne passe pas par `changed`.
@@ -596,7 +600,7 @@ impl History {
         let blocks = blocks.unwrap_or_else(|| note.blocks.clone());
         {
             let mut l = grab(&self.0.live);
-            l.seen.insert(note.id, Seen { last: Instant::now(), left: false });
+            l.seen.insert(note.id, Seen { last: Instant::now(), left: false, typed: false });
         }
         if blank(&blocks) {
             return None;
@@ -1419,6 +1423,18 @@ mod tests {
         s.refresh_from_disk(id).unwrap();
         assert_eq!(texts(&s, id), ["ici"]);
         assert_eq!(s.history.list(id)[0].why, Why::Reload);
+        // relu encore, dans la même minute : rien, sauf si on a écrit entre-temps dans Notes
+        let mut ext = |s: &mut Store, t: &str| {
+            std::thread::sleep(Duration::from_millis(20));
+            fs::write(&f, t).unwrap();
+            s.refresh_from_disk(id).unwrap();
+        };
+        ext(&mut s, "ailleurs 2");
+        assert_eq!(texts(&s, id).len(), 1);
+        s.update(id, "Note".into(), bs("à moi")).unwrap();
+        assert_eq!(texts(&s, id).len(), 1);
+        ext(&mut s, "ailleurs");
+        assert_eq!(texts(&s, id), ["à moi", "ici"]);
         // modifié ailleurs puis écrasé par Notes : cette version-là aussi
         std::thread::sleep(Duration::from_millis(20));
         fs::write(&f, "encore ailleurs").unwrap();
@@ -1426,7 +1442,7 @@ mod tests {
         s.update(id, "Note".into(), bs("chez moi")).unwrap();
         let mut t = texts(&s, id);
         t.sort();
-        assert_eq!(t, ["ailleurs", "encore ailleurs", "ici"]);
+        assert_eq!(t, ["ailleurs", "encore ailleurs", "ici", "à moi"]);
         assert!(s.history.list(id).iter().any(|v| v.why == Why::Elsewhere));
     }
 
