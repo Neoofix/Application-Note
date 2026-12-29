@@ -1617,22 +1617,30 @@ function exportRendus(box) {
   }
 }
 
+/** Schémas (couleurs du thème demandé) et formules d'une note, prêts à être posés : { svg, math }. `alive()` : encore utile ? */
+async function rdReady(n, dark, alive = () => true, max = 50) {
+  const r = { svg: new Map(), math: false };
+  if (!n.md && !isMdNote(n)) return r;
+  try {
+    if (rdPrefs.mermaid) for (const text of rdSchemasOf(n.blocks)) if (!r.svg.has(text) && r.svg.size < max) {
+      const x = await rdSchema(text, dark);
+      if (!alive()) return r;
+      if (!x.error) r.svg.set(text, x);
+    }
+    if (rdPrefs.math && rdHas(n.blocks, "math")) { await rdLoadKatex(); r.math = true; }
+  } catch (e) { rdWarnOnce(e); }
+  return r;
+}
+/** Les mêmes remplacements qu'à l'export avec ces rendus-là, sans toucher à un export en cours. */
+function rdWith(r, fn) {
+  const old = { svg: rdx.svg, math: rdx.math };
+  try { rdx.svg = r.svg; rdx.math = r.math; return fn(); } finally { rdx.svg = old.svg; rdx.math = old.math; }
+}
 /** Copie d'une note affichée à côté de l'éditeur (duo.js) : schémas et formules mis dans `box`. `alive()` : toujours affichée ? */
 async function rdStatic(box, n, alive) {
-  const svg = new Map(), dark = document.documentElement.classList.contains("dark");
-  let math = false;
-  try {
-    if (rdPrefs.mermaid) for (const text of rdSchemasOf(n.blocks)) if (!svg.has(text) && svg.size < 50) {
-      const r = await rdSchema(text, dark);
-      if (!alive()) return;
-      if (!r.error) svg.set(text, r);
-    }
-    if (rdPrefs.math && rdHas(n.blocks, "math")) { await rdLoadKatex(); math = true; }
-  } catch (e) { rdWarnOnce(e); }
-  if (!alive() || (!svg.size && !math)) return;
-  // les mêmes remplacements qu'à l'export, sans toucher à un export en cours
-  const old = { svg: rdx.svg, math: rdx.math };
-  try { rdx.svg = svg; rdx.math = math; exportRendus(box); } finally { rdx.svg = old.svg; rdx.math = old.math; }
+  const r = await rdReady(n, document.documentElement.classList.contains("dark"), alive);
+  if (!alive() || (!r.svg.size && !r.math)) return;
+  rdWith(r, () => exportRendus(box));
   for (const x of box.querySelectorAll(".rd-math, .rd-d, .rd-f")) {
     const root = x.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = [rdKatexSheet];

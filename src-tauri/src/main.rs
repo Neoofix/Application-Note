@@ -2221,6 +2221,8 @@ fn main() {
             fenetres::zone_close_all,
             fenetres::zone_focus_main,
             fenetres::zone_drag,
+            fenetres::zone_swap,
+            fenetres::zone_unswap,
             prefs_export,
             prefs_import,
             set_fullscreen,
