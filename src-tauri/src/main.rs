@@ -1673,11 +1673,14 @@ async fn prefs_import(app: AppHandle) -> Result<Option<String>, String> {
     perso::read_prefs(&path).map(Some)
 }
 
-/// Plein écran de la fenêtre principale (mode focus de l'interface, F11).
+/// Plein écran de la fenêtre principale (mode focus, F11 ; présentation, Ctrl+F5).
 #[tauri::command]
 fn set_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Seule la fenêtre principale peut passer en plein écran.".into());
+    }
+    if on {
+        fenetres::remember_place(&window);
     }
     window.set_fullscreen(on).map_err(|e| e.to_string())
 }

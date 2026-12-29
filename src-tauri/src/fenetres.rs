@@ -271,8 +271,15 @@ pub fn zone_drag(app: AppHandle, zone: String, start: bool) -> Result<Pointer, S
 
 /* ---------- présentation (src/presentation.js) ---------- */
 
-/// Place de la fenêtre principale (et agrandie ou non) avant le premier échange d'écrans.
+/// Place de la fenêtre principale (et agrandie ou non) avant le plein écran, pour `zone_unswap`.
 static BEFORE: Mutex<Option<(PhysicalPosition<i32>, bool)>> = Mutex::new(None);
+
+/// Appelé juste avant de passer en plein écran.
+pub fn remember_place(main: &WebviewWindow) {
+    if !main.is_fullscreen().unwrap_or(false) {
+        *BEFORE.lock().unwrap_or_else(|e| e.into_inner()) = main.outer_position().ok().map(|p| (p, main.is_maximized().unwrap_or(false)));
+    }
+}
 
 /// Échange les écrans : les diapositives (fenêtre principale, plein écran) vont sur l'écran de la
 /// fenêtre `zone` (ou sur un autre), et elle prend leur place.
@@ -286,12 +293,10 @@ pub fn zone_swap(app: AppHandle, zone: String) -> Result<(), String> {
     let others = main.available_monitors().map_err(err)?.into_iter().map(|m| *m.position());
     let there = at.into_iter().chain(others).find(|p| *p != here).ok_or("Un seul écran est branché.")?;
     main.set_fullscreen(false).map_err(err)?;
-    let big = main.is_maximized().unwrap_or(false);
-    if big {
+    // agrandie : elle ne changerait pas d'écran
+    if BEFORE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert((here, false)).1 {
         let _ = main.unmaximize();
     }
-    let place = main.outer_position().unwrap_or(here);
-    BEFORE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert((place, big));
     main.set_position(PhysicalPosition::new(there.x + 40, there.y + 40)).map_err(err)?;
     main.set_fullscreen(true).map_err(err)?;
     w.set_position(PhysicalPosition::new(here.x + 60, here.y + 60)).map_err(err)

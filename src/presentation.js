@@ -659,8 +659,7 @@ async function presSpeakerOn() {
   if (!ok) { presSpeakerOff(); presSay("Une deuxième fenêtre n'est pas possible sur cet ordinateur."); return; }
   if (pres.speaker !== sp) return; // refermée entre-temps
   presSay(alone ? "Un seul écran : ton public voit aussi cette fenêtre." : "Vue de l'orateur sur l'autre écran");
-  pres.watch = new ResizeObserver(presSpeakerScale);
-  pres.watch.observe(sp);
+  sp.ownerDocument.defaultView.addEventListener("resize", presSpeakerScale);
   presTools();
   presSpeaker();
 }
@@ -668,7 +667,6 @@ function presSpeakerOff() {
   const sp = pres.speaker;
   if (!sp) return;
   pres.speaker = null;
-  pres.watch?.disconnect();
   winClose("pres");
   sp.parentElement?.remove();
   if (pres.root) { presTools(); pres.root.focus({ preventScroll: true }); }
@@ -708,7 +706,7 @@ async function presPdf(id = pres.on ? pres.id : state.activeId) {
   if (!n || n.id !== id || (n.sealed && !n.unlocked) || customEditorShown()) { toast("Cette note ne peut pas être mise en diapositives.", "info"); return; }
   let slides;
   try { slides = await presBuild(n, false); } catch (e) { toast(String(e.message || e), "error"); return; }
-  if (active() !== n) return;
+  if (state.activeId !== id || (n.sealed && !active().unlocked)) return; // une autre note, ou refermée entre-temps
   const font = state.settings.editorFont ? ` style="font-family:'${esc(state.settings.editorFont.replace(/["'\\]/g, ""))}',var(--font)"` : "";
   printRoot.innerHTML = `<style>@page{size:${PS_W}px ${PS_H}px;margin:0}</style><div class="pres light ps-print"${font}></div>`;
   printRoot.lastChild.append(...slides.map((s) => s.el));

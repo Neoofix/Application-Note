@@ -24,12 +24,13 @@
 .ps-head .ex-h { margin: 0; font-size: 56px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .ps-head .ex-h.long { font-size: 44px; }
 .ps-head small { flex: none; font-size: 26px; color: var(--pm); }
-.ps-body { flex: 1; min-height: 0; overflow: hidden; }
+.ps-body { flex: 1; min-height: 0; margin: 0 -40px; padding: 0 40px; overflow: hidden; }
 .ps-body > div, .ps-body li { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ps-body > div { margin: 0 0 14px; min-height: 1em; }
 .ps-body > .ps-blank { height: 14px; min-height: 0; margin: 0; overflow: hidden; }
 .ps-body .ex-h { margin: 12px 0 14px; font-size: 42px; line-height: 1.25; font-weight: 700; }
 .ps-body :is(ul, ol) { margin: 0 0 14px; padding-left: 1.25em; }
+.ps-body ol { padding-left: 1.6em; }
 .ps-body li { margin: 0 0 12px; }
 .ps-body li::marker { color: var(--pa); }
 .ps-body li.ps-cont { list-style: none; }
@@ -94,14 +95,14 @@ html.presenting .tooltip { z-index: 320; }
 
 /* ---------- vue de l'orateur (deuxième fenêtre) ---------- */
 .ps-speaker { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-size: 15px; border: 1px solid var(--line-2); }
-.ps-speaker header { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: move; -webkit-user-select: none; user-select: none; }
+.ps-speaker > header { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: move; -webkit-user-select: none; user-select: none; }
 .sp-time { margin-left: 8px; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sp-clock { color: var(--muted); font-variant-numeric: tabular-nums; }
 .sp-grow { flex: 1; }
 .ps-speaker.alone [data-sp="swap"] { display: none; }
 .sp-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; padding: 16px; }
 .sp-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-.sp-side small { color: var(--muted); }
+.sp-side > small { color: var(--muted); }
 .sp-side .ps-mini { width: 70%; }
 .ps-mini { position: relative; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-2); }
 .ps-mini:empty { background: var(--surface-2); }
@@ -110,8 +111,10 @@ html.presenting .tooltip { z-index: 320; }
 .sp-now .ps-later { visibility: visible; opacity: .3; }
 .sp-notes { flex: 1; min-height: 60px; overflow-y: auto; white-space: pre-wrap; font-size: 20px; line-height: 1.5; }
 .sp-notes em { font-size: 14px; font-style: normal; color: var(--muted); }
-.ps-speaker footer { flex: none; display: flex; align-items: center; justify-content: center; gap: 16px; padding: 10px 14px 14px; }
+.ps-speaker > footer { flex: none; display: flex; align-items: center; justify-content: center; gap: 16px; padding: 10px 14px 14px; }
 .sp-num { min-width: 90px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+html.notes-translucide .ps-speaker { --bg: var(--o-bg); --surface: var(--o-surface); --surface-2: var(--o-surface-2); --surface-3: var(--o-surface-3); }
 
 /* ---------- PDF ---------- */
 @media print {
