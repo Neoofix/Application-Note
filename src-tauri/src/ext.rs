@@ -231,7 +231,7 @@ const ZIP_MAX_TOTAL: u64 = 96 * 1024 * 1024;
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Setting {
     pub id: String,
-    /// "boolean" (case à cocher), "string" (texte), "number" (nombre) ou "choice" (liste).
+    /// "boolean" (case à cocher), "string" (texte), "number" (nombre), "choice" (liste) ou "hotkey" (raccourci partout).
     #[serde(rename = "type")]
     pub kind: String,
     pub label: String,
@@ -481,7 +481,7 @@ fn parse_setting(i: usize, v: &Value, seen: &mut Vec<String>) -> Result<Setting,
             Value::Bool(_) => {}
             _ => return Err(at("« default » doit être true ou false.".into())),
         },
-        "string" => match &s.default {
+        "string" | "hotkey" => match &s.default {
             Value::Null => s.default = Value::String(String::new()),
             Value::String(_) => {}
             _ => return Err(at("« default » doit être du texte.".into())),
@@ -534,8 +534,8 @@ fn parse_setting(i: usize, v: &Value, seen: &mut Vec<String>) -> Result<Setting,
                 _ => return Err(at("« default » doit être une des « options ».".into())),
             }
         }
-        "" => return Err(at("« type » manque (boolean, string, number ou choice).".into())),
-        k => return Err(at(format!("type inconnu « {k} » (boolean, string, number ou choice)."))),
+        "" => return Err(at("« type » manque (boolean, string, number, choice ou hotkey).".into())),
+        k => return Err(at(format!("type inconnu « {k} » (boolean, string, number, choice ou hotkey)."))),
     }
     Ok(s)
 }

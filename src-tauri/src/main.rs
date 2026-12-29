@@ -15,6 +15,7 @@ mod images;
 mod importer;
 mod kanban;
 mod md;
+mod mini;
 mod obsidian;
 mod ocr;
 mod office;
@@ -1990,6 +1991,9 @@ fn main() {
             if let Some(zone) = fenetres::zone_of(window.label()) {
                 fenetres::on_event(window, zone, event);
             }
+            if mini::is_mini(window.label()) {
+                mini::on_event(window, event);
+            }
             if window.label() != "main" {
                 return;
             }
@@ -2220,6 +2224,13 @@ fn main() {
             fenetres::zone_close_all,
             fenetres::zone_focus_main,
             fenetres::zone_drag,
+            mini::mini_show,
+            mini::mini_size,
+            mini::mini_place,
+            mini::mini_hide,
+            mini::mini_close,
+            mini::hotkey_set,
+            mini::hotkey_clear,
             prefs_export,
             prefs_import,
             set_fullscreen,
