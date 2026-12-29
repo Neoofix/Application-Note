@@ -1233,6 +1233,7 @@ function persoBundle() {
     onglets: tabsEnabled(),
     focus: only(focusPrefs, PERSO_FOCUS_OK),
     code: { zoom: code.zoomLevel, wrap: !!code.wrap },
+    ...(typeof espExport === "function" ? { espaces: espExport() } : {}), // espaces.js
   };
 }
 async function persoExport() {
@@ -1253,6 +1254,7 @@ function persoRead(text) {
     main: persoPick(j.apparence, PERSO_MAIN_OK, bad, "apparence"), perso: p && persoClean(p, pBad), keys: r && pkClean(r, rBad),
     lay: persoPick(j.disposition, PERSO_LAY_OK, bad, "disposition"), focus: persoPick(j.focus, PERSO_FOCUS_OK, bad, "focus"), code: persoPick(j.code, PERSO_CODE_OK, bad, "code"),
     tabs: typeof j.onglets === "boolean" ? j.onglets : null,
+    spaces: j.espaces !== undefined && typeof espRead === "function" ? espRead(j.espaces, bad) : null,
   };
   bad.push(...pBad.map((k) => `personnalisation › ${k}`), ...rBad.map((k) => `raccourcis › ${k}`));
   return { ...out, bad, newer: j.version > 1 };
@@ -1261,6 +1263,7 @@ function persoUse(x) {
   if (x.keys) { pkMap = x.keys; pkStore(); }
   if (Object.keys(x.lay).length) layImport(x.lay.side || x.lay.con || x.lay.panel ? x.lay : { ...layExport(), ...x.lay });
   if (x.tabs !== null) tabsSetEnabled(x.tabs);
+  if (x.spacesBefore) espBack(x.spacesBefore); else if (x.spaces) espImport(x.spaces);
   for (const [k, v] of Object.entries(x.focus)) focusSet(k, v);
   if (x.code.wrap !== undefined && x.code.wrap !== !!code.wrap) code.setWrap(x.code.wrap);
   if (x.code.zoom) for (let n = Math.round((x.code.zoom - code.zoomLevel) * 10), i = 0; i < Math.abs(n) && i < 30; i++) code.zoom(Math.sign(n));
@@ -1280,12 +1283,13 @@ async function persoImport() {
   persoDialog({
     label: "Importer mes réglages",
     html: `<h3>Importer ces réglages ?</h3><p>Ils remplacent ton apparence, ta disposition et tes raccourcis actuels. Tes notes et tes projets ne changent pas.</p>
-      <ul class="perso-sum"><li>${s(look, "réglage d'apparence", "réglages d'apparence")}</li><li>${place ? "Disposition de la fenêtre et onglets" : "Pas de disposition"}</li><li>${n(x.keys) ? s(n(x.keys), "raccourci modifié", "raccourcis modifiés") : "Raccourcis d'origine"}</li></ul>
+      <ul class="perso-sum"><li>${s(look, "réglage d'apparence", "réglages d'apparence")}</li><li>${place ? "Disposition de la fenêtre et onglets" : "Pas de disposition"}</li>${x.spaces && x.spaces.length ? `<li>${s(x.spaces.length, "espace de travail, ajouté aux tiens", "espaces de travail, ajoutés aux tiens")}</li>` : ""}<li>${n(x.keys) ? s(n(x.keys), "raccourci modifié", "raccourcis modifiés") : "Raccourcis d'origine"}</li></ul>
       ${x.newer ? '<p class="perso-warn">Ce fichier vient d\'une version plus récente de Notes : certains réglages peuvent manquer.</p>' : ""}
       ${x.bad.length ? `<p class="perso-warn">${s(x.bad.length, "réglage inconnu ou abîmé, ignoré", "réglages inconnus ou abîmés, ignorés")} : ${esc(x.bad.slice(0, 5).map((b) => b.slice(0, 60)).join(", "))}${x.bad.length > 5 ? "…" : ""}</p>` : ""}
       <div class="d-actions"><button class="btn ghost" data-close>Annuler</button><button class="btn primary" data-first data-act="ok">Importer</button></div>`,
     build: (d, me) => d.querySelector('[data-act="ok"]').addEventListener("click", () => {
       const old = persoRead(JSON.stringify(persoBundle()));
+      if (typeof espAll === "function") old.spacesBefore = espAll();
       me.close();
       persoUse(x);
       toast("Réglages importés", "ok", { label: "Annuler", fn: () => persoUse(old) });

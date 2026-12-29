@@ -2217,6 +2217,7 @@ fn main() {
             fenetres::zone_ready,
             fenetres::zone_show,
             fenetres::zone_close,
+            fenetres::zone_move,
             fenetres::zone_close_all,
             fenetres::zone_focus_main,
             fenetres::zone_drag,

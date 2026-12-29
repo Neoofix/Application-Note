@@ -207,6 +207,21 @@ pub fn zone_close(app: AppHandle, zone: String) {
     }
 }
 
+/// Pose la fenêtre à cette place, si l'écran est toujours branché (changement d'espace de travail).
+#[tauri::command]
+pub fn zone_move(app: AppHandle, zone: String, x: i32, y: i32, w: f64, h: f64) -> Result<(), String> {
+    let win = find(&app, &zone)?;
+    if !w.is_finite() || !h.is_finite() {
+        return Err("Taille de fenêtre invalide.".into());
+    }
+    let size = tauri::LogicalSize::new(w.clamp(180.0, 4000.0), h.clamp(100.0, 4000.0));
+    win.set_size(size).map_err(|e| e.to_string())?;
+    if on_screen(x, y, (size.width * win.scale_factor().unwrap_or(1.0)) as u32, &screens(&win)) {
+        win.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Ferme les fenêtres restées ouvertes (interface rechargée).
 #[tauri::command]
 pub fn zone_close_all(app: AppHandle) {

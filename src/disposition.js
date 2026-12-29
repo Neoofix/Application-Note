@@ -188,6 +188,22 @@ function layImport(v) {
   laySave();
 }
 
+/** Autre disposition (espaces.js), zones à part comprises : celles qui y restent ne sont pas refermées. */
+function layUse(v) {
+  const n = layRead(v), { w: W } = winMainSize();
+  n.inside = lay.inside; // un réglage de cet ordinateur, pas une place
+  for (const [z, f] of Object.entries(n.float)) {
+    // pas de fenêtre à part ici : la zone flotte dans Notes
+    if (f.win && (n.inside || (layState.ready && !layState.real))) Object.assign(f, { win: false, w: Math.round(f.w / layZoom()), h: Math.round(f.h / layZoom()), x: Math.round((W - f.w / layZoom()) / 2), y: 90 });
+    const old = lay.float[z];
+    if (old && old.win === f.win && f.win && layNum(f.x, -1e5, 1e5) && [f.x - old.x, f.y - old.y, f.w - old.w, f.h - old.h].some((d) => Math.abs(d) > 2)) invoke("zone_move", { zone: z, x: f.x, y: f.y, w: f.w, h: f.h }).catch(() => {});
+  }
+  for (const [z, f] of Object.entries(lay.float)) if (n.float[z]?.win !== f.win) layUnfloat(z);
+  Object.assign(lay, n);
+  layApply();
+  laySave();
+}
+
 Object.assign(ICONS, {
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   sidebarRight: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
@@ -599,7 +615,7 @@ function layWindows() {
       layApply();
     };
     if (!layState.real) { fail(); continue; }
-    winOpen(z, layEls[z], f, gone, !f.boot).then((ok) => { if (!ok) fail(); else if (lay.float[z] === f) layApply(); else winClose(z); });
+    winOpen(z, layEls[z], f, gone, !f.boot).then((ok) => { if (!ok) fail(); else if (lay.float[z]?.win) layApply(); else winClose(z); });
     delete f.boot;
   }
 }
