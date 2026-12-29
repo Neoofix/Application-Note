@@ -24,3 +24,4 @@
 .dialog.history .d-actions { flex-wrap: wrap; }
 .hi-set { display: flex; gap: 8px; flex: none; }
 @media (max-width: 760px) { .hi-set { flex-direction: column; } }
+.hi-set .select.boxed select { width: 104px; }

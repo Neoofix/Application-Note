@@ -108,7 +108,7 @@ function hiDialog(n, { versions }) {
     const count = box.querySelector(".gd-count"), all = box.querySelector(".hi-all");
     if (r.error) { count.textContent = ""; all.hidden = true; out.innerHTML = `<div class="gd-msg">${esc(r.error)}</div>`; return; }
     const same = !r.added && !r.removed && !r.styled;
-    count.innerHTML = same ? "" : `Depuis : ${r.added || r.removed ? `<span class="add">+${r.added}</span> <span class="del">−${r.removed}</span>` : "mise en forme changée"}`;
+    count.innerHTML = same ? "" : `Depuis : ${[r.added && `<span class="add">${hiPlural(r.added, "ajout", "ajouts")}</span>`, r.removed && `<span class="del">${hiPlural(r.removed, "retrait", "retraits")}</span>`].filter(Boolean).join(", ") || "mise en forme changée"}`;
     all.hidden = !full && !r.rows.some((y) => y.t === "…");
     all.textContent = full ? "Seulement les changements" : "Toute la note";
     out.innerHTML = (same ? `<div class="gd-msg">Le même contenu que maintenant.</div>` : "") + (same && !full ? "" : hiRowsHtml(hiMark(r.rows)))
