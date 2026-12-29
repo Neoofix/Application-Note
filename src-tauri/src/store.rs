@@ -463,7 +463,7 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 /// Écrit d'abord dans un fichier temporaire, sur le disque pour de vrai, puis le renomme :
 /// une coupure de courant ne laisse jamais un fichier à moitié écrit.
-fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
+pub fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
     use std::io::Write;
     let tmp = path.with_file_name(format!("{}.tmp", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
     let mut f = fs::File::create(&tmp)?;
@@ -751,8 +751,13 @@ impl Store {
                         b.img = Some(rel);
                     }
                 }
+                crate::audio::copy(&blocks, base, &pending);
             }
-            None => crate::images::copy_pending(&crate::images::pending_dir(&self.dir, id), &pending),
+            None => {
+                let from = crate::images::pending_dir(&self.dir, id);
+                crate::images::copy_pending(&from, &pending);
+                crate::audio::copy(&blocks, &from, &pending);
+            }
         }
         let note = Note {
             id: new_id,
@@ -970,9 +975,11 @@ impl Store {
             }
         };
         let note = self.find_mut(id)?;
-        // images collées avant le premier enregistrement : rangées à côté du fichier
+        // images collées et sons enregistrés avant le premier enregistrement : rangés à côté du fichier
         if let Some(dir) = path.parent() {
-            crate::images::adopt(&crate::images::pending_dir(&data_dir, id), &mut note.blocks, dir);
+            let pending = crate::images::pending_dir(&data_dir, id);
+            crate::audio::adopt(&pending, &mut note.blocks, dir);
+            crate::images::adopt(&pending, &mut note.blocks, dir);
         }
         // le titre suit le nom choisi (sinon le fichier serait renommé à la modification suivante)
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1150,6 +1157,13 @@ impl Store {
             return Err("Les documents Word, Excel, PowerPoint et ceux ouverts en lecture seule ne peuvent pas être verrouillés.".into());
         }
         Ok(())
+    }
+
+    /// Sons enregistrés cités par une note, avec leur table des moments (audio.rs).
+    pub fn sounds(&self, id: u64) -> Vec<PathBuf> {
+        let Some(n) = self.data.notes.iter().find(|n| n.id == id) else { return Vec::new() };
+        let base = n.path.as_deref().and_then(|p| Path::new(p).parent().map(Path::to_path_buf)).unwrap_or_else(|| crate::images::pending_dir(&self.dir, id));
+        crate::audio::tables(&n.blocks, &base, self.data.settings.project.as_deref().map(Path::new))
     }
 
     /// Verrouille la note avec la clé tirée du mot de passe. Le contenu est chiffré ; le fichier

@@ -171,6 +171,11 @@ fn server(path: &str) -> Option<String> {
 /// Fichier d'image désigné par `src` : à côté de la note, puis (projet) à la racine,
 /// dans `images/` ou `attachments/`, puis n'importe où dans le projet (`![[photo.png]]` d'Obsidian).
 pub fn resolve(src: &str, base: &Path, root: Option<&Path>) -> Option<PathBuf> {
+    resolve_in(src, base, root, "images", |e| mime(e).is_some())
+}
+
+/// Comme `resolve`, pour un autre genre de fichiers rangés dans `folder` (sons : audio.rs).
+pub fn resolve_in(src: &str, base: &Path, root: Option<&Path>, folder: &str, wanted: fn(&str) -> bool) -> Option<PathBuf> {
     let lower = src.to_ascii_lowercase();
     if lower.starts_with("http:") || lower.starts_with("https:") || lower.starts_with("data:") {
         return None;
@@ -185,7 +190,7 @@ pub fn resolve(src: &str, base: &Path, root: Option<&Path>) -> Option<PathBuf> {
     // l'identifiant de la session : seul le serveur où se trouve déjà la note est accepté
     let home = server(&base.to_string_lossy());
     variants.retain(|v| server(v).is_none_or(|s| Some(s) == home));
-    let ok = |p: &Path| p.is_file() && mime(&ext_of(p)).is_some();
+    let ok = |p: &Path| p.is_file() && wanted(&ext_of(p));
     for v in &variants {
         let p = base.join(v);
         if ok(&p) {
@@ -195,7 +200,7 @@ pub fn resolve(src: &str, base: &Path, root: Option<&Path>) -> Option<PathBuf> {
     let root = root.filter(|r| r.is_dir() && base.starts_with(r))?;
     for v in &variants {
         let name = Path::new(v).file_name()?;
-        for p in [root.join(v), root.join("images").join(name), root.join("attachments").join(name)] {
+        for p in [root.join(v), root.join(folder).join(name), root.join("attachments").join(name)] {
             if ok(&p) {
                 return Some(p);
             }

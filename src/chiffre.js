@@ -172,6 +172,7 @@ async function lockNoteDialog(id = state.activeId) {
   const saved = await invoke("backup_status").then((s) => !!(s && s.config && s.config.lastOk), () => false);
   const limits = [
     ...((state.notes.find((x) => x.id === id) || n).blocks.some((b) => b.kind === "img") ? ["<b>Ses images ne sont pas chiffrées</b> : elles restent lisibles dans leur dossier."] : []),
+    ...((state.notes.find((x) => x.id === id) || n).blocks.some((b) => (b.runs || []).some((r) => /^wiki:.*\.(mp3|m4a|wav|ogg)$/i.test(r.link || ""))) ? ["<b>Ses enregistrements ne sont pas chiffrés</b> : on peut encore les écouter dans leur dossier."] : []),
     ...(saved ? ["Les sauvegardes déjà faites gardent la note telle qu'elle était, lisible."] : []),
   ];
   const res = await modal({

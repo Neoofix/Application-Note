@@ -1,6 +1,7 @@
 // Pas de console noire en version finale sous Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod bug;
 mod chiffre;
 mod cloud;
@@ -39,6 +40,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, Theme, WebviewWindow, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
@@ -973,6 +975,33 @@ async fn fs_read_bytes(path: String) -> Result<tauri::ipc::Response, String> {
     std::fs::read(&path).map(tauri::ipc::Response::new).map_err(fail)
 }
 
+/// Écrit un fichier (base64) en entier ou pas du tout ; celui qu'il remplace part dans la Corbeille : notes.fs.replaceBytes.
+#[tauri::command]
+async fn fs_replace_bytes(path: String, data: String) -> Result<(), String> {
+    replace_file(Path::new(&path), &images::decode_base64(&data)?)
+}
+
+fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or("Nom de fichier absent.")?;
+    if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
+        return Err(format!("« {name} » est en lecture seule : enregistre dans une copie."));
+    }
+    // écrit à côté d'abord : disque plein ou débranché, l'original n'a pas bougé
+    let tmp = path.with_file_name(format!("{name}.notes-tmp"));
+    let written = std::fs::File::create(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, bytes).and_then(|_| f.sync_all()));
+    let give_up = |m: String| {
+        let _ = std::fs::remove_file(&tmp);
+        Err(m)
+    };
+    if let Err(e) = written {
+        return give_up(format!("Impossible d'écrire « {name} » : {e}"));
+    }
+    if path.exists() && !store::send_to_trash(path) {
+        return give_up(format!("L'ancien « {name} » n'a pas pu aller dans la Corbeille (fichier ouvert ailleurs, ou disque sans Corbeille) : rien n'a été changé. Enregistre dans une copie."));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| format!("Impossible de remplacer « {name} » : {e}. Le nouveau fichier est « {} ».", tmp.display()))
+}
+
 /// Fenêtre « Ouvrir » pour une extension : notes.ui.pickFile.
 #[tauri::command]
 async fn pick_file(app: AppHandle, title: String, label: String, extensions: Vec<String>) -> Option<String> {
@@ -1228,7 +1257,10 @@ async fn seal_note(app: AppHandle, id: u64, password: String) -> Result<Sealed, 
     lock(&db).check_sealable(id)?;
     let key = chiffre::new_key(&password, chiffre::COST)?;
     let mut store = lock(&db);
+    let sounds = store.sounds(id);
     let (note, warning) = store.seal(id, &key)?;
+    // le texte des lignes gardé à côté des sons enregistrés
+    audio::forget(&sounds);
     persist(&store)?;
     // l'ancienne copie de secours contenait la note en clair
     store.save_backup().map_err(|e| format!("Impossible de réécrire la copie de secours : {e}"))?;
@@ -1961,13 +1993,23 @@ fn main() {
             // de ce que `window.open` a le droit d'ouvrir (zones dans une fenêtre à part)
             let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("fenêtre principale absente")?;
             let handle = app.handle().clone();
-            let main = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.on_new_window(move |url, f| fenetres::on_new_window(&handle, url, f)).build()?;
-            // Linux : une zone à part se rouvre au lancement, sans clic
+            let main = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .on_new_window(move |url, f| fenetres::on_new_window(&handle, url, f))
+                // le micro sert seulement aux enregistrements demandés d'un clic (« Enregistrer un cours ») ;
+                // macOS et Windows ont en plus leur propre réglage d'accès au micro
+                .on_permission_request(|_, kind| match kind {
+                    PermissionKind::Microphone => PermissionResponse::Allow,
+                    PermissionKind::Camera | PermissionKind::DisplayCapture | PermissionKind::Geolocation => PermissionResponse::Deny,
+                    _ => PermissionResponse::Default,
+                })
+                .build()?;
+            // Linux : une zone à part se rouvre au lancement, sans clic ; micro
             #[cfg(target_os = "linux")]
             let _ = main.with_webview(|w| {
                 use webkit2gtk::{SettingsExt, WebViewExt};
                 if let Some(s) = w.inner().settings() {
                     s.set_javascript_can_open_windows_automatically(true);
+                    s.set_enable_media_stream(true);
                 }
             });
             {
@@ -2135,6 +2177,14 @@ fn main() {
             fs_copy,
             fs_exists,
             fs_read_bytes,
+            fs_replace_bytes,
+            audio::audio_create,
+            audio::audio_append,
+            audio::audio_info,
+            audio::audio_read,
+            audio::audio_table,
+            audio::audio_remove,
+            audio::keep_awake,
             pick_file,
             notify,
             texts_scan,

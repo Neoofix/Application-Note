@@ -5,6 +5,8 @@
    notes.menus    lignes ajoutées au menu d'un onglet ou de l'arbre du projet
    notes.phone    photos, textes et notes échangés avec un téléphone (QR code, réseau local : telephone.js)
    notes.notify   notification du système
+   notes.audio    sons rangés à côté des notes, micro réservé (audio.rs)
+   notes.keepAwake / notes.window.onClosing : pas de mise en veille ; prévenir avant de fermer Notes
    notes.share    ce qu'une extension met à disposition des autres
    notes.sandbox  matières, outils et effets du bac à sable (sable.js)
    notes.lib      bibliothèques livrées avec Notes (src/vendor), chargées à la demande
@@ -43,8 +45,22 @@ const extLibs = {
     lib.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
     return { lib, options: { standardFontDataUrl: base + "standard_fonts/", wasmUrl: base + "wasm/", isEvalSupported: false, enableXfa: false } };
   },
+  /** Encodeur MP3 (LAME) : adresse du fichier à donner à `new Worker` et à `audioWorklet.addModule` (mp3-worker.js). */
+  async mp3() { return { url: new URL("mp3-worker.js", document.baseURI).href }; },
 };
 const extLibWait = {};
+
+/* ---------- avant de fermer Notes ---------- */
+const extClosing = [];
+// Notes qui reste dans la zone de notification ne ferme rien : pas de question
+const extBeforeClose = beforeWindowClose;
+beforeWindowClose = async function () {
+  if (!(state.trayOk && state.settings.tray)) for (const fn of [...extClosing]) if ((await fn()) === false) return true;
+  return extBeforeClose();
+};
+
+/** Extension qui se sert du micro (la dictée attend, et inversement : dictBlocked). */
+let extMic = null;
 
 function extPlusApi(rt, alive, api) {
   const { ext } = rt;
@@ -127,6 +143,56 @@ function extPlusApi(rt, alive, api) {
 
   api.notify = (title, body = "") => invoke("notify", { title: String(title), body: String(body) });
 
+  const root = () => state.settings.project || null;
+  const b64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); return btoa(s); };
+  api.audio = Object.freeze({
+    /** Fichier .mp3 vide rangé à côté de la note ouverte ; renvoie { noteId, src } (src : à mettre dans un lien `wiki:`). */
+    async create(name) {
+      const n = active();
+      if (!n || !alive()) throw new Error("Ouvre d'abord une note.");
+      return { noteId: n.id, src: await invoke("audio_create", { id: n.id, name: String(name), root: root() }) };
+    },
+    /** Ajoute des octets (Uint8Array) à la fin du son ; renvoie sa taille. */
+    append: ({ noteId, src }, bytes) => invoke("audio_append", { id: noteId, src, root: root(), data: b64(bytes) }),
+    /** Sons d'une note : [{ src, path, size, table }], null à la place d'un son introuvable. */
+    info: (noteId, srcs) => invoke("audio_info", { id: noteId, srcs, root: root() }),
+    /** Contenu d'un son (Blob). */
+    async read({ noteId, src }) {
+      const type = { mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac", aac: "audio/aac", webm: "audio/webm" }[extOf(src)] || "";
+      return new Blob([await invoke("audio_read", { id: noteId, src, root: root() })], { type });
+    },
+    /** Table des moments gardée à côté du son : { m: [{ t, n, x }] } (`x`, le texte, est effacé si la note est verrouillée). */
+    saveTable: ({ noteId, src }, table) => invoke("audio_table", { id: noteId, src, root: root(), table }),
+    /** Met le son dans la Corbeille. */
+    remove: ({ noteId, src }) => invoke("audio_remove", { id: noteId, src, root: root() }),
+    /** Réserve le micro : { dispose() }, ou null s'il sert déjà (dictée, autre extension). */
+    microphone() {
+      if (!alive() || extMic || (typeof dict !== "undefined" && (dict.state || dict.asking))) return null;
+      extMic = ext.name;
+      return extTrack(rt, () => { extMic = null; });
+    },
+    /** Page « Microphone » des Paramètres de Windows. */
+    openSettings: () => invoke("open_windows_settings", { page: "microphone" }).catch((e) => toast(String(e), "error")),
+  });
+
+  /** L'ordinateur ne se met pas en veille tout seul jusqu'à dispose(). */
+  api.keepAwake = () => {
+    if (!alive()) return EXT_NOOP;
+    invoke("keep_awake", { on: true }).catch(() => {});
+    return extTrack(rt, () => { invoke("keep_awake", { on: false }).catch(() => {}); });
+  };
+  api.window = Object.freeze({
+    ...api.window,
+    /** Avant de fermer Notes : `fn` peut demander ; elle renvoie (ou promet) false pour rester. */
+    onClosing(fn) {
+      need(fn, "window.onClosing");
+      if (!alive()) return EXT_NOOP;
+      const f = extGuard(rt, fn, "window.onClosing");
+      extClosing.push(f);
+      return extTrack(rt, () => { const i = extClosing.indexOf(f); if (i >= 0) extClosing.splice(i, 1); });
+    },
+  });
+
   api.share = Object.freeze({
     /** Met un objet à disposition des autres extensions, sous l'identifiant de celle-ci. */
     provide(o) {
@@ -155,6 +221,8 @@ function extPlusApi(rt, alive, api) {
     ...api.fs,
     /** Ouvre un fichier avec l'application de l'ordinateur. */
     openExternal: (path) => invoke("open_external", { path: String(path) }).catch((e) => toast(String(e), "error")),
+    /** Écrit un fichier (Uint8Array) en entier ou pas du tout ; celui qu'il remplace part dans la Corbeille. */
+    async replaceBytes(path, bytes) { await invoke("fs_replace_bytes", { path: String(path), data: b64(bytes) }); if (state.settings.project) loadTree(); },
   });
   // le curseur revient dans la note
   api.editor = Object.freeze({ ...api.editor, focus: () => duoFocusEditor() });
