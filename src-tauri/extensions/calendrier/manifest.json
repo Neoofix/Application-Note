@@ -1,0 +1,12 @@
+{
+  "id": "neoofix.calendrier",
+  "name": "Calendrier",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Tes tâches, rappels, devoirs et notes du jour sur un seul mois.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": {
+    "notes": ">=1.10.0"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "neoofix.eclair",
+  "name": "Note éclair",
+  "version": "1.0.0",
+  "author": "Neoofix",
+  "description": "Un raccourci ouvre une petite fenêtre par-dessus n'importe quel logiciel : écris, Entrée, c'est noté.",
+  "main": "extension.js",
+  "icon": "icon.svg",
+  "engines": {
+    "notes": ">=1.10.0"
+  }
+}

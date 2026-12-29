@@ -57,6 +57,33 @@ pub const OFFICIAL: &[(&str, Files)] = &[
         ],
     ),
     (
+        "neoofix.eclair",
+        &[
+            ("manifest.json", include_str!("../extensions/eclair/manifest.json")),
+            ("extension.js", include_str!("../extensions/eclair/extension.js")),
+            ("README.md", include_str!("../extensions/eclair/README.md")),
+            ("icon.svg", include_str!("../extensions/eclair/icon.svg")),
+        ],
+    ),
+    (
+        "neoofix.calendrier",
+        &[
+            ("manifest.json", include_str!("../extensions/calendrier/manifest.json")),
+            ("extension.js", include_str!("../extensions/calendrier/extension.js")),
+            ("README.md", include_str!("../extensions/calendrier/README.md")),
+            ("icon.svg", include_str!("../extensions/calendrier/icon.svg")),
+        ],
+    ),
+    (
+        "neoofix.cours",
+        &[
+            ("manifest.json", include_str!("../extensions/cours/manifest.json")),
+            ("extension.js", include_str!("../extensions/cours/extension.js")),
+            ("README.md", include_str!("../extensions/cours/README.md")),
+            ("icon.svg", include_str!("../extensions/cours/icon.svg")),
+        ],
+    ),
+    (
         "neoofix.sable",
         &[
             ("manifest.json", include_str!("../extensions/sable/manifest.json")),
