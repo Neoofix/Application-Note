@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::chiffre;
+use crate::historique::History;
 use crate::md;
 use crate::office::{self, Format};
 use crate::rappels::Reminder;
@@ -209,6 +210,8 @@ pub struct Store {
     /// Fichier modifié dans une autre application pendant qu'on l'écrivait ici :
     /// sa version a été gardée dans ce fichier (lu une fois par l'interface).
     pub conflict: Option<String>,
+    /// Versions gardées de chaque note (voir historique.rs).
+    pub history: History,
     /// Notes verrouillées ouvertes avec leur mot de passe pendant cette session :
     /// clé en mémoire seulement (jamais écrite, jamais envoyée à l'interface).
     keys: HashMap<u64, Unlocked>,
@@ -463,7 +466,7 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 /// Écrit d'abord dans un fichier temporaire, sur le disque pour de vrai, puis le renomme :
 /// une coupure de courant ne laisse jamais un fichier à moitié écrit.
-fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
     use std::io::Write;
     let tmp = path.with_file_name(format!("{}.tmp", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
     let mut f = fs::File::create(&tmp)?;
@@ -527,7 +530,9 @@ impl Store {
         let limit = now_ms() - TRASH_DAYS * 86_400_000;
         let (old, keep): (Vec<Note>, Vec<Note>) = std::mem::take(&mut data.trash).into_iter().partition(|n| n.deleted.is_some_and(|d| d < limit));
         data.trash = keep;
+        let history = History::open(&dir);
         for n in old {
+            history.forget(n.id);
             let _ = fs::remove_dir_all(dir.join("originaux").join(n.id.to_string()));
             let _ = fs::remove_dir_all(crate::images::pending_dir(&dir, n.id));
         }
@@ -537,7 +542,16 @@ impl Store {
                 n.path = Some(simplify_path(PathBuf::from(p)).to_string_lossy().into_owned());
             }
         }
-        Store { dir, data, recovered, conflict: None, keys: HashMap::new() }
+        let store = Store { dir, data, recovered, conflict: None, history, keys: HashMap::new() };
+        store.scrub_history();
+        store
+    }
+
+    /// Une note verrouillée n'a jamais d'historique (verrouillage interrompu, sauvegarde restaurée…).
+    pub fn scrub_history(&self) {
+        for n in self.data.notes.iter().chain(&self.data.trash).filter(|n| n.sealed.is_some()) {
+            self.history.forget(n.id);
+        }
     }
 
     pub fn save(&self) -> io::Result<()> {
@@ -588,6 +602,7 @@ impl Store {
 
     /// Note écrite en Markdown ou avec le format de Notes. Le fichier lié est réécrit.
     pub fn set_md(&mut self, id: u64, on: bool) -> Result<Note, String> {
+        let history = self.history.clone();
         let note = self.find_mut(id)?;
         if note.sealed.is_some() {
             return Err(SEALED_MSG.into());
@@ -601,6 +616,7 @@ impl Store {
         if !rich {
             return Err("Seules les notes (.txt) peuvent être écrites en Markdown.".into());
         }
+        history.keep(note);
         if on {
             md::clean(&mut note.blocks);
         }
@@ -612,22 +628,33 @@ impl Store {
         Ok(note.clone())
     }
 
-    /// Fichiers supprimés (ou dossier supprimé) : les notes liées sont retirées.
-    pub fn forget_under(&mut self, path: &Path) {
-        let ids: Vec<u64> = self
+    /// Fichiers supprimés (ou dossier supprimé) : les notes liées sont retirées. `files_stay` : le projet est
+    /// seulement retiré de la liste ; l'historique attend que ses fichiers soient rouverts.
+    pub fn forget_under(&mut self, path: &Path, files_stay: bool) {
+        if !files_stay {
+            self.history.moved(path, None);
+        }
+        let ids: Vec<(u64, Option<String>)> = self
             .data
             .notes
             .iter()
             .filter(|n| n.path.as_deref().is_some_and(|p| is_under(Path::new(p), path)))
-            .map(|n| n.id)
+            .map(|n| (n.id, n.path.clone().filter(|_| files_stay && n.sealed.is_none())))
             .collect();
-        for id in ids {
-            self.delete(id);
+        for (id, stays) in ids {
+            match stays {
+                Some(p) => {
+                    self.history.detach(id, &p);
+                    self.drop_note(id);
+                }
+                None => self.delete(id),
+            }
         }
     }
 
     /// Fichier ou dossier renommé / déplacé : les notes liées suivent.
     pub fn moved(&mut self, from: &Path, to: &Path) {
+        self.history.moved(from, Some(to));
         for n in &mut self.data.notes {
             let Some(p) = n.path.as_deref().map(PathBuf::from) else { continue };
             if is_under(&p, from) {
@@ -646,8 +673,13 @@ impl Store {
         }
     }
 
-    /// Supprime définitivement (la copie de l'original Office aussi).
+    /// Supprime définitivement (la copie de l'original Office et l'historique aussi).
     pub fn delete(&mut self, id: u64) {
+        self.history.forget(id);
+        self.drop_note(id);
+    }
+
+    fn drop_note(&mut self, id: u64) {
         self.keys.remove(&id);
         self.data.notes.retain(|n| n.id != id);
         self.data.trash.retain(|n| n.id != id);
@@ -709,6 +741,7 @@ impl Store {
     /// Vide la corbeille.
     pub fn empty_trash(&mut self) {
         for n in std::mem::take(&mut self.data.trash) {
+            self.history.forget(n.id);
             let _ = fs::remove_dir_all(self.dir.join("originaux").join(n.id.to_string()));
             let _ = fs::remove_dir_all(crate::images::pending_dir(&self.dir, n.id));
         }
@@ -741,19 +774,7 @@ impl Store {
         let title = src.title.trim();
         // images : copiées dans le dossier d'attente de la copie (rangées au premier « Enregistrer »)
         let mut blocks = src.blocks;
-        let pending = crate::images::pending_dir(&self.dir, new_id);
-        match src.path.as_deref().and_then(|p| Path::new(p).parent()) {
-            Some(base) => {
-                for b in blocks.iter_mut().filter(|b| b.kind == txt::Kind::Img) {
-                    let Some(file) = b.img.as_deref().and_then(|i| crate::images::resolve(i, base, None)) else { continue };
-                    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    if let Ok(rel) = fs::read(&file).map_err(|e| e.to_string()).and_then(|bytes| crate::images::add(&pending.join("images"), &pending, &name, &bytes)) {
-                        b.img = Some(rel);
-                    }
-                }
-            }
-            None => crate::images::copy_pending(&crate::images::pending_dir(&self.dir, id), &pending),
-        }
+        self.copy_images(id, src.path.as_deref(), &mut blocks, new_id);
         let note = Note {
             id: new_id,
             title: format!("{} (copie)", if title.is_empty() { "Sans titre" } else { title }),
@@ -778,6 +799,138 @@ impl Store {
         let pos = self.data.notes.iter().position(|n| n.id == id).map_or(0, |p| p + 1);
         self.data.notes.insert(pos, note.clone());
         Ok(self.view(&note))
+    }
+
+    /// Copie les images de `blocks` (note `id`, fichier `path`) dans le dossier d'attente de la note `new_id`.
+    fn copy_images(&self, id: u64, path: Option<&str>, blocks: &mut [Block], new_id: u64) {
+        let pending = crate::images::pending_dir(&self.dir, new_id);
+        match path.and_then(|p| Path::new(p).parent()) {
+            Some(base) => {
+                for b in blocks.iter_mut().filter(|b| b.kind == txt::Kind::Img) {
+                    let Some(file) = b.img.as_deref().and_then(|i| crate::images::resolve(i, base, None)) else { continue };
+                    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    if let Ok(rel) = fs::read(&file).map_err(|e| e.to_string()).and_then(|bytes| crate::images::add(&pending.join("images"), &pending, &name, &bytes)) {
+                        b.img = Some(rel);
+                    }
+                }
+            }
+            None => crate::images::copy_pending(&crate::images::pending_dir(&self.dir, id), &pending),
+        }
+    }
+
+    /* ------------------------------ historique ------------------------------ */
+
+    /// Garde le contenu actuel avant qu'un autre module (tags…) ne change ses blocs.
+    pub fn keep_version(&self, id: u64) {
+        if let Some(n) = self.data.notes.iter().find(|n| n.id == id) {
+            self.history.keep(n);
+        }
+    }
+
+    /// Remet le contenu de la version `v` (le titre et le fichier restent). Le contenu actuel est gardé
+    /// d'abord : renvoie son numéro de version.
+    pub fn restore_version(&mut self, id: u64, v: u32) -> Result<(Note, Option<u32>), String> {
+        self.refresh_from_disk(id)?;
+        let history = self.history.clone();
+        let note = self.find_mut(id)?;
+        if note.sealed.is_some() {
+            return Err("Une note verrouillée n'a pas d'historique.".into());
+        }
+        if note.readonly {
+            return Err("Ce document est ouvert en lecture seule : clique d'abord sur « Modifier quand même ».".into());
+        }
+        let (c, orig) = history.get(id, v)?;
+        let office = |e: &str| Format::from_ext(e);
+        let path = note.path.clone().map(PathBuf::from);
+        let ext = path.as_deref().and_then(Path::extension).map(|e| e.to_string_lossy().to_ascii_lowercase());
+        let now_office = office(ext.as_deref().or(note.ext.as_deref()).unwrap_or("txt"));
+        if (path.is_some() && office(&c.ext) != now_office) || (path.is_none() && note.original.is_some() != orig.is_some()) {
+            return Err("La note a changé de type depuis : ouvre plutôt cette version comme nouvelle note.".into());
+        }
+        // document Office : les blocs de cette version visent son original, remis lui aussi
+        let original = match orig {
+            Some(None) => return Err("Le document d'origine était trop gros pour être gardé : copie plutôt le texte de cette version.".into()),
+            Some(Some(bytes)) => Some(bytes),
+            None if now_office.is_some() && note.original.is_some() => return Err("Cette version date d'avant le premier enregistrement : ouvre-la plutôt comme nouvelle note.".into()),
+            None => None,
+        };
+        let kept = history.keep_now(note)?;
+        let before = note.clone();
+        let old_original = note.original.as_ref().and_then(|o| fs::read(o).ok());
+        if let (Some(bytes), Some(file)) = (&original, &note.original) {
+            if old_original.as_ref() != Some(bytes) {
+                write_atomic(Path::new(file), bytes).map_err(|e| format!("Impossible de restaurer le document : {e}"))?;
+            }
+        }
+        note.blocks = c.blocks;
+        match path.as_deref() {
+            None => {
+                note.md = c.md;
+                note.ext = (c.ext != "txt").then_some(c.ext);
+            }
+            Some(p) if is_rich(p) => {
+                note.md = c.md || is_md_path(p);
+                if note.md && !c.md {
+                    md::clean(&mut note.blocks);
+                }
+            }
+            // fichier de code ou texte brut
+            Some(_) if now_office.is_none() => note.blocks = txt::from_plain(&txt::to_plain(&note.blocks, "\n", false)),
+            Some(_) => {}
+        }
+        note.updated = now_ms();
+        if let Some(p) = &path {
+            if p.exists() {
+                if let Err(e) = write_note_file(note, p) {
+                    // ouvert dans Word, disque plein… : tout reste comme avant
+                    if let (Some(b), Some(o)) = (&old_original, &before.original) {
+                        let _ = write_atomic(Path::new(o), b);
+                    }
+                    *note = before;
+                    return Err(e);
+                }
+            } else if disk_away(p) {
+                note.offline = true;
+            }
+        }
+        Ok((note.clone(), kept))
+    }
+
+    /// Ouvre la version `v` dans une nouvelle note, pas encore enregistrée.
+    pub fn open_version(&mut self, id: u64, v: u32, title: String) -> Result<Note, String> {
+        let src = self.data.notes.iter().find(|n| n.id == id && n.sealed.is_none()).ok_or("Cette note n'existe plus.")?.clone();
+        let (mut c, orig) = self.history.get(id, v)?;
+        let new_id = self.new_id();
+        let mut original = None;
+        match orig {
+            Some(Some(bytes)) => {
+                let folder = self.dir.join("originaux").join(new_id.to_string());
+                let name = src.original.as_deref().and_then(|o| Path::new(o).file_name()).map(|n| n.to_owned()).unwrap_or_else(|| format!("document.{}", c.ext).into());
+                let file = folder.join(name);
+                fs::create_dir_all(&folder).and_then(|_| fs::write(&file, bytes)).map_err(|e| format!("Impossible d'ouvrir cette version : {e}"))?;
+                original = Some(file.to_string_lossy().into_owned());
+            }
+            Some(None) => return Err("Le document d'origine était trop gros pour être gardé : copie plutôt le texte de cette version.".into()),
+            None => {}
+        }
+        self.copy_images(id, src.path.as_deref(), &mut c.blocks, new_id);
+        let note = Note {
+            id: new_id,
+            title,
+            blocks: c.blocks,
+            path: None,
+            ext: (c.ext != "txt").then_some(c.ext),
+            synced: None,
+            offline: false,
+            updated: now_ms(),
+            original,
+            md: c.md,
+            pinned: false,
+            remind: None,
+            ..src
+        };
+        self.data.notes.insert(0, note.clone());
+        Ok(note)
     }
 
     /// Fichier modifié ailleurs depuis la dernière lecture : la note est rechargée et renvoyée.
@@ -813,6 +966,7 @@ impl Store {
         let dir = self.dir.clone();
         let mut recheck = false;
         let mut conflict = None;
+        let history = self.history.clone();
         let note = self.find_mut(id)?;
         if let Some(p) = note.path.clone() {
             let path = PathBuf::from(&p);
@@ -820,6 +974,7 @@ impl Store {
                 // disque rebranché : ce qui a été écrit entre-temps va dans le fichier
                 Some(m) if note.offline => {
                     if note.synced != Some(m) {
+                        history.overwritten(note, &path);
                         conflict = keep_conflict(&dir, &path);
                     }
                     let _ = write_note_file(note, &path);
@@ -838,7 +993,8 @@ impl Store {
                 }
                 Some(m) if note.synced != Some(m) => {
                     if let Ok(l) = read_file(&path, note.md) {
-                        note.blocks = l.blocks;
+                        let old = std::mem::replace(&mut note.blocks, l.blocks);
+                        history.changed(note, old, true);
                         note.readonly = l.readonly;
                         note.notice = l.notice;
                         note.md = l.md;
@@ -882,6 +1038,7 @@ impl Store {
             u.last = now_ms();
             u.key.clone()
         });
+        let history = self.history.clone();
         let note = self.find_mut(id)?;
         if note.readonly {
             // rien n'est modifié dans un document ouvert en lecture seule
@@ -895,7 +1052,8 @@ impl Store {
             note.sealed = Some(chiffre::to_b64(&bytes));
             note.blocks.clear();
         } else {
-            note.blocks = blocks;
+            let old = std::mem::replace(&mut note.blocks, blocks);
+            history.changed(note, old, false);
         }
         note.title = title;
         note.updated = now_ms();
@@ -906,6 +1064,7 @@ impl Store {
             if path.exists() {
                 // modifié dans une autre application depuis la dernière lecture : on en garde une copie
                 if note.synced.is_some() && mtime_ms(&path) != note.synced {
+                    history.overwritten(note, &path);
                     conflict = keep_conflict(&dir, &path);
                 }
                 write_note_file(note, &path)?;
@@ -1016,6 +1175,7 @@ impl Store {
     pub fn set_ext(&mut self, id: u64, ext: Option<String>) -> Result<Note, String> {
         let ext = ext.as_deref().and_then(clean_ext);
         let md_default = self.data.settings.markdown;
+        let history = self.history.clone();
         let note = self.find_mut(id)?;
         if note.sealed.is_some() {
             return Err(SEALED_MSG.into());
@@ -1023,6 +1183,7 @@ impl Store {
         if note.path.is_some() {
             return Err("Ce fichier existe déjà : son type dépend de son extension.".into());
         }
+        history.keep(note);
         let was_code = note.ext.as_deref().is_some_and(|e| !is_md_ext(e) && Format::from_ext(e).is_none());
         match ext.as_deref() {
             // document Office : la mise en forme est gardée
@@ -1081,6 +1242,7 @@ impl Store {
         }
         let l = read_file(&path, false).map_err(|e| format!("Impossible d'ouvrir « {name} » : {e}"))?;
         let id = self.new_id();
+        self.history.attach(&path, id);
         let fmt = Format::of(&path);
         // ancien format (.doc, .xls) : note pas encore enregistrée, « Enregistrer » crée un .docx / .xlsx
         let converted = fmt.and_then(Format::converted);
@@ -1195,6 +1357,10 @@ impl Store {
         note.updated = now_ms();
         let note = note.clone();
         self.keys.remove(&id);
+        // ses anciennes versions contiennent aussi le texte en clair
+        if !self.history.forget(id) {
+            warning.get_or_insert_with(|| "La note est verrouillée, mais son historique n'a pas pu être effacé : utilise « Effacer l'historique » dans Paramètres › Fichiers.".into());
+        }
         Ok((self.view(&note), warning))
     }
 

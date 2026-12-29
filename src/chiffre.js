@@ -171,6 +171,7 @@ async function lockNoteDialog(id = state.activeId) {
   // ce que le verrou ne protège pas : dit avant, pas après
   const saved = await invoke("backup_status").then((s) => !!(s && s.config && s.config.lastOk), () => false);
   const limits = [
+    "Son historique est effacé : tu ne pourras plus revenir à ses anciennes versions.",
     ...((state.notes.find((x) => x.id === id) || n).blocks.some((b) => b.kind === "img") ? ["<b>Ses images ne sont pas chiffrées</b> : elles restent lisibles dans leur dossier."] : []),
     ...(saved ? ["Les sauvegardes déjà faites gardent la note telle qu'elle était, lisible."] : []),
   ];

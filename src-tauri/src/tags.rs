@@ -1041,6 +1041,7 @@ pub fn replace(db: &Mutex<Store>, root: Option<&Path>, ch: &Change, dry: bool) -
                 }
             } else if let Some((blocks, k)) = rewrite_blocks(&n.blocks, markdown, ch) {
                 if !dry {
+                    store.keep_version(id);
                     if let Some(n) = store.data.notes.iter_mut().find(|n| n.id == id) {
                         let old = std::mem::replace(&mut n.blocks, blocks.clone());
                         undo.notes.push((id, old, blocks));

@@ -215,6 +215,7 @@ function tabsMenu(id, at) {
     t.pinned ? { label: "Détacher l'onglet", icon: "pinOff", fn: () => tabsPin(id, false) } : { label: "Épingler l'onglet", icon: "pin", fn: () => tabsPin(id, true) },
     { label: "Rouvrir l'onglet fermé", icon: "undo", key: "Ctrl+Maj+T", disabled: !tabs.closed.length, fn: tabsReopen },
   ];
+  if (n && typeof hiAction === "function") items.push(null, hiAction(n));
   if (n && n.path) items.push(null,
     { label: "Copier le chemin", icon: "copy", fn: () => navigator.clipboard.writeText(n.path).then(() => toast("Chemin copié", "ok")).catch(() => toast("Impossible de copier.", "error")) },
     { label: "Afficher dans le dossier", icon: "folderOpen", fn: () => invoke("show_in_folder", { path: n.path }).catch((e) => toast(String(e), "error")) });

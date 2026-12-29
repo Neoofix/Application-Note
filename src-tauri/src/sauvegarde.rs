@@ -1407,6 +1407,7 @@ pub fn restore(store: &Mutex<Store>, req: &Request, tz: i64, send: &mut dyn FnMu
                 return Err(write_msg(e));
             }
         }
+        store.scrub_history();
         drop(store);
         restore_extensions(&app_dir.join("extensions"), exts, replace);
         // le dossier de préparation est effacé, pas les projets

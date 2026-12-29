@@ -2101,7 +2101,7 @@ function modal({ title, text, html, check, actions, className = "", build, focus
     const onKey = (e) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(actions[0].value); }
       // une zone de texte garde son retour à la ligne, un bouton d'une fenêtre d'extension son clic
-      if (e.key === "Enter" && !(e.target.closest && e.target.closest("textarea, .ext-dialog-body button, .bk-r button, .bk-r label"))) { e.preventDefault(); e.stopPropagation(); (primary || row.lastChild).click(); }
+      if (e.key === "Enter" && !(e.target.closest && e.target.closest("textarea, .ext-dialog-body button, .bk-r button, .bk-r label, .history button"))) { e.preventDefault(); e.stopPropagation(); (primary || row.lastChild).click(); }
     };
     document.addEventListener("keydown", onKey, true);
     el.modalRoot.appendChild(back);
@@ -2311,6 +2311,7 @@ function openSettings(tab = "general") {
             <button class="btn ghost" id="sDirReset" data-tip="Revenir au Bureau">Bureau</button></div></div>
         <div class="s-row col"><div><b>Ouvrir les .txt avec Notes</b><small>Un double-clic sur un fichier .txt l'ouvrira directement dans Notes.</small></div>
           <div class="default-box" id="sDefault"></div></div>
+        <div id="sHistory"></div>
         <div id="sBackup"></div>
         <div class="s-info">${svg("info")}<span>Notes ouvre <b>tous les fichiers texte</b>, comme le Bloc-notes : .txt, .md, .json, .log, .csv, .ini, .py… Glisse-les dans la fenêtre, utilise « Ouvrir » ou fais clic droit › Ouvrir avec › Notes. Seuls les .txt gardent la mise en forme ; les autres fichiers restent du texte brut.</span></div>
       </section>
@@ -2369,6 +2370,7 @@ function openSettings(tab = "general") {
     if (t === "look" && typeof renderLayoutSettings === "function") renderLayoutSettings(d.querySelector("#sLayout"));
     if (t === "look" && typeof renderPerso === "function") renderPerso(d.querySelector("#sPerso"));
     if (t === "files" && typeof renderBackup === "function") renderBackup(d.querySelector("#sBackup"));
+    if (t === "files" && typeof renderHistorySettings === "function") renderHistorySettings(d.querySelector("#sHistory"));
     if (t === "import" && typeof renderImport === "function") renderImport(d.querySelector("#sImport"), () => close());
     if (t === "cloud" && typeof renderCloud === "function") renderCloud(d.querySelector("#sCloud"), () => close());
     if (t === "code" && typeof refreshTools === "function") refreshTools();
