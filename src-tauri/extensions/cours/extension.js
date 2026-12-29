@@ -118,7 +118,6 @@ async function actualiser() {
       if (sons.has(src)) return;
       const info = infos[k], t = (info && info.table) || {};
       const marques = (Array.isArray(t.m) ? t.m : []).filter((m) => m && m.t >= 0).slice(0, 5000).map((m) => ({ t: +m.t, n: Number.isInteger(m.n) ? m.n : -1, x: typeof m.x === "string" ? propre(m.x) : "", el: null }));
-      // mp3 à débit fixe : la durée se déduit de la taille si l'enregistrement a été coupé net
       sons.set(src, enr && enr.noteId === id && enr.src === src ? enr.son : { src, info, duree: +t.duree || 0, debit: +t.debit || 0, marques, change: false });
     });
   }
@@ -185,7 +184,9 @@ notes.ui.addStyle(`
 .crs-nom { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; padding: 4px; }
 .crs-nom:hover { color: var(--text); text-decoration: underline; }
 .crs-t { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.crs-piste { flex: 1 1 90px; min-width: 60px; accent-color: var(--accent); height: 20px; }
+.crs-piste { flex: 1 1 90px; min-width: 60px; height: 20px; margin: 0 4px; appearance: none; -webkit-appearance: none; background: none; cursor: pointer; }
+.crs-piste::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) var(--lu, 0%), var(--line-2) 0); }
+.crs-piste::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--accent); }
 .crs-point { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
 .crs-pause .crs-point { background: none; box-shadow: inset 0 0 0 2px var(--muted); }
 .crs-niveau { flex: none; width: 54px; height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
@@ -255,7 +256,8 @@ function placer() {
   // pas la place à droite du lien : contre le bord de la feuille
   for (const d of marge.querySelectorAll(".crs-son")) { const trop = d.offsetLeft + d.offsetWidth - (o.width - 6); if (trop > 0) d.style.left = `${Math.max(0, d.offsetLeft - trop)}px`; }
 }
-const longueur = (son) => son.duree || (son.debit && son.info ? son.info.size / (son.debit * 125) : 0);
+/** Débit fixe : la taille donne la durée exacte, même si l'enregistrement a été coupé net. */
+const longueur = (son) => (son.debit && son.info && son.info.size ? son.info.size / (son.debit * 125) : son.duree);
 
 let tSuivi = 0;
 const bientot = (ms = 180) => { clearTimeout(tSuivi); tSuivi = setTimeout(actualiser, ms); };
@@ -329,6 +331,12 @@ const VITESSES = [1, 1.25, 1.5, 2, 0.75];
 let vitesse = notes.storage.get("vitesse", 1);
 let tourLecture = 0;
 
+/** Attend un des évènements du lecteur (ou un délai). */
+const attendre = (evs, ms) => new Promise((ok) => {
+  const f = () => { clearTimeout(d); evs.forEach((e) => audio.removeEventListener(e, f)); ok(); }, d = setTimeout(f, ms);
+  evs.forEach((e) => audio.addEventListener(e, f));
+});
+
 async function ecouter(son, t) {
   if (enr) { notes.ui.toast("Arrête d'abord l'enregistrement en cours.", "info"); return; }
   if (!son.info) { notes.ui.toast("Le fichier de cet enregistrement est introuvable.", "error"); return; }
@@ -345,10 +353,12 @@ async function ecouter(son, t) {
       audio.playbackRate = audio.defaultPlaybackRate = vitesse;
     } catch (e) { if (tour === tourLecture) { fermerLecture(); notes.ui.toast(String(e.message || e), "error"); } return; }
   }
-  if (audio.readyState < 1) await new Promise((ok) => { const f = () => { audio.removeEventListener("loadedmetadata", f); audio.removeEventListener("error", f); ok(); }; audio.addEventListener("loadedmetadata", f); audio.addEventListener("error", f); });
+  if (audio.readyState < 3) await attendre(["canplay", "error"], 8000);
   if (!lecture || lecture.son !== son) return;
   audio.currentTime = t;
   suivreLecture();
+  // WebKit oublie parfois un déplacement demandé trop tôt : vérifié une fois le son lancé
+  attendre(["timeupdate"], 2000).then(() => { if (lecture && lecture.son === son && !audio.seeking && audio.currentTime < t - 1.5) audio.currentTime = t; });
   audio.play().catch((e) => { if (e.name !== "AbortError") notes.ui.toast("Ce son ne peut pas être lu ici. Ouvre-le avec une autre application (bouton ⋯).", "error"); });
 }
 function basculer() { if (!lecture) return; if (audio.paused) audio.play().catch(() => {}); else audio.pause(); }
@@ -371,7 +381,7 @@ function dessinerLecture() {
     <span class="crs-t crs-now">0:00</span><input class="crs-piste" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position dans l'enregistrement"><span class="crs-t crs-tot"></span>
     ${bouton("vite", "", "Vitesse")}${bouton("fermer", "✕", "Fermer le lecteur")}`;
   const p = q(".crs-piste");
-  p.addEventListener("input", () => { lecture.tire = true; q(".crs-now").textContent = duree(+p.value); });
+  p.addEventListener("input", () => { lecture.tire = true; p.style.setProperty("--lu", `${(p.value / p.max) * 100}%`); q(".crs-now").textContent = duree(+p.value); });
   p.addEventListener("change", () => { lecture.tire = false; audio.currentTime = +p.value; suivreLecture(); });
   montrerVitesse();
   suivreLecture();
@@ -384,6 +394,7 @@ function suivreLecture() {
   if (!p) return;
   p.max = Math.max(1, tot);
   if (!lecture.tire) { p.value = t; q(".crs-now").textContent = duree(t); }
+  p.style.setProperty("--lu", `${(p.value / p.max) * 100}%`);
   p.setAttribute("aria-valuetext", duree(t));
   q(".crs-tot").textContent = duree(tot);
   let m = null;
@@ -425,12 +436,14 @@ const DEBITS = { normale: { bitrate: 48, rate: 24000 }, haute: { bitrate: 96, ra
 const ERREURS = {
   NotAllowedError: "Notes n'a pas le droit d'utiliser le micro. Autorise-le dans les réglages de l'ordinateur (Confidentialité › Microphone), puis réessaie.",
   NotFoundError: "Aucun micro trouvé. Branche un micro ou un casque, puis réessaie.",
+  OverconstrainedError: "Aucun micro trouvé. Branche un micro ou un casque, puis réessaie.",
   NotReadableError: "Le micro est déjà pris par une autre application (Discord, Teams…). Ferme-la, puis réessaie.",
 };
 async function ouvrirMicro(choix) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error("Le micro n'est pas accessible sur ce système."), { name: "Absent" });
   const base = { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
-  const flux = await navigator.mediaDevices.getUserMedia({ audio: choix && choix.id ? { ...base, deviceId: { ideal: choix.id } } : base });
+  const flux = await navigator.mediaDevices.getUserMedia({ audio: choix && choix.id ? { ...base, deviceId: { ideal: choix.id } } : base })
+    .catch((e) => { if (e.name === "OverconstrainedError") return navigator.mediaDevices.getUserMedia({ audio: true }); throw e; });
   // le numéro d'un micro peut changer d'un lancement à l'autre : on se fie aussi à son nom
   const piste = flux.getAudioTracks()[0];
   if (choix && choix.nom && piste && piste.label !== choix.nom) {
@@ -668,6 +681,12 @@ async function basculerEnr() {
   if (!enr) { demarrer(); return; }
   if (await notes.ui.confirm(`Durée : ${duree(enr.t)}.`, { title: "Arrêter l'enregistrement ?", ok: "Arrêter et garder", cancel: "Continuer" })) terminer();
 }
+
+// Ctrl+clic sur le lien : lu ici s'il est dans la note, sinon par l'application de l'ordinateur
+notes.viewers.register({ extensions: ["mp3", "m4a", "wav", "ogg", "opus", "aac", "flac"], open(chemin) {
+  const nom = (p) => String(p).split(/[\\/]/).pop(), son = [...sons.values()].find((s) => s.info && nom(s.info.path) === nom(chemin));
+  if (son && !(enr && enr.son === son)) ecouter(son, son.reprise || 0); else if (!son) notes.fs.openExternal(chemin);
+} });
 
 notes.ui.addStyle(".ext-tb.crs-on { color: var(--danger); }");
 const btn = notes.toolbar.add({ icon: "record", tooltip: "Enregistrer le cours (son)", onClick: basculerEnr });

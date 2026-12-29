@@ -299,8 +299,10 @@ openWiki = async function (name) {
   const root = state.settings.project;
   // [[cours.pdf#page=3]] : la page n'est comprise que par un lecteur d'extension
   const [, file, anchor] = /^([^#]*)(?:#(.*))?$/s.exec(String(name).trim()) || [];
-  if (root && file && IMP_FILE.test(file)) {
-    const path = await invoke("import_find_file", { root, name: file }).catch(() => null);
+  if (file && IMP_FILE.test(file)) {
+    let path = root ? await invoke("import_find_file", { root, name: file }).catch(() => null) : null;
+    // son rangé à côté de la note, hors projet (audio.rs)
+    if (!path && active()) path = ((await invoke("audio_info", { id: active().id, srcs: [file], root: root || null }).catch(() => null)) || [])[0]?.path;
     if (path && typeof extView === "function" && extView(path, { page: +(/page=(\d+)/.exec(anchor || "") || [])[1] || undefined })) return;
     if (path) { invoke("open_external", { path }).catch((e) => toast(String(e), "error")); return; }
   }
