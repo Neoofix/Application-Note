@@ -32,7 +32,7 @@ const kb = {
   el: null, cols: {}, open: false, shown: false,
   items: [], lists: { todo: [], doing: [], done: [] }, info: null, nodes: new Map(),
   max: { todo: KB_PAGE, doing: KB_PAGE, done: KB_DONE_PAGE },
-  seq: 0, queue: Promise.resolve(), timer: 0, stale: false, scroll: 0, root: undefined,
+  seq: 0, queue: Promise.resolve(), timer: 0, stale: false, back: null, root: undefined,
   q: "", due: "", note: "", focus: null, edit: null, add: null, dest: null, drag: null, noClick: false,
   prefs: { scope: "", fold: false },
 };
@@ -219,24 +219,15 @@ function kbItem(o) {
   o.when = d ? Date.parse(d[1] + "T12:00:00") || o.mtime : o.mtime;
   return o;
 }
-/** Relit toutes les tâches de la portée choisie. */
-async function kbLoad() {
-  if (!kb.shown) return;
-  clearTimeout(kb.timer);
-  if (kb.drag || kb.edit) { kb.stale = true; return; }
-  kb.stale = false;
-  const seq = ++kb.seq;
-  kb.el.classList.add("busy");
+/** Toutes les tâches d'une portée (tableau, calendrier) : { items, res, error, shown }, jamais les notes verrouillées. */
+async function kbCollect(scope) {
   try { await flush(); await kb.queue; } catch { /* déjà signalé */ }
-  const scope = kbScope(), root = state.settings.project || null;
-  const shown = kbActive(), items = [];
+  const root = state.settings.project || null, shown = kbActive(), items = [];
   let res = { tasks: [], done: 0, more: false, unread: 0 }, error = "";
   if (scope !== "note") {
     const files = scope === "all" ? state.notes.filter((n) => n.path && kbRichNote(n) && !inProject(n)).map((n) => n.path) : [];
     try { res = (await invoke("kanban_scan", { root, files })) || res; } catch (e) { error = String(e.message || e); }
   }
-  if (seq !== kb.seq || !kb.shown) return;
-  if (kb.drag || kb.edit) { kb.stale = true; kb.el.classList.remove("busy"); return; }
   const cur = active(), curPath = cur && cur.path ? normPath(cur.path) : "";
   // la note affichée : telle qu'elle est à l'écran
   if (shown && (scope !== "project" || inProject(shown))) {
@@ -264,6 +255,20 @@ async function kbLoad() {
       if (x) items.push(kbItem({ key: `note|${n.id}|${idx}`, src: "note", note: n.id, noteKey: "n" + n.id, idx: idx++, raw: x.raw, state: x.state, where: kbNoteName(n), mtime: n.updated }));
     }
   }
+  return { items, res, error, shown };
+}
+/** Relit toutes les tâches de la portée choisie. */
+async function kbLoad() {
+  if (!kb.shown) return;
+  clearTimeout(kb.timer);
+  if (kb.drag || kb.edit) { kb.stale = true; return; }
+  kb.stale = false;
+  const seq = ++kb.seq;
+  kb.el.classList.add("busy");
+  const scope = kbScope(), { items, res, error, shown } = await kbCollect(scope);
+  if (seq !== kb.seq || !kb.shown) return;
+  if (kb.drag || kb.edit) { kb.stale = true; kb.el.classList.remove("busy"); return; }
+  const cur = active();
   // une carte déplacée à l'instant reste en haut de « Fait »
   const moved = new Map(kb.items.filter((i) => i.at).map((i) => [i.key + "|" + i.raw, i.at]));
   for (const i of items) { const at = moved.get(i.key + "|" + i.raw); if (at) i.at = at; }
@@ -468,15 +473,21 @@ function kbFocusCard(c) {
 const kbSay = (t) => { kb.el.querySelector(".kb-say").textContent = t; };
 
 /* ---------- ouvrir, cacher, fermer ---------- */
-function kbShow() {
-  kbBuild();
-  if (kb.shown) return;
+/** Avant de mettre autre chose à la place de l'éditeur ; renvoie la fonction qui le remet comme il était. */
+function editorCover() {
   hideLinkCard();
   // la dictée écrirait dans la note cachée
   if (typeof dictStop === "function") dictStop(true);
   if (typeof closeFind === "function") closeFind(false);
   if (el.editor.contains(document.activeElement)) document.activeElement.blur();
-  kb.scroll = el.page.scrollTop;
+  const y = el.page.scrollTop;
+  return () => { el.page.scrollTop = y; if (!el.codeHost.hidden) code.refresh(); };
+}
+function kbShow() {
+  kbBuild();
+  if (kb.shown) return;
+  if (typeof viewHide === "function") viewHide();
+  kb.back = editorCover();
   kb.open = kb.shown = true;
   kb.el.hidden = false;
   document.querySelector(".main").classList.add("kanban-open");
@@ -492,8 +503,7 @@ function kbHide() {
   clearTimeout(kb.timer);
   kb.el.hidden = true;
   document.querySelector(".main").classList.remove("kanban-open");
-  el.page.scrollTop = kb.scroll;
-  if (!el.codeHost.hidden) code.refresh();
+  kb.back();
   kbTabs();
 }
 function closeKanban() { kb.open = false; kbHide(); kbTabs(); }
@@ -514,34 +524,11 @@ const toggleKanban = () => (kb.shown ? kbHide() : openKanban());
 
 /* onglet « Tableau » (onglets.js), à droite des notes */
 function kbTabs() { if (typeof tabsRender === "function") tabsRender(); }
-function kbTabRender() {
-  if (!kb.open || !tabsEnabled()) return;
-  const bar = tabsBarEl(), strip = tabs.strip;
-  if (!tabs.list.length) strip.replaceChildren();
-  bar.hidden = false;
-  const t = document.createElement("div");
-  t.className = "tab kb-tab" + (kb.shown ? " on" : "");
-  t.setAttribute("role", "tab");
-  t.setAttribute("aria-selected", String(kb.shown));
-  t.dataset.tip = "Tableau des tâches (Ctrl+Alt+K)";
-  t.innerHTML = `<span class="tab-ic">${svg("columns")}</span><span class="tab-name">Tableau</span><button type="button" class="tab-x" data-tip="Fermer (Ctrl+W)" aria-label="Fermer le tableau">${svg("x")}</button>`;
-  // pas de glisser ni de menu des notes sur cet onglet
-  t.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (e.button === 1) e.preventDefault(); });
-  t.addEventListener("click", (e) => { e.stopPropagation(); if (e.target.closest(".tab-x")) closeKanban(); else openKanban(); });
-  t.addEventListener("auxclick", (e) => { e.stopPropagation(); if (e.button === 1) { e.preventDefault(); closeKanban(); } });
-  t.addEventListener("contextmenu", (e) => { e.stopPropagation(); e.preventDefault(); });
-  if (kb.shown) strip.querySelectorAll(".tab.on").forEach((x) => { x.classList.remove("on"); x.setAttribute("aria-selected", "false"); });
-  strip.appendChild(t);
-  if (kb.shown) strip.scrollLeft = strip.scrollWidth;
-}
-if (typeof tabsRender === "function") {
-  const base = tabsRender;
-  window.tabsRender = function (...a) { const r = base.apply(this, a); kbTabRender(); return r; };
-}
+if (typeof tabsExtras !== "undefined") tabsExtras.push(() => (kb.open ? [{ name: "Tableau", icon: "columns", cls: "kb-tab", tip: "Tableau des tâches (Ctrl+Alt+K)", on: kb.shown, open: () => openKanban(), close: closeKanban }] : []));
 // ouvrir une note (liste, arbre, onglet, lien, recherche…) revient à l'éditeur
 for (const name of ["selectNote", "tabsOpen"]) {
   const f = window[name];
-  if (typeof f === "function") window[name] = function (...a) { kbHide(); return f.apply(this, a); };
+  if (typeof f === "function") window[name] = function (...a) { noteToFront(); return f.apply(this, a); };
 }
 
 /* ---------- actions ---------- */
@@ -567,6 +554,10 @@ function kbMove(item, to) {
   kb.focus = item.key;
   kbRender();
   kbSay(`« ${item.text} » : ${KB_LABEL[to]}`);
+  return kbWriteState(item, to);
+}
+/** Écrit l'état d'une tâche dans sa note. */
+function kbWriteState(item, to) {
   return kbRun(async () => {
     if (item.src === "dom") { kbSetElState(kbElOf(item), to); markDirty(); await flush(); }
     else if (item.src === "file") { await invoke("kanban_set", { path: item.path, line: item.line, raw: item.raw, state: to }); await kbFresh(item.path); }
@@ -587,7 +578,7 @@ function kbRewrite(item, text) {
 }
 /** Ouvre la note à la tâche. */
 async function kbGo(item) {
-  kbHide();
+  noteToFront();
   const known = item.src === "file" ? kbKnown(item.path) : null;
   if (item.src !== "file") await selectNote(item.note, false);
   else if (known) await selectNote(known.id, false);

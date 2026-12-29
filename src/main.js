@@ -541,8 +541,11 @@ function showEditor(show) {
     el.page.classList.remove("code");
   }
 }
-/** La note revient devant (le tableau Kanban la cache) : à appeler avant d'y écrire. */
-function noteToFront() { if (typeof kbHide === "function") kbHide(); }
+/** La note revient devant (le tableau Kanban ou la vue d'une extension la cache) : à appeler avant d'y écrire. */
+function noteToFront() {
+  if (typeof kbHide === "function") kbHide();
+  if (typeof viewHide === "function") viewHide();
+}
 function renderMeta() {
   const n = active();
   if (!n) return;

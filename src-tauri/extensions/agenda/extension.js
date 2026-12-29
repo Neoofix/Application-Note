@@ -79,6 +79,7 @@ function changer(texte, fn) {
   notes.storage.set("donnees", D);
   message = texte;
   dessinerBarre();
+  prevenir();
   return true;
 }
 function annuler() {
@@ -86,8 +87,10 @@ function annuler() {
   D = nettoyer(JSON.parse(historique.pop()));
   notes.storage.set("donnees", D);
   message = "Annulé.";
-  dessinerBarre(); dessiner();
+  dessinerBarre(); dessiner(); prevenir();
 }
+/** Le calendrier montre aussi ces données. */
+const prevenir = () => dispatchEvent(new CustomEvent("notes-share", { detail: notes.extension.id }));
 
 const ech = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const aujourdhui = () => iso(new Date());
@@ -263,10 +266,12 @@ function surTouche(e) {
   else if (e.key === "Enter" && vue.f && !e.isComposing && e.target.matches?.("input, select")) { prendre(); ACTIONS.ok(); }
   else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !vue.f) { prendre(); annuler(); }
 }
-async function ouvrir({ onglet = "semaine", ajout = null } = {}) {
+async function ouvrir({ onglet = "semaine", ajout = null, id = null, date = null } = {}) {
   vue.onglet = onglet; vue.f = null; vue.lundi = lundi(aujourdhui()); message = "";
   if (jourSem(aujourdhui()) > 5 && !coursDu(D, aujourdhui()).length) vue.lundi = plus(vue.lundi, 7); // le week-end : la semaine qui vient
-  if (racine) { dessiner(); if (ajout) ouvrirTravail(null, ajout); return; }
+  if (estDate(date)) vue.lundi = lundi(date);
+  const montrer = () => { const t = id && D.travaux.find((x) => x.id === id); if (ajout) ouvrirTravail(null, ajout); else if (t) ouvrirTravail(t); };
+  if (racine) { dessiner(); montrer(); return; }
   await notes.ui.dialog({
     title: "Agenda", width: 1000, actions: [{ label: "Fermer", value: null }],
     render(el, close) {
@@ -290,7 +295,7 @@ async function ouvrir({ onglet = "semaine", ajout = null } = {}) {
         setTimeout(() => { if (vue.f !== f || !racine) return; const a = document.activeElement, s = a && a.dataset?.c ? `[data-c="${a.dataset.c}"]` : ""; dessiner(); if (s) focus(s); }, 120);
       });
       window.addEventListener("keydown", surTouche, true);
-      requestAnimationFrame(() => { dessiner(); if (ajout) ouvrirTravail(null, ajout); else focus(".agd-ong .on"); });
+      requestAnimationFrame(() => { dessiner(); focus(".agd-ong .on"); montrer(); });
     },
   });
   nettoyerFenetre();
@@ -325,7 +330,22 @@ notes.commands.register("ouvrir", "Agenda : emploi du temps", () => ouvrir(), { 
 notes.commands.register("liste", "Agenda : devoirs et examens", () => ouvrir({ onglet: "liste" }));
 notes.commands.register("devoir", "Agenda : ajouter un devoir", () => ouvrir({ onglet: "liste", ajout: { type: "devoir" } }));
 notes.commands.register("examen", "Agenda : ajouter un examen", () => ouvrir({ onglet: "liste", ajout: { type: "examen" } }));
-if (notes.share) notes.share.provide({ ajouter: (x = {}) => ouvrir({ onglet: "liste", ajout: { type: x.type === "examen" ? "examen" : "devoir", matiere: String(x.matiere || ""), titre: String(x.titre || ""), ...(estDate(x.date) ? { date: x.date } : {}) } }) });
+if (notes.share) notes.share.provide({
+  ajouter: (x = {}) => ouvrir({ onglet: "liste", ajout: { type: x.type === "examen" ? "examen" : "devoir", matiere: String(x.matiere || ""), titre: String(x.titre || ""), ...(estDate(x.date) ? { date: x.date } : {}) } }),
+  /** Devoirs, examens et cours entre deux jours compris (AAAA-MM-JJ, 400 jours au plus) : ce que montre le calendrier. */
+  entre(a, b) {
+    if (!estDate(a) || !estDate(b)) return [];
+    const l = D.travaux.filter((t) => t.date >= a && t.date <= b).map((t) => ({ type: t.type, id: t.id, matiere: t.matiere, titre: t.titre, date: t.date, fait: fini(t) }));
+    for (let i = 0, j = a; j <= b && i < 400; i++, j = plus(j, 1)) for (const c of coursDu(D, j)) l.push({ type: "cours", id: c.id, matiere: c.matiere, titre: "", date: j, debut: c.debut, fin: c.fin, salle: c.salle, fait: false });
+    return l;
+  },
+  /** Coche ou décoche un devoir. */
+  cocher(id) { const t = D.travaux.find((x) => x.id === id && x.type === "devoir"); if (!t) return false; changer(t.fait ? "Remis à faire." : "Fait.", () => { t.fait = !t.fait; }); dessiner(); return true; },
+  /** Change la date d'un devoir ou d'un examen. */
+  deplacer(id, date) { const t = D.travaux.find((x) => x.id === id); if (!t || !estDate(date)) return false; changer("Date changée.", () => { t.date = date; }); dessiner(); return true; },
+  /** Ouvre l'agenda sur un devoir, un examen, ou la semaine d'un cours. */
+  voir: (id, date) => ouvrir({ onglet: D.travaux.some((t) => t.id === id) ? "liste" : "semaine", id, date }),
+});
 dessinerBarre();
 
 function deactivate() { if (fermerFenetre) fermerFenetre(null); nettoyerFenetre(); }

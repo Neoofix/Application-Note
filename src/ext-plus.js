@@ -6,6 +6,8 @@
    notes.phone    photos, textes et notes échangés avec un téléphone (QR code, réseau local : telephone.js)
    notes.notify   notification du système
    notes.share    ce qu'une extension met à disposition des autres
+   notes.views    vue à la place de l'éditeur, avec son onglet (comme le tableau des tâches)
+   notes.tasks    tâches des notes et du projet ouvert ; notes.reminders : rappels des notes
    notes.sandbox  matières, outils et effets du bac à sable (sable.js)
    notes.lib      bibliothèques livrées avec Notes (src/vendor), chargées à la demande
    Guide : src-tauri/extensions/GUIDE.md. */
@@ -33,6 +35,71 @@ function extMenuItems(where, ctx) {
   }
   return out;
 }
+
+/* ---------- vues à la place de l'éditeur ---------- */
+const extViews = { list: [], shown: null, back: null };
+/** Une seule vue à la fois ; ouvrir une note la cache, son onglet y revient. */
+function viewShow(v) {
+  if (extViews.shown === v) return;
+  noteToFront();
+  extViews.back = editorCover();
+  extViews.shown = v;
+  v.open = true;
+  if (!v.el) {
+    v.el = document.createElement("section");
+    v.el.className = "ext-view";
+    v.el.setAttribute("aria-label", v.title);
+    $("page").closest(".duo").before(v.el);
+    v.render(v.el);
+  }
+  v.el.hidden = false;
+  document.querySelector(".main").classList.add("view-open");
+  tabsRender();
+  v.onShow();
+}
+/** Retour à l'éditeur ; l'onglet de la vue reste. */
+function viewHide() {
+  const v = extViews.shown;
+  if (!v) return;
+  extViews.shown = null;
+  v.el.hidden = true;
+  document.querySelector(".main").classList.remove("view-open");
+  extViews.back();
+  tabsRender();
+  v.onHide();
+}
+function viewClose(v) {
+  v.open = false;
+  if (extViews.shown === v) viewHide(); else tabsRender();
+}
+/** Retour à la note, le curseur là où il était. */
+function viewLeave() {
+  viewHide();
+  if (el.sheet.hidden || !active()) return;
+  if (isPlainNote(active())) code.focus(); else restoreSelection();
+}
+tabsExtras.push(() => extViews.list.filter((v) => v.open).map((v) => ({ name: v.title, icon: v.icon, tip: v.tooltip, on: extViews.shown === v, open: () => viewShow(v), close: () => viewClose(v) })));
+window.addEventListener("keydown", (e) => {
+  const v = extViews.shown, ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (!v || !ctrl || e.altKey || document.querySelector(".backdrop, .tour, .np-menu")) return;
+  let act = null;
+  if (e.key === "Tab") act = viewHide;
+  else if (!e.shiftKey && k === "w") act = () => viewClose(v);
+  // l'éditeur est caché derrière : ses raccourcis ne doivent pas y écrire
+  else if ((!e.shiftKey && ["f", "h", "k"].includes(k)) || (e.shiftKey && e.code === "Digit9")) act = () => {};
+  if (!act) return;
+  e.preventDefault();
+  e.stopPropagation();
+  act();
+}, true);
+// après la vue elle-même, qui peut garder ces touches pour elle (preventDefault)
+window.addEventListener("keydown", (e) => {
+  const v = extViews.shown;
+  if (!v || e.defaultPrevented || !(v.el.contains(e.target) || e.target === document.body) || document.querySelector(".backdrop, .tour, .np-menu")) return;
+  if (e.key === "Escape") { e.preventDefault(); viewLeave(); }
+  // sinon la webview annulerait la dernière frappe de la note cachée
+  else if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key) && !e.target.closest?.("input, textarea")) e.preventDefault();
+});
 
 /* ---------- bibliothèques ---------- */
 const extLibs = {
@@ -102,6 +169,71 @@ function extPlusApi(rt, alive, api) {
     },
   });
 
+  api.views = Object.freeze({
+    /** Vue à la place de l'éditeur : { title, icon, tooltip, render(el), onShow, onHide }. */
+    create(o = {}) {
+      need(o.render, "views.create");
+      if (!alive()) return null;
+      const cb = (f, w) => (typeof f === "function" ? extGuard(rt, f, `views.${w}`) : () => {});
+      const v = { title: String(o.title || ext.name), icon: ICONS[o.icon] ? o.icon : "puzzle", tooltip: String(o.tooltip || o.title || ext.name), el: null, open: false, render: extGuard(rt, o.render, "views.render"), onShow: cb(o.onShow, "onShow"), onHide: cb(o.onHide, "onHide") };
+      extViews.list.push(v);
+      const undo = extTrack(rt, () => { viewClose(v); v.el?.remove(); extViews.list = extViews.list.filter((x) => x !== v); });
+      const show = () => { if (alive() && extViews.list.includes(v)) viewShow(v); }, hide = () => { if (extViews.shown === v) viewLeave(); };
+      return Object.freeze({
+        show,
+        /** Retour à la note ; l'onglet reste. */
+        hide,
+        /** Retour à la note, sans l'onglet. */
+        close: () => { if (extViews.shown === v) viewLeave(); viewClose(v); },
+        toggle: () => (extViews.shown === v ? hide() : show()),
+        update(x = {}) { if (x.title) v.title = String(x.title); if (x.tooltip) v.tooltip = String(x.tooltip); if (ICONS[x.icon]) v.icon = x.icon; tabsRender(); },
+        get visible() { return extViews.shown === v; },
+        get el() { return v.el; },
+        dispose: undo.dispose,
+      });
+    },
+  });
+
+  // objet donné à l'extension -> tâche du tableau (kanban.js), qui sait où l'écrire
+  const kbTask = new WeakMap(), task = (t) => { const i = kbTask.get(t); if (!i) throw new Error("tasks : cette tâche ne vient pas de tasks.list()."); return i; };
+  api.tasks = Object.freeze({
+    /** Tâches des notes et du projet ouvert : { tasks: [{ text, due, state, where, note, path, line }], error, more, unread }. Jamais les notes verrouillées. */
+    async list() {
+      const { items, res, error } = await kbCollect("all");
+      return { error, more: !!res.more, unread: res.unread || 0, tasks: items.map((i) => { const t = Object.freeze({ text: i.text, due: i.due || null, state: i.state, where: i.where, note: i.note ?? null, path: i.path || null, line: i.src === "file" ? i.line : i.idx }); kbTask.set(t, i); return t; }) };
+    },
+    /** « todo », « doing » ou « done ». Seule la ligne de la tâche change. Renvoie `true` si c'est écrit. */
+    setState(t, state) {
+      if (!KB_LABEL[state]) throw new Error("tasks.setState : « todo », « doing » ou « done ».");
+      return alive() ? kbWriteState(task(t), state) : Promise.resolve(false);
+    },
+    /** Change l'échéance (AAAA-MM-JJ, ou null pour l'enlever). */
+    setDue(t, due) {
+      if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new Error("tasks.setDue : une date AAAA-MM-JJ.");
+      const i = task(t);
+      return alive() ? kbRewrite(i, kbCompose(i.raw, kbSplitDue(i.raw).text, due || "")) : Promise.resolve(false);
+    },
+    /** Ouvre la note à la tâche. */
+    open: (t) => kbGo(task(t)),
+    /** Ajoute une tâche dans une note (`note` : son id), sinon dans la note « Tâches » (créée si besoin). */
+    add(text, { due = "", note = null } = {}) {
+      const n = note == null ? null : state.notes.find((x) => x.id === note);
+      if (note != null && (!n || !kbRichNote(n))) return Promise.reject(new Error("tasks.add : cette note ne peut pas avoir de tâche."));
+      if (!alive() || !kbOneLine(String(text))) return Promise.resolve(false);
+      return kbRun(() => kbAddTask(n ? { kind: "note", id: n.id } : { kind: "tasks", root: state.settings.project || null }, "todo", kbCompose("", String(text), due)));
+    },
+    /** Cette note peut-elle avoir des tâches ? (ni verrouillée, ni de code, ni Office, ni en lecture seule) */
+    allowed: (id) => { const n = state.notes.find((x) => x.id === id); return !!n && kbRichNote(n); },
+  });
+  api.reminders = Object.freeze({
+    /** Rappels des notes : [{ note, title, at (ms), repeat: "" | "day" | "week" }]. */
+    list: () => state.notes.filter((n) => n.remind).map((n) => ({ note: n.id, title: n.title.trim() || "Sans titre", at: n.remind.at, repeat: n.remind.repeat || "" })),
+    /** Met (ou, avec `at` null, retire) le rappel d'une note. */
+    set: (note, at, repeat = "") => (alive() ? setReminder(+note, at == null ? null : +at, repeat || null) : Promise.resolve(false)),
+    /** Fenêtre « Me rappeler cette note », avec une date proposée. */
+    edit: (note, { at = null } = {}) => (alive() ? reminderDialog(+note, at) : Promise.resolve()),
+  });
+
   api.menus = Object.freeze({
     /** Lignes de menu : add("tab" | "tree" | "note", (contexte) => [{ label, icon, run }]). */
     add(where, items) {
@@ -169,6 +301,11 @@ function extPlusApi(rt, alive, api) {
   });
   api.ui = Object.freeze({
     ...api.ui,
+    /** Menu à cet endroit ({ x, y } ou un élément) : [{ label, icon, key, check, disabled, run }], null = trait. */
+    menu(items, at) {
+      if (!alive()) return;
+      openMenu(items.map((i) => (i ? { label: String(i.label), icon: ICONS[i.icon] ? i.icon : undefined, key: i.key, check: i.check, disabled: !!i.disabled, kind: i.danger ? "danger" : "", fn: extGuard(rt, need(i.run, "ui.menu"), `menu « ${i.label} »`) } : null)), at, "left");
+    },
     /** Fenêtre « Ouvrir » : chemin choisi, ou null. */
     pickFile: (o = {}) => invoke("pick_file", { title: String(o.title || "Choisir un fichier"), label: String(o.label || "Fichiers"), extensions: (o.extensions || []).map(String) }),
   });

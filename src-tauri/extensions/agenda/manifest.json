@@ -1,7 +1,7 @@
 {
   "id": "neoofix.agenda",
   "name": "Devoirs et emploi du temps",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Neoofix",
   "description": "Ton emploi du temps de la semaine (semaines A et B comprises), tes devoirs et tes examens, avec un rappel la veille. Marche avec Moyennes : après l'examen, tu n'as plus qu'à entrer la note.",
   "main": "extension.js",

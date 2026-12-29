@@ -111,12 +111,29 @@ function tabDot(n) {
   if (!n.path && !n.readonly) return `<span class="tab-dot ring" data-tip="Pas encore de fichier : « Enregistrer » le crée"></span>`;
   return "";
 }
+/** Onglets qui ne sont pas des notes (tableau, vue d'une extension), à droite des notes : fonctions qui
+    renvoient [{ name, icon, tip, on, cls, open, close }]. `on` : elle est affichée à la place de l'éditeur. */
+const tabsExtras = [];
+function tabsExtraEl(o) {
+  const t = document.createElement("div");
+  t.className = `tab ${o.cls || ""}${o.on ? " on" : ""}`;
+  t.setAttribute("role", "tab");
+  t.setAttribute("aria-selected", String(!!o.on));
+  t.dataset.tip = o.tip || o.name;
+  t.innerHTML = `<span class="tab-ic">${svg(o.icon)}</span><span class="tab-name">${esc(o.name)}</span><button type="button" class="tab-x" data-tip="Fermer (Ctrl+W)" aria-label="Fermer « ${esc(o.name)} »">${svg("x")}</button>`;
+  // pas de glisser ni de menu des notes sur cet onglet
+  t.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (e.button === 1) e.preventDefault(); });
+  t.addEventListener("click", (e) => { e.stopPropagation(); if (e.target.closest(".tab-x")) o.close(); else o.open(); });
+  t.addEventListener("auxclick", (e) => { e.stopPropagation(); if (e.button === 1) { e.preventDefault(); o.close(); } });
+  t.addEventListener("contextmenu", (e) => { e.stopPropagation(); e.preventDefault(); });
+  return t;
+}
 function tabsRender() {
-  const bar = tabsBarEl();
-  const show = tabsEnabled() && tabs.list.length > 0;
+  const bar = tabsBarEl(), extras = tabsExtras.flatMap((f) => f());
+  const show = tabsEnabled() && tabs.list.length + extras.length > 0;
   bar.hidden = !show;
   if (!show) return;
-  const a = !el.sheet.hidden ? state.activeId : null;
+  const a = !el.sheet.hidden && !extras.some((x) => x.on) ? state.activeId : null;
   tabs.strip.innerHTML = tabs.list.map((t) => {
     const n = tabsNote(t.id);
     if (!n) return "";
@@ -129,6 +146,7 @@ function tabsRender() {
         : `<button type="button" class="tab-x" data-act="close" data-tip="Fermer (Ctrl+W)" aria-label="Fermer l'onglet">${svg("x")}</button>`)
       + `</div>`;
   }).join("");
+  tabs.strip.append(...extras.map(tabsExtraEl));
   const on = tabs.strip.querySelector(".tab.on");
   if (on) {
     const s = tabs.strip, l = on.offsetLeft - s.offsetLeft, r = l + on.offsetWidth;
