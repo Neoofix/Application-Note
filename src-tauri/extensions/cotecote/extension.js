@@ -513,6 +513,8 @@ function alleger(p, ecart = 0.35) {
   }
   return p.filter((_, i) => garde[i >> 1]);
 }
+/** Lettres absentes de la police de base des PDF (Helvetica, alphabet latin). */
+const AILLEURS = /[^\n\x20-\x7e\xa0-\xff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/;
 const mesure = document.createElement("canvas").getContext("2d");
 /** Largeur et hauteur d'un texte, dans son sens de lecture. */
 function tailleTexte(o) {
@@ -582,6 +584,8 @@ class Annotations {
     });
     l.q(".cc-barre").after(o);
     l.vue.addEventListener("pointerdown", (e) => this.appui(e));
+    // le clic ne reprend pas le curseur au texte qu'on vient d'ouvrir
+    l.vue.addEventListener("mousedown", (e) => { if (this.actif && !e.target.closest(".cc-saisie")) e.preventDefault(); });
     l.vue.addEventListener("pointermove", (e) => this.bouge(e));
     for (const f of ["pointerup", "pointercancel"]) l.vue.addEventListener(f, (e) => this.leve(e));
   }
@@ -850,13 +854,13 @@ class Annotations {
     this.cache = o || null;
     this.dessinerPage(p);
     p.el.append(z);
-    setTimeout(() => z.focus({ preventScroll: true }), 0);
+    z.focus({ preventScroll: true });
   }
   finirTexte() {
     const s = this.saisie;
     if (!s) return;
     this.saisie = null; this.cache = null;
-    const texte = s.z.value.replace(/\s+$/, "").replace(/\t/g, "    ");
+    const texte = s.z.value.replace(/\s+$/, "").replace(/\t/g, "    ").replace(/[\u2009\u202f]/g, "\u00a0");
     s.z.remove();
     if (s.o) { if (!texte) this.poser(this.objets.filter((x) => x !== s.o), null); else if (texte !== s.o.texte) this.remplacer(s.o, { ...s.o, texte }); else this.redessiner(); } else if (texte) this.ajouter({ ...s.base, texte });
     this.montrer();
@@ -937,13 +941,22 @@ class Annotations {
         if (o.ref && this.origine.get(o.ref) === o) continue; // déjà dans le fichier, inchangé
         const v = { pageIndex: o.n - 1, rect: r2(boite(o)), rotation: o.rot || 0 };
         if (o.type === "trait") mettre({ ...v, annotationType: 15, color: rvb(o.couleur), opacity: 1, thickness: o.ep, paths: { lines: o.pts.map((p) => courbe(p.map(arrondi))), points: o.pts.map((p) => p.map(arrondi)) } });
-        else if (o.type === "texte") mettre({ ...v, annotationType: 3, color: rvb(o.couleur), fontSize: arrondi(o.taille), value: o.texte });
+        else if (o.type === "texte" && AILLEURS.test(o.texte)) { const [w, h] = tailleTexte(o); mettre({ ...v, annotationType: 13, bitmapId: `image_${k}`, bitmap: await this.photo(o, w, h) }); } else if (o.type === "texte") mettre({ ...v, annotationType: 3, color: rvb(o.couleur), fontSize: arrondi(o.taille), value: o.texte });
         else if (o.ref) mettre({ ...v, annotationType: 13, id: o.ref });
         else mettre({ ...v, annotationType: 13, bitmapId: `image_${k}`, bitmap: await createImageBitmap(await (await fetch(o.url)).blob()) });
       }
       if (!k) return await this.l.doc.getData();
       return await this.l.doc.saveDocument();
     } finally { vider(); }
+  }
+  /** Texte dessiné (≤, α, →, émojis…) : les autres lecteurs n'ont pas ces lettres dans leur police. */
+  photo(o, w, h) {
+    const c = document.createElement("canvas"), k = 4, g = c.getContext("2d");
+    c.width = Math.ceil(w * k); c.height = Math.ceil(h * k);
+    g.scale(k, k);
+    g.font = `${o.taille}px ${POLICE}`; g.fillStyle = o.couleur;
+    o.texte.split("\n").forEach((x, i) => g.fillText(x, 0, o.taille * (1 + 1.35 * i)));
+    return createImageBitmap(c);
   }
   /** Le résultat est relu avant d'être écrit : même nombre de pages, toutes les annotations là. */
   async verifier(octets) {
