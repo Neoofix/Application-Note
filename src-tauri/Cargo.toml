@@ -4,7 +4,7 @@ version = "1.10.0"
 description = "Notes – éditeur de notes riche, par Neoofix"
 authors = ["Neoofix"]
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.91"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -39,6 +39,9 @@ trash = "5.2.3"
 chacha20poly1305 = "0.10"
 qrcodegen = "1.8"
 if-addrs = "0.16"
+# partage par lien : connexion directe et chiffrée entre deux ordinateurs (QUIC), sinon par un relais qui ne lit rien
+iroh = { version = "1.7", default-features = false, features = ["tls-ring", "platform-verifier"] }
+tokio = { version = "1", features = ["macros", "sync", "time"] }
 
 # icône dans la zone de notification (Windows, macOS) : Notes reste ouverte pour les rappels.
 # Pas sous Linux : il faudrait libayatana-appindicator, absente de bien des systèmes.
@@ -56,6 +59,8 @@ window-vibrancy = "0.8"
 # zones rouvertes dans leur fenêtre au lancement : même version que Tauri
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3.1"
+# presse-papiers (lien de partage copié)
+gtk = "0.19"
 
 # Argon2 est très lent sans optimisation : compilé optimisé même en mode développement
 [profile.dev.package.argon2]

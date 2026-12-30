@@ -104,6 +104,8 @@ fn lock(db: &Db) -> std::sync::MutexGuard<'_, Store> {
 }
 
 fn persist(store: &Store) -> Result<(), String> {
+    // une note verrouillée, supprimée ou oubliée n'est plus partagée
+    partage::prune(store);
     store.save().map_err(|e| format!("Impossible d'enregistrer les notes : {e}"))
 }
 
@@ -1918,6 +1920,7 @@ fn main() {
             run::set_tools_dir(dir.join("outils"));
             git::set_data_dir(&dir);
             log_panics(dir.join("plantages.log"));
+            partage::init(app.handle(), &dir);
             let mut store = Store::load(dir);
             let tour = store.data.launch(env!("CARGO_PKG_VERSION"));
             let launches = store.data.launches;
@@ -2144,6 +2147,16 @@ fn main() {
             telephone::phone_take,
             telephone::phone_take_notes,
             telephone::phone_offer,
+            partage::share_status,
+            partage::share_create,
+            partage::share_stop,
+            partage::share_name,
+            partage::share_open,
+            partage::share_cancel,
+            partage::share_take,
+            partage::share_join,
+            partage::share_drop,
+            partage::share_clipboard,
             code_tools,
             install_tool,
             portable_tool,
@@ -2239,6 +2252,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("impossible de démarrer Notes")
         .run(|app, event| {
+            // liens de partage : ceux qui sont connectés savent tout de suite que Notes se ferme
+            if matches!(event, tauri::RunEvent::Exit) {
+                partage::close_all();
+            }
             // macOS : un fichier ouvert depuis le Finder (double-clic, « Ouvrir avec ») arrive ici,
             // pas en argument de la ligne de commande comme sous Windows
             #[cfg(target_os = "macos")]

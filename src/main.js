@@ -57,6 +57,8 @@ const ICONS = {
   box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   more: '<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
   puzzle: '<path d="M15.39 4.39a1 1 0 0 0 1.68-.47 2.5 2.5 0 1 1 3.01 3.01 1 1 0 0 0-.47 1.68l1.56 1.56a2.4 2.4 0 0 1 0 3.4l-1.56 1.56a1 1 0 0 1-1.68-.47 2.5 2.5 0 1 0-3.01 3.01 1 1 0 0 1 .47 1.68l-1.56 1.56a2.4 2.4 0 0 1-3.4 0l-1.56-1.56a1 1 0 0 0-1.68.47 2.5 2.5 0 1 1-3.01-3.01 1 1 0 0 0 .47-1.68l-1.56-1.56a2.4 2.4 0 0 1 0-3.4l1.56-1.56a1 1 0 0 1 1.68.47 2.5 2.5 0 1 0 3.01-3.01 1 1 0 0 1-.47-1.68l1.56-1.56a2.4 2.4 0 0 1 3.4 0Z"/>',
   command: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>',
   rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2Z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>',
@@ -2101,7 +2103,7 @@ function modal({ title, text, html, check, actions, className = "", build, focus
     const onKey = (e) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(actions[0].value); }
       // une zone de texte garde son retour à la ligne, un bouton d'une fenêtre d'extension son clic
-      if (e.key === "Enter" && !(e.target.closest && e.target.closest("textarea, .ext-dialog-body button, .bk-r button, .bk-r label"))) { e.preventDefault(); e.stopPropagation(); (primary || row.lastChild).click(); }
+      if (e.key === "Enter" && !(e.target.closest && e.target.closest("textarea, .ext-dialog-body button, .bk-r button, .bk-r label, .pt-body :is(button, input, select, summary, label)"))) { e.preventDefault(); e.stopPropagation(); (primary || row.lastChild).click(); }
     };
     document.addEventListener("keydown", onKey, true);
     el.modalRoot.appendChild(back);

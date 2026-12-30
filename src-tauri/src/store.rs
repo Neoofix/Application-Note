@@ -475,6 +475,14 @@ fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
     })
 }
 
+/// Écrit un fichier qui contient une clé : lisible seulement par l'utilisateur (sous Windows, le dossier l'est déjà).
+pub fn write_private(path: &Path, content: &[u8]) -> io::Result<()> {
+    write_atomic(path, content)?;
+    #[cfg(unix)]
+    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    Ok(())
+}
+
 /// Lit un fichier que l'antivirus ou OneDrive tient peut-être un instant : nouveaux essais pendant 2 s.
 fn read_patiently(file: &Path) -> io::Result<Vec<u8>> {
     let mut tries = 0;

@@ -93,15 +93,6 @@ pub const OFFICIAL: &[(&str, Files)] = &[
         ],
     ),
     (
-        "neoofix.telephone",
-        &[
-            ("manifest.json", include_str!("../extensions/telephone/manifest.json")),
-            ("extension.js", include_str!("../extensions/telephone/extension.js")),
-            ("README.md", include_str!("../extensions/telephone/README.md")),
-            ("icon.svg", include_str!("../extensions/telephone/icon.svg")),
-        ],
-    ),
-    (
         "neoofix.fiches",
         &[
             ("manifest.json", include_str!("../extensions/fiches/manifest.json")),
@@ -210,6 +201,10 @@ pub const OFFICIAL: &[(&str, Files)] = &[
         ],
     ),
 ];
+
+/// Extensions officielles devenues une fonction de base : retirées au lancement. Leurs réglages restent dans
+/// `.donnees.json` jusqu'à ce que l'interface les ait repris (`neoofix.telephone` : partage.js).
+const RETIRED: &[&str] = &["neoofix.telephone"];
 
 /// Les identifiants qui commencent ainsi sont réservés aux extensions officielles.
 const RESERVED_PREFIX: &str = "neoofix.";
@@ -731,8 +726,11 @@ fn installed_dirs(root: &Path) -> Vec<PathBuf> {
 /// Les extensions officielles sont d'abord mises à jour si Notes en livre une version plus récente.
 pub fn list(root: &Path) -> Vec<Ext> {
     let _ = fs::create_dir_all(root);
+    for id in RETIRED {
+        while find_dir(root, id).is_some_and(|d| fs::remove_dir_all(d).is_ok()) {}
+    }
     let updated = refresh_official(root);
-    let mut out: Vec<Ext> = installed_dirs(root).iter().map(|p| load(p)).collect();
+    let mut out: Vec<Ext> = installed_dirs(root).iter().map(|p| load(p)).filter(|e| !RETIRED.contains(&e.id.as_str())).collect();
     out.sort_by_key(|e| (!e.official, e.name.to_lowercase(), e.path.clone()));
     // deux dossiers avec le même identifiant : seul le premier est chargé
     let mut seen: Vec<String> = Vec::new();
@@ -1154,6 +1152,21 @@ mod tests {
 
     fn tmp_root(tag: &str) -> PathBuf {
         std::env::temp_dir().join(format!("notes-ext-{tag}-{}-{}", std::process::id(), crate::store::now_ms()))
+    }
+
+    /// « Téléphone » fait partie de Notes : l'ancienne extension s'en va sans bruit, ses réglages attendent l'interface.
+    #[test]
+    fn extension_devenue_de_base() {
+        let root = tmp_root("retiree");
+        let man = r#"{"id":"neoofix.telephone","name":"Téléphone","version":"1.1.0","author":"Neoofix","description":"x","main":"extension.js"}"#;
+        write_files(&root.join("neoofix.telephone"), &[("manifest.json", man), ("extension.js", "1")]).unwrap();
+        write_files(&root.join("ancien-dossier"), &[("manifest.json", man), ("extension.js", "1")]).unwrap();
+        data_set(&root, "neoofix.telephone", serde_json::json!({ "settings": { "ou": "nouvelle", "texte": true } })).unwrap();
+        assert!(list(&root).is_empty() && installed_dirs(&root).is_empty());
+        assert!(catalog(&root).iter().all(|e| e.id != "neoofix.telephone"));
+        assert_eq!(data_all(&root)["neoofix.telephone"]["settings"]["ou"], "nouvelle");
+        assert!(list(&root).is_empty());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

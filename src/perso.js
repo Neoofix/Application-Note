@@ -312,7 +312,7 @@ const PERSO_BAR_LOCK = ["#btnSave", "#btnSettings"];
 const PERSO_SEP = "|";
 const PERSO_BAR_NAMES = {
   "#btnRun": "Exécuter (fichiers de code)", "#btnOpen": "Ouvrir un fichier", "#btnSave": "Enregistrer", "#btnDelete": "Supprimer la note",
-  "#btnMore": "Plus d'actions", "#btnConfirm": "Confirmations et messages", "#btnTheme": "Mode sombre ou clair", "#btnSettings": "Paramètres",
+  "#btnShare": "Partager", "#btnMore": "Plus d'actions", "#btnConfirm": "Confirmations et messages", "#btnTheme": "Mode sombre ou clair", "#btnSettings": "Paramètres",
   "#heading": "Titre ou texte normal", "#btnColor": "Couleur du texte", "#size": "Taille du texte", "#font": "Police d'écriture", "#btnMd": "Markdown",
 };
 
