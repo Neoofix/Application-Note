@@ -147,6 +147,7 @@ function winFill(r) {
   d.body.appendChild(r.node); // l'élément change de document, avec ses écouteurs
   winScrolls(r.node, scroll);
   for (const l of wins.list) add.call(l.win ? w : d, l.type, l.run, l.opts);
+  add.call(d, "keydown", (e) => { if (e.altKey && e.key === "F4") { e.preventDefault(); r.gone?.(); } }); // Windows ne ferme pas seul une fenêtre sans barre de titre
   add.call(w, "pagehide", () => { if (r.doc === d) setTimeout(() => winCheck(r)); });
 }
 /** Défilements d'une zone : lus, puis remis après l'avoir déplacée. */
