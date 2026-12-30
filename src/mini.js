@@ -35,6 +35,7 @@ function miniApi(rt, alive) {
       win: null, doc: null, box: document.createElement("div"), visible: false, wait: null, filled: false,
     };
     r.box.className = "mini-win";
+    r.box.style.width = `max(100%, ${r.w}px)`; // la vraie largeur, même avant d'être montrée
     const call = (fn, where) => (typeof fn === "function" ? extGuard(rt, fn, `petite fenêtre, ${where}`)() : undefined);
     const drop = () => { try { r.win?.close(); } catch { /* déjà fermée */ } r.win = r.doc = null; };
     /** La fenêtre existe et sa page est la nôtre. */
@@ -211,7 +212,7 @@ listen("hotkey", ({ payload: id }) => hotkeys.get(id)?.fn());
 /** Bouton du réglage (appelé par extSettingRow). */
 function hkControl(ext, s) {
   const key = pkParse(extGetSetting(ext, s.id)), err = hotkeys.get(`${ext.id}:${s.id}`)?.error;
-  return `<div class="hk-ctl" data-hk="${esc(s.id)}"><button type="button" class="pk-key" data-tip="Changer ce raccourci">${key ? `<kbd>${esc(pkLabel(key, " + "))}</kbd>` : `<span class="pk-none">Aucun</span>`}</button><div class="hk-msg" role="status"${err ? "" : " hidden"}>${esc(err || "")}</div></div>`;
+  return `<div class="hk-ctl" data-hk="${esc(s.id)}"><button type="button" class="pk-key" data-tip="Changer ce raccourci">${key ? `<kbd>${esc(pkLabel(key, " + "))}</kbd>` : `<span class="pk-none">Aucun</span>`}</button><div class="hk-msg err" role="status"${err ? "" : " hidden"}>${esc(err || "")}</div></div>`;
 }
 const hkRows = () => { if (!pkRecorder) renderExtensions(); };
 document.addEventListener("click", (e) => {
@@ -222,11 +223,11 @@ document.addEventListener("click", (e) => {
 function hkRecord(box, ext) {
   if (!ext || pkRecorder) return;
   const setting = box.dataset.hk, btn = box.querySelector(".pk-key"), msg = box.querySelector(".hk-msg"), before = btn.innerHTML;
-  const say = (t) => { msg.textContent = t; msg.hidden = !t; };
+  const say = (t, err = true) => { msg.textContent = t; msg.hidden = !t; msg.classList.toggle("err", err); };
   const stop = (redraw = true) => { pkRecorder = null; btn.removeEventListener("blur", stop); if (redraw) { btn.innerHTML = before; renderExtensions(); } };
   btn.textContent = "Appuie sur la combinaison…";
   btn.focus();
-  say("Échap : annuler. Retour arrière : aucun raccourci.");
+  say("Échap : annuler. Retour arrière : aucun raccourci. S'il ne se passe rien, la combinaison est déjà prise par un autre logiciel.", false);
   btn.addEventListener("blur", stop);
   let busy = false;
   pkRecorder = async (e) => {

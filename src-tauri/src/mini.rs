@@ -55,7 +55,7 @@ pub fn open(app: &AppHandle, (label, w, h): &(String, f64, f64), features: NewWi
         return Err(tauri::Error::WindowLabelAlreadyExists(label.clone()));
     }
     fenetres::blank(app, label, features)
-        .title("Notes")
+        .title("Notes : petite fenêtre")
         .inner_size(*w, *h)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -63,7 +63,8 @@ pub fn open(app: &AppHandle, (label, w, h): &(String, f64, f64), features: NewWi
         .visible_on_all_workspaces(true)
         .maximizable(false)
         .minimizable(false)
-        .focused(false)
+        // préparée sans prendre le clavier ; sous Linux, GTK la croirait ensuite toujours sans clavier
+        .focused(cfg!(target_os = "linux"))
         .build()
 }
 
@@ -145,6 +146,13 @@ pub fn mini_show(app: AppHandle, id: String, title: String, width: f64, height: 
         w.show().map_err(|e| e.to_string())?;
         let _ = w.set_always_on_top(true);
         let _ = w.set_skip_taskbar(true);
+    }
+    // Linux : `show` n'est fait qu'un peu plus tard, et `set_focus` ne vaut rien sur une fenêtre cachée
+    #[cfg(target_os = "linux")]
+    if let Ok(g) = w.gtk_window() {
+        use gtk::prelude::{GtkWindowExt, WidgetExt};
+        g.show_all();
+        g.present();
     }
     let _ = w.set_focus();
     // le clavier va au texte, pas seulement au cadre de la fenêtre
@@ -315,6 +323,13 @@ fn possible() -> bool {
     !cfg!(target_os = "linux") || (fenetres::zone_ready() && std::env::var_os("DISPLAY").is_some())
 }
 
+fn release(app: &AppHandle, key: Shortcut) {
+    let _ = app.global_shortcut().unregister(key);
+    // X11 : la bibliothèque garde sa demande de côté, elle ne part qu'avec la suivante
+    #[cfg(target_os = "linux")]
+    let _ = app.global_shortcut().unregister(key);
+}
+
 /// Enregistre (ou change) le raccourci `id`. L'ancien n'est retiré que si le nouveau est accepté.
 /// Quand on l'utilise : évènement `hotkey`, avec cet `id`. Dans le fil de la fenêtre : c'est lui qui
 /// reçoit les raccourcis de Windows et de macOS.
@@ -345,7 +360,7 @@ pub fn hotkey_set(app: AppHandle, id: String, combo: String) -> Result<(), Strin
         })
         .map_err(|e| refused(&e))?;
     if let Some(old) = keys.insert(id, new) {
-        let _ = app.global_shortcut().unregister(old);
+        release(&app, old);
     }
     Ok(())
 }
@@ -354,7 +369,7 @@ pub fn hotkey_set(app: AppHandle, id: String, combo: String) -> Result<(), Strin
 #[tauri::command]
 pub fn hotkey_clear(app: AppHandle, id: String) {
     if let Some(old) = held(&KEYS).as_mut().and_then(|k| k.remove(&id)) {
-        let _ = app.global_shortcut().unregister(old);
+        release(&app, old);
     }
 }
 

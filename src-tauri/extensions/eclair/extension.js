@@ -36,6 +36,7 @@ const debutDe = (ligne) => (ligne.match(/^\s*(?:[-*•]\s+)?(?:\[[ xX]?\]\s+)|^\
 
 /* ================== où ça va ================== */
 const TITRE = "Notes éclair";
+const LIEUX = { eclair: TITRE, nouvelle: "Nouvelle note", jour: "Note du jour" };
 const journal = () => notes.share.get("neoofix.journal");
 /** Destination du moment : la note du jour seulement si son extension est là. */
 const destination = () => { const ou = notes.settings.get("ou"); return ou === "jour" && !journal() ? "eclair" : ou; };
@@ -72,21 +73,23 @@ const fenetre = notes.mini({
       .ecl-t { flex: 1; min-height: 0; resize: none; border: 0; outline: 0; padding: 16px 18px 8px; background: transparent; color: var(--text); font: 16px/1.5 var(--font); }
       .ecl-t::placeholder { color: var(--faint); }
       .ecl-b { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 10px 14px; font-size: 12.5px; color: var(--muted); }
-      .ecl-b select { min-width: 0; padding: 4px 6px; margin-left: -6px; border: 0; border-radius: 7px; background: var(--surface); color: var(--muted); font: inherit; }
-      .ecl-b select:is(:hover, :focus-visible) { background: var(--surface-2); color: var(--text); outline: 0; }
+      .ecl-b .ecl-ou { display: flex; align-items: center; gap: 6px; margin-left: -6px; padding: 0 8px; background: transparent; color: var(--muted); font-weight: 400; }
+      .ecl-b .ecl-ou:is(:hover, :focus-visible) { background: var(--surface-2); color: var(--text); }
+      .ecl-ou svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
       .ecl-b span { flex: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
+      .ecl-ou em { font-style: normal; }
       .ecl-b button { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font: 600 12.5px var(--font); }
     </style>
     <textarea class="ecl-t" placeholder="Écris, puis Entrée…" aria-label="Note éclair" spellcheck="true"></textarea>
-    <div class="ecl-b"><select aria-label="Où va la note"></select><span>Maj+Entrée : nouvelle ligne</span><button type="button">Noter</button></div>`);
+    <div class="ecl-b"><button type="button" class="ecl-ou" title="Où va la note : clique pour changer"><em></em><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3-3 3 3M3 7.5l3 3 3-3"/></svg></button><span>Maj+Entrée : nouvelle ligne</span><button type="button" class="ecl-ok">Noter</button></div>`);
     zone = el.querySelector("textarea");
-    choix = el.querySelector("select");
+    choix = el.querySelector(".ecl-ou em");
     zone.value = notes.storage.get("brouillon", "");
     zone.addEventListener("input", () => { garder(); ajuster(); });
     zone.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();
-      if (!e.shiftKey) { if (!e.repeat) enregistrer(); return; }
+      if (!e.shiftKey) { enregistrer(); return; }
       // la liste continue ; une ligne de liste vide la termine
       const debut = zone.value.lastIndexOf("\n", zone.selectionStart - 1) + 1, ligne = zone.value.slice(debut, zone.selectionStart), suite = debutDe(ligne);
       if (suite && ligne.trim() === suite.trim()) zone.setRangeText("", debut, zone.selectionEnd, "end");
@@ -94,13 +97,17 @@ const fenetre = notes.mini({
       garder();
       ajuster();
     });
-    choix.addEventListener("change", () => { notes.settings.set("ou", choix.value); zone.focus(); });
-    el.querySelector("button").addEventListener("click", enregistrer);
+    // un clic passe à la destination suivante ; le curseur reste dans le texte
+    el.querySelector(".ecl-ou").addEventListener("click", () => {
+      const l = Object.keys(LIEUX).filter((v) => v !== "jour" || journal());
+      notes.settings.set("ou", l[(l.indexOf(destination()) + 1) % l.length]);
+      choix.textContent = LIEUX[destination()];
+      zone.focus();
+    });
+    el.querySelector(".ecl-ok").addEventListener("click", enregistrer);
   },
   onShow() {
-    const options = [["eclair", TITRE], ["nouvelle", "Nouvelle note"], ...(journal() ? [["jour", "Note du jour"]] : [])];
-    choix.replaceChildren(...options.map(([v, t]) => { const o = choix.ownerDocument.createElement("option"); o.value = v; o.textContent = t; return o; }));
-    choix.value = destination();
+    choix.textContent = LIEUX[destination()];
     ajuster();
     zone.selectionStart = zone.selectionEnd = zone.value.length;
   },

@@ -1290,6 +1290,9 @@ mod tests {
         assert_eq!(m.settings[3].options[0], Choice { value: "clair".into(), label: "clair".into() });
         let bad = |s: &str| ok(&format!(r#"{{"id":"a.b","name":"A","version":"1","contributes":{{"settings":[{s}]}}}}"#)).unwrap_err();
         assert!(bad(r#"{"id":"x","type":"bool","label":"X"}"#).contains("type inconnu"));
+        // le raccourci de « Note éclair » : réglage lu, combinaison possible
+        let eclair = parse_manifest(include_str!("../extensions/eclair/manifest.json")).unwrap();
+        assert_eq!((eclair.settings[0].kind.as_str(), eclair.settings[0].default.as_str()), ("hotkey", Some("alt+shift+n")));
         assert!(bad(r#"{"id":"x","type":"boolean"}"#).contains("label"));
         assert!(bad(r#"{"id":"x","type":"number","label":"X","default":200,"max":90}"#).contains("max"));
         assert!(bad(r#"{"id":"x","type":"choice","label":"X"}"#).contains("options"));

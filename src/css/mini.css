@@ -1,6 +1,6 @@
 /* Petites fenêtres et raccourcis partout des extensions (mini.js). */
 .mini-win {
-  position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; cursor: grab;
+  position: fixed; inset: 0 auto 0 0; display: flex; flex-direction: column; overflow: hidden; cursor: grab;
   border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-family: var(--font);
 }
 .mini-win:active { cursor: grabbing; }
@@ -15,3 +15,4 @@ html.notes-translucide .mini-win {
 .hk-ctl { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: 0 1 auto; max-width: 270px; }
 .hk-ctl .pk-key { border-color: var(--line-2); }
 .hk-msg { color: var(--muted); font-size: 12px; text-align: right; }
+.hk-msg.err { color: var(--danger); }

@@ -213,7 +213,7 @@ function extNotesApi(rt, alive) {
       n.blocks = fitBlocks(clean, isMdNote(n));
       await invoke("update_note", { id: n.id, title: n.title, blocks: n.blocks });
       upsert(n);
-      if (!open) { renderList(); markActiveCard(); return out(n); }
+      if (!open) { renderList(); markActiveCard(); if (!active()) renderEmptyState(); return out(n); }
       if (state.settings.tab !== "notes") setTab("notes");
       el.search.value = "";
       renderList();

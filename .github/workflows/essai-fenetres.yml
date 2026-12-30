@@ -1,11 +1,13 @@
 # Essai des zones à part (src/fenetres.js, src-tauri/src/fenetres.rs) sur un vrai Windows : Notes est
-# lancée, puis la souris prend la barre latérale, la sort de la fenêtre et la remet. Ne publie rien.
+# lancée, puis la souris prend la barre latérale, la sort de la fenêtre et la remet. Ensuite la « Note
+# éclair » (src/mini.js, src-tauri/src/mini.rs) : raccourci tapé pendant que Notes est réduite, puis
+# cachée. Ne publie rien.
 name: Essai des fenêtres à part (Windows)
 on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: ["src/fenetres.js", "src/disposition.js", "src-tauri/src/fenetres.rs", "src-tauri/tests/fenetres/**", ".github/workflows/essai-fenetres.yml"]
+    paths: ["src/fenetres.js", "src/disposition.js", "src/mini.js", "src-tauri/src/fenetres.rs", "src-tauri/src/mini.rs", "src-tauri/extensions/eclair/**", "src-tauri/tests/fenetres/**", ".github/workflows/essai-fenetres.yml"]
 permissions:
   contents: read
 jobs:
