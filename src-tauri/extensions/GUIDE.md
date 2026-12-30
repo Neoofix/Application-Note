@@ -143,7 +143,7 @@ item.update({ text: "24:59", active: true });  // active : s'allume en couleur
 item.hide(); item.show(); item.dispose();
 ```
 
-Icônes : `calendar`, `calendarCheck`, `timer`, `clock`, `pause`, `coffee`, `chart`, `target`, `globe`, `book`, `zap`, `type`, `flag`, `shield`, et celles de Notes :
+Icônes : `calendar`, `calendarDays`, `calendarCheck`, `cards`, `record`, `timer`, `clock`, `pause`, `coffee`, `chart`, `target`, `globe`, `book`, `zap`, `type`, `flag`, `shield`, et celles de Notes :
 `check`, `info`, `alert`, `play`, `stop`, `code`, `terminal`, `folder`, `fileText`, `sparkle`, `heart`, `puzzle`,
 `rocket`, `scan`, `insertBelow`, `bell`, `sun`, `moon`, `keyboard`, `link`, `graph`, `box`, `sliders`, `gear`, `search`, `refresh`…
 

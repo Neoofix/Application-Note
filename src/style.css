@@ -1243,6 +1243,7 @@ kbd { display: inline-block; min-width: 92px; padding: 3px 8px; border-radius: 7
 .ext-item.click:hover { background: var(--surface-2); color: var(--text); }
 .ext-item.on { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .ext-tb-txt { font-size: 13px; font-weight: 700; }
+.ext-tb.ext-folded { display: none; }
 @media (max-width: 1060px) { .ext-item svg.ic { display: none; } .ext-item { padding: 0 9px; } }
 .icon-btn.side-panel-btn.on { background: var(--accent-soft); color: var(--accent-text); }
 

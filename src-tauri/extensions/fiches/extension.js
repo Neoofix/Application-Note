@@ -760,7 +760,7 @@ setInterval(relireSiBesoin, 20 * 60000);
 notes.on("project", () => setTimeout(relireSiBesoin, 1500));
 notes.settings.onChange(() => { if (notes.settings.get("barre") && !lues) relireSiBesoin(); dessinerBarre(); if (!seance) dessiner(); });
 
-notes.toolbar.add({ icon: "zap", tooltip: "Fiches de révision", onClick: () => ouvrir() });
+notes.toolbar.add({ icon: "cards", tooltip: "Fiches de révision", onClick: () => ouvrir() });
 notes.commands.register("ouvrir", "Fiches : réviser", () => ouvrir(), { key: "Ctrl+Alt+F" });
 notes.commands.register("progres", "Fiches : mes progrès", () => ouvrir({ page: "stats" }));
 notes.commands.register("claude", "Fiches : créer des fiches avec Claude", () => ouvrir({ avecClaude: true }));

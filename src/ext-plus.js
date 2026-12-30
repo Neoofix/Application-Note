@@ -387,3 +387,36 @@ function extPlusApi(rt, alive, api) {
     pickFile: (o = {}) => invoke("pick_file", { title: String(o.title || "Choisir un fichier"), label: String(o.label || "Fichiers"), extensions: (o.extensions || []).map(String) }),
   });
 }
+
+/* ---------- beaucoup de boutons d'extensions : les suivants derrière un seul bouton ---------- */
+const EXT_BAR_MAX = 4;
+const extMore = document.createElement("button");
+extMore.type = "button";
+extMore.id = "btnExtMore";
+extMore.className = "icon-btn";
+extMore.dataset.tip = "Autres extensions";
+extMore.setAttribute("aria-haspopup", "menu");
+extMore.innerHTML = svg("puzzle");
+/** Au-delà de quatre : les trois premiers restent (dans l'ordre choisi par l'utilisateur), les autres vont dans le menu. */
+function extBarFold() {
+  const host = document.querySelector(".topbar .actions");
+  if (!host) return;
+  const all = [...host.querySelectorAll(".ext-tb:not(.perso-off)")].sort((a, b) => a.style.order - b.style.order);
+  const from = all.length > EXT_BAR_MAX ? EXT_BAR_MAX - 1 : all.length;
+  all.forEach((b, i) => { if (b.classList.contains("ext-folded") !== i >= from) b.classList.toggle("ext-folded", i >= from); });
+  if (from === all.length) { extMore.remove(); return; }
+  const last = all[all.length - 1];
+  if (extMore.previousElementSibling !== last && !host.classList.contains("perso-bar")) last.after(extMore);
+  else if (!extMore.isConnected) last.after(extMore);
+}
+extMore.addEventListener("click", () => {
+  const list = [...document.querySelectorAll(".topbar .actions .ext-folded")];
+  const split = (t) => t.split("\n")[0].match(/^(.*?)\s*(?:\(((?:Ctrl|Alt|Maj|F\d)[^)]*)\))?$/);
+  openMenu(list.map((b) => { const [, label, key] = split(b.dataset.tip || b.getAttribute("aria-label") || "Extension"); return { label, key, icon: "puzzle", check: b.classList.contains("on") || undefined, fn: () => b.click() }; }), extMore);
+  // la vraie icône de chaque bouton
+  winBody().querySelectorAll(".np-menu .tm-item").forEach((m, i) => { const ic = list[i]?.querySelector("svg"); if (ic) m.querySelector("svg")?.replaceWith(ic.cloneNode(true)); });
+});
+{
+  const host = document.querySelector(".topbar .actions");
+  if (host) new MutationObserver((l) => { if (l.some((m) => [...m.addedNodes, ...m.removedNodes].some((n) => n.classList?.contains("ext-tb")))) extBarFold(); }).observe(host, { childList: true });
+}

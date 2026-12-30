@@ -312,7 +312,7 @@ const PERSO_BAR_LOCK = ["#btnSave", "#btnSettings"];
 const PERSO_SEP = "|";
 const PERSO_BAR_NAMES = {
   "#btnRun": "Exécuter (fichiers de code)", "#btnOpen": "Ouvrir un fichier", "#btnSave": "Enregistrer", "#btnDelete": "Supprimer la note",
-  "#btnShare": "Partager", "#btnMore": "Plus d'actions", "#btnConfirm": "Confirmations et messages", "#btnTheme": "Mode sombre ou clair", "#btnSettings": "Paramètres",
+  "#btnShare": "Partager", "#btnMore": "Plus d'actions", "#btnConfirm": "Confirmations et messages", "#btnTheme": "Mode sombre ou clair", "#btnExtMore": "Autres extensions", "#btnSettings": "Paramètres",
   "#heading": "Titre ou texte normal", "#btnColor": "Couleur du texte", "#size": "Taille du texte", "#font": "Police d'écriture", "#btnMd": "Markdown",
 };
 
@@ -376,7 +376,7 @@ function persoBarApply(which) {
   host.classList.toggle("perso-bar", on);
   host.querySelectorAll(".perso-sep").forEach((s) => s.remove());
   for (const it of persoBarItems(which)) if (it.node) { it.node.style.order = ""; it.node.classList.remove("perso-off"); }
-  if (!on) return;
+  if (!on) { if (which === "haut" && typeof extBarFold === "function") extBarFold(); return; }
   persoBarOrder(which).forEach((it, i) => {
     let n = it.node;
     if (it.key === PERSO_SEP) {
@@ -387,6 +387,7 @@ function persoBarApply(which) {
     n.style.order = String(i + 1);
     n.classList.toggle("perso-off", !!it.off);
   });
+  if (which === "haut" && typeof extBarFold === "function") extBarFold();
   persoBarSeps(which);
 }
 /** Cache les séparateurs en double, au début ou à la fin (boutons cachés, note en Markdown…). */
