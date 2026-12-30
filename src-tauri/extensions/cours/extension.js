@@ -253,8 +253,12 @@ function placer() {
     d.style.left = `${r.right - o.left + 10}px`;
   }
   marge.replaceChildren(out);
-  // pas la place à droite du lien : contre le bord de la feuille
-  for (const d of marge.querySelectorAll(".crs-son")) { const trop = d.offsetLeft + d.offsetWidth - (o.width - 6); if (trop > 0) d.style.left = `${Math.max(0, d.offsetLeft - trop)}px`; }
+  // peu de place à droite du lien : seulement le bouton d'écoute
+  for (const d of marge.querySelectorAll(".crs-son")) {
+    const trop = () => d.offsetLeft + d.offsetWidth - (o.width - 4);
+    for (const q2 of [".crs-t", "[data-a=plus]"]) if (trop() > 0) d.querySelector(q2)?.remove();
+    if (trop() > 0) { d.style.left = `${Math.max(0, d.offsetLeft - trop())}px`; d.style.background = "var(--surface)"; }
+  }
 }
 /** Débit fixe : la taille donne la durée exacte, même si l'enregistrement a été coupé net. */
 const longueur = (son) => (son.debit && son.info && son.info.size ? son.info.size / (son.debit * 125) : son.duree);

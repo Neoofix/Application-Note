@@ -606,8 +606,7 @@ class Annotations {
     if (this.signe && !this.dit) { this.dit = true; if (!await notes.ui.confirm("Si tu l'annotes, sa signature électronique pourra être vue comme non valable. Notes enregistrera donc dans une copie : l'original ne changera pas.", { title: "Ce PDF est signé électroniquement", ok: "Annoter une copie" })) { this.dit = false; return; } }
     this.actif = true;
     this.montrer();
-    this.l.voir();
-    for (const p of this.l.pages) if (p.vu) this.reprendre(p);
+    this.redessiner();
   }
   montrer() {
     const r = this.l.racine;
