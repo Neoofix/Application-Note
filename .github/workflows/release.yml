@@ -83,7 +83,7 @@ jobs:
             args: ""
             rust-targets: ""
           - name: macOS (.dmg, Intel + Apple Silicon)
-            os: macos-latest
+            os: macos-15-intel
             args: "--target universal-apple-darwin"
             rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
           - name: Linux (.AppImage, .deb, .rpm)

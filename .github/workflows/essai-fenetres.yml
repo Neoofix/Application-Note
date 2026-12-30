@@ -32,6 +32,12 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright-core@1
           node essai.mjs ../../target/debug/notes.exe
+      # tous les tests, comme release.yml : une erreur propre à Windows se voit avant de publier
+      - name: Tests Rust
+        if: always()
+        shell: bash
+        working-directory: src-tauri
+        run: cargo test --locked
       # partage d'une note par le vrai Internet (relais, annuaire) entre deux points du même programme
       - name: Partage par Internet
         if: always()

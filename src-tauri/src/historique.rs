@@ -1196,7 +1196,8 @@ mod tests {
         let d = std::env::temp_dir().join(format!("notes-histo-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
-        d
+        // nom complet : le dossier temporaire de Windows peut être en nom court (RUNNER~1)
+        crate::store::simplify_path(fs::canonicalize(&d).unwrap())
     }
     fn b(t: &str) -> Block {
         Block { runs: vec![Run { text: t.into(), ..Default::default() }], ..Default::default() }
