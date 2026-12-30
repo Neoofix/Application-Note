@@ -20,7 +20,20 @@ Quelles sont les 3 couches de la Terre
 - Un `?` seul sur sa ligne sépare une longue question d'une longue réponse. Une ligne vide termine la fiche (`??` : dans les deux sens).
 - Gras, listes, code et formules `$…$` s'affichent dans la fiche.
 
-Les notes d'Obsidian écrites pour « Spaced Repetition » marchent telles quelles. Les notes ne sont jamais modifiées.
+Les notes d'Obsidian écrites pour « Spaced Repetition » marchent telles quelles. Réviser ne modifie jamais tes notes.
+
+## Créer des fiches avec Claude (facultatif)
+
+Bouton **Créer avec Claude**, ou « Fiches : créer des fiches avec Claude » dans la palette (Ctrl+Maj+P).
+
+1. Choisis le cours : la note ouverte, le texte sélectionné, ou une autre note. Puis le nombre de fiches et le niveau.
+2. **Envoyer à Claude** : l'IA d'Anthropic lit le cours et propose des questions, dans la langue du cours.
+3. **Relis** : corrige, décoche. Une question que tu as déjà est signalée et décochée.
+4. **Ajouter** les écrit à la fin de la note, sous un titre « Fiches » (Ctrl+Z annule), ou dans une nouvelle note.
+
+Il faut une **clé API Anthropic**, payante à l'usage (quelques centimes par cours, le prix est estimé avant) : celle de l'extension
+Claude, si tu l'as, ou une clé collée ici. Le texte part directement chez Anthropic, seulement quand tu cliques sur « Envoyer à Claude »,
+et peut y être gardé 30 jours. Une **note verrouillée** n'est jamais envoyée. **Une IA peut se tromper : relis toujours.**
 
 ## Réviser
 

@@ -207,18 +207,28 @@ function extNotesApi(rt, alive) {
       if (focus) { if (caret) extPlaceCaret(caret); else el.editor.focus({ preventScroll: true }); }
       return out(n);
     },
-    /** Blocs de la note ouverte (null : fichier de code). Refusé pour une note verrouillée. */
-    blocks() {
+    /** Blocs de la note ouverte, ou de la sélection (null : fichier de code, rien de sélectionné). Refusé pour une note verrouillée. */
+    blocks({ selection = false } = {}) {
       const n = active();
       if (!known() || isPlainNote(n)) return null;
       if (n.sealed) throw new Error("Cette note est verrouillée : son contenu reste privé.");
-      return domToBlocks(el.editor);
+      return selection ? selectionBlocks() : domToBlocks(el.editor);
     },
     /** Insère des blocs là où est le curseur, avec leur mise en forme (ce que le type de note permet). */
     async insert(blocks) {
       const n = active();
       if (!known() || !alive()) throw new Error("Ouvre d'abord une note.");
       if (n.readonly) throw new Error("Cette note est en lecture seule.");
+      await extInsertBlocks(blocks);
+    },
+    /** Ajoute des blocs à la fin de la note ouverte (annulable par Ctrl+Z). */
+    async append(blocks) {
+      const n = active();
+      if (!known() || !alive()) throw new Error("Ouvre d'abord une note.");
+      if (n.readonly) throw new Error("Cette note est en lecture seule.");
+      if (isPlainNote(n)) throw new Error("notes.append : pas dans un fichier de code.");
+      noteToFront();
+      if (el.editor.lastElementChild) placeCaret(el.editor.lastElementChild, true);
       await extInsertBlocks(blocks);
     },
     /** Texte Markdown (« md ») ou texte de Notes avec ses marqueurs (« txt ») -> blocs. */

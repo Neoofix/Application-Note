@@ -798,6 +798,20 @@ commande("nouvelle", "Modèles : nouvelle note à partir d'un modèle…", () =>
 commande("enregistrer", "Modèles : enregistrer cette note comme modèle…", () => faire(enregistrerNote));
 commande("gerer", "Modèles : gérer les modèles…", gerer);
 
+if (notes.share) {
+  const jourDe = (s) => { const [a, m, j] = String(s).split("-").map(Number); return new Date(a, m - 1, j, 12); };
+  notes.share.provide({
+    /** Parmi ces jours (AAAA-MM-JJ), ceux qui ont déjà leur note. */
+    async jours(liste) {
+      const l = await lieu(), toutes = notes.notes.list();
+      const la = await Promise.all(liste.map((s) => (l.racine ? notes.fs.exists(l.fichier(jourDe(s))) : !!noteDuJour(jourDe(s), toutes))));
+      return liste.filter((_, i) => la[i]);
+    },
+    /** Ouvre la note de ce jour (créée si besoin). */
+    ouvrir: (s) => ouvrirJour(jourDe(s)),
+  });
+}
+
 installer();
 proposerModeles();
 notes.on("open", dessinerPanneau);

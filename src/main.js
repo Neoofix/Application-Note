@@ -541,8 +541,11 @@ function showEditor(show) {
     el.page.classList.remove("code");
   }
 }
-/** La note revient devant (le tableau Kanban la cache) : à appeler avant d'y écrire. */
-function noteToFront() { if (typeof kbHide === "function") kbHide(); }
+/** La note revient devant (le tableau Kanban ou la vue d'une extension la cache) : à appeler avant d'y écrire. */
+function noteToFront() {
+  if (typeof kbHide === "function") kbHide();
+  if (typeof viewHide === "function") viewHide();
+}
 function renderMeta() {
   const n = active();
   if (!n) return;
@@ -2099,6 +2102,8 @@ function modal({ title, text, html, check, actions, className = "", build, focus
     back.appendChild(d);
     back.addEventListener("mousedown", (e) => { if (e.target === back) done(actions[0].value); });
     const onKey = (e) => {
+      // une autre fenêtre est ouverte par-dessus : le clavier est à elle
+      for (let x = back.nextElementSibling; x; x = x.nextElementSibling) if (x.matches(".backdrop.open")) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(actions[0].value); }
       // une zone de texte garde son retour à la ligne, un bouton d'une fenêtre d'extension son clic
       if (e.key === "Enter" && !(e.target.closest && e.target.closest("textarea, .ext-dialog-body button, .bk-r button, .bk-r label"))) { e.preventDefault(); e.stopPropagation(); (primary || row.lastChild).click(); }

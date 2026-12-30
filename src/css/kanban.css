@@ -4,9 +4,11 @@
 .tk-box.doing { border-color: var(--accent); background: linear-gradient(90deg, var(--accent) 50%, transparent 50%) content-box; padding: 2px; }
 .editor li.tk-flash { animation: tkFlash 1.6s var(--ease); border-radius: 6px; }
 
-/* Le tableau prend la place de l'éditeur */
-.main.kanban-open :is(.toolbar-wrap, .duo, #page, .note-status, .code-status),
-.main.kanban-open .topbar :is(#fileChip, #btnRun, #btnSave, #btnDelete, #btnMore) { display: none !important; }
+/* Le tableau, ou la vue d'une extension (ext-plus.js), prend la place de l'éditeur */
+.main:is(.kanban-open, .view-open) :is(.toolbar-wrap, .duo, #page, .note-status, .code-status),
+.main:is(.kanban-open, .view-open) .topbar :is(#fileChip, #btnRun, #btnSave, #btnDelete, #btnMore) { display: none !important; }
+.ext-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.ext-view[hidden] { display: none; }
 .kanban { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
 .kb-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px 8px 20px; }
 .kb-title { display: flex; align-items: center; gap: 9px; font-family: var(--display); font-size: 17px; font-weight: 700; white-space: nowrap; }

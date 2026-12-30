@@ -74,12 +74,12 @@ async function setReminder(id, at, repeat) {
 }
 
 /** Fenêtre « Rappel » : choix rapides, date et heure précises, répétition. */
-async function reminderDialog(id = state.activeId) {
+async function reminderDialog(id = state.activeId, at = null) {
   const n = state.notes.find((x) => x.id === id);
   if (!n) return;
   const cur = n.remind;
-  // par défaut : demain 9 h
-  const start = cur ? new Date(cur.at) : quickTimes().find((q) => q.label.startsWith("Demain")).date;
+  // par défaut : demain 9 h (`at` : le jour choisi dans le calendrier)
+  const start = at ? new Date(at) : cur ? new Date(cur.at) : quickTimes().find((q) => q.label.startsWith("Demain")).date;
   const res = await modal({
     className: "remind-dialog",
     html: `<div class="ld-head"><span class="ld-ic">${svg("bell")}</span><h3>Me rappeler cette note</h3></div>

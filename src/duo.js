@@ -325,7 +325,7 @@ addEventListener("focus", async () => {
 let duoDropFn = null, duoZone = null;
 /** Pendant le glissement d'un onglet : montre le côté visé ; renvoie vrai si on est au-dessus. */
 function duoTabOver(e) {
-  if (!duoDropFn || document.querySelector(".main.kanban-open")) return false;
+  if (!duoDropFn || document.querySelector(".main:is(.kanban-open, .view-open)")) return false;
   const r = duo.el.getBoundingClientRect();
   const on = e && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top + 8 && e.clientY < r.bottom;
   if (!on) { if (duoZone) { duoZone.remove(); duoZone = null; } return false; }
