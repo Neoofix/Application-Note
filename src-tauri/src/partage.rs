@@ -949,6 +949,11 @@ pub fn share_status(db: State<Db>) -> Result<Shares, String> {
             Some(ShareLink { id: l.jeton.clone(), note: l.note, title: n.title.clone(), mode: l.mode, url: h.link_of(l)?, created: l.cree, opened: l.ouvert, last: l.dernier })
         })
         .collect();
+    if !links.is_empty() && grab(&h.end).is_none() {
+        // la connexion n'avait pas pu s'ouvrir : nouvel essai
+        let h = h.clone();
+        spawn(async move { h.sync().await });
+    }
     let ready = grab(&h.end).as_ref().is_some_and(|ep| h.local.is_some() || ep.home_relay_status().get().iter().any(|r| r.is_connected()));
     Ok(Shares { name: conf.nom, state: if links.is_empty() { "off" } else if ready { "ready" } else { "wait" }, links })
 }

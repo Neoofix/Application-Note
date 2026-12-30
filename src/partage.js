@@ -158,9 +158,9 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
     bindName();
     const act = body.querySelector(".pt-act"), mine = body.querySelector(".pt-mine");
     let shown = "";
-    const copy = async (url) => {
+    const copy = async (url, auto = false) => {
       try { await navigator.clipboard.writeText(url); toast("Lien copié : envoie-le à ton ami", "ok"); }
-      catch { const i = act.querySelector("input"); if (i) i.select(); toast("Impossible de copier tout seul : fais Ctrl+C.", "error"); }
+      catch { const i = act.querySelector("input"); if (i) i.select(); toast(auto ? "Lien créé : clique sur « Copier »" : "Impossible de copier : fais Ctrl+C.", auto ? "ok" : "error"); }
     };
     const draw = () => {
       // rien de neuf : la liste ne bouge pas sous la souris
@@ -189,7 +189,7 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
         const made = await invoke("share_create", { id, mode: kind });
         await refresh();
         const l = st.links.find((x) => x.id === made);
-        if (live() && l) await copy(l.url);
+        if (live() && l) await copy(l.url, true);
       } catch (x) { toast(shareMsg(x), "error"); shown = ""; if (live()) draw(); }
     });
     mine.addEventListener("click", async (e) => {
