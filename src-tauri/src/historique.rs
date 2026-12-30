@@ -1424,7 +1424,7 @@ mod tests {
         assert_eq!(texts(&s, id), ["ici"]);
         assert_eq!(s.history.list(id)[0].why, Why::Reload);
         // relu encore, dans la même minute : rien, sauf si on a écrit entre-temps dans Notes
-        let mut ext = |s: &mut Store, t: &str| {
+        let ext = |s: &mut Store, t: &str| {
             std::thread::sleep(Duration::from_millis(20));
             fs::write(&f, t).unwrap();
             s.refresh_from_disk(id).unwrap();
