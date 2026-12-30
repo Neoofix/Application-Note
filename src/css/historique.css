@@ -1,1 +1,27 @@
-/* Historique de chaque note (historique.js). */
+/* Historique de chaque note (historique.js) : même fenêtre que la comparaison de Git (git.css). */
+.dialog.history .gd-body { grid-template-columns: minmax(160px, 230px) minmax(0, 1fr); }
+.hi-day { padding: 12px 8px 4px; color: var(--muted); font: 600 12px var(--font); }
+.hi-day:first-child { padding-top: 2px; }
+.hi-item { white-space: normal; }
+.hi-item b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hi-item small { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; line-height: 1.3; }
+.hi-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dialog.history .gd-count { font-family: var(--font); color: var(--muted); font-weight: 500; }
+.hi-out { padding: 10px 0; font: 14px/1.6 var(--font); }
+.hi-out.code { font: 12.5px/1.6 var(--mono); }
+/* ce qui change : marge et texte en couleur, barré ou souligné, jamais de fond */
+.hi-row { display: flex; gap: 8px; padding: 0 14px 0 8px; border-left: 3px solid transparent; }
+.hi-row i { flex: none; width: 12px; font-style: normal; font-weight: 700; text-align: center; user-select: none; }
+.hi-row span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hi-row.add { border-left-color: var(--g-new); }
+.hi-row.del { border-left-color: var(--g-del); }
+.hi-row.sty { border-left-color: var(--g-mod); }
+.hi-row.sty i { color: var(--g-mod); }
+.hi-row.del span { text-decoration: line-through; text-decoration-thickness: 1px; }
+.hi-row.add b { text-decoration: underline; text-underline-offset: 3px; }
+.hi-skip { display: block; width: 100%; margin: 6px 0; padding: 4px 14px 4px 31px; border: 0; background: transparent; color: var(--muted); font: 12px var(--font); text-align: left; cursor: pointer; }
+.hi-skip:hover, .hi-skip:focus-visible { color: var(--text); text-decoration: underline; }
+.dialog.history .d-actions { flex-wrap: wrap; }
+.hi-set { display: flex; gap: 8px; flex: none; }
+@media (max-width: 760px) { .hi-set { flex-direction: column; } }
+.hi-set .select.boxed select { width: 104px; }

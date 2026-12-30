@@ -805,7 +805,7 @@ function treeMenu(x, y, row) {
     ...(clip ? [["clipboard", `Coller « ${fileName(clip.path)} »`, () => pasteInto(dir), "", "Ctrl+V"]] : []),
   ];
   if (row) {
-    const versions = gitTreeItems(path, isDir);
+    const versions = [...historyTreeItems(path, isDir), ...gitTreeItems(path, isDir)];
     if (versions.length) items.push(null, ...versions);
     const more = typeof extMenuItems === "function" ? extMenuItems("tree", { path, dir: isDir, name: fileName(path), ext: isDir ? "" : extOf(path) }) : [];
     if (more.length) items.push(null, ...more.map((m) => [m.icon, m.label, m.fn]));

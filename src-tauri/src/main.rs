@@ -388,7 +388,7 @@ fn project_delete(app: AppHandle, db: State<Db>, path: String) -> Result<(), Str
     }
     project::delete(&p)?;
     let mut store = lock(&db);
-    store.forget_under(&p);
+    store.forget_under(&p, false);
     persist(&store)
 }
 
@@ -442,7 +442,7 @@ fn project_remove(app: AppHandle, db: State<Db>, path: String, delete: bool) -> 
         project::delete_project(&p, &protected(&app))?;
     }
     let mut store = lock(&db);
-    store.forget_under(&p);
+    store.forget_under(&p, !delete);
     persist(&store)
 }
 
@@ -1041,6 +1041,7 @@ fn get_note(db: State<Db>, id: u64) -> Result<Note, String> {
     let before = store.link_state(id);
     let note = store.refresh_from_disk(id)?;
     store.touch(id);
+    store.history.shown(id);
     // rien de neuf dans son fichier : `data.json` n'est pas réécrit à chaque note ouverte
     if store.link_state(id) != before {
         persist(&store)?;
@@ -2010,7 +2011,9 @@ fn main() {
                 web::close(window.app_handle());
                 fenetres::close_all(window.app_handle());
                 if let Some(db) = window.try_state::<Db>() {
-                    lock(&db).relock_all();
+                    let mut store = lock(&db);
+                    store.relock_all();
+                    store.history.flush();
                 }
             }
             // glisser-déposer de fichiers .txt dans la fenêtre
@@ -2089,6 +2092,15 @@ fn main() {
             git::git_log,
             git::git_show,
             git::git_restore,
+            historique::history_list,
+            historique::history_diff,
+            historique::history_get,
+            historique::history_restore,
+            historique::history_open,
+            historique::history_status,
+            historique::history_set,
+            historique::history_clear,
+            historique::history_tick,
             git::git_fetch,
             git::git_sync,
             git::git_set_remote,

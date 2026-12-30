@@ -33,6 +33,9 @@ calamine = { version = "0.40", default-features = false }
 # import des carnets Evernote (.enex) : lecture au fil de l'eau (déjà utilisée par calamine)
 quick-xml = "0.42"
 cfb = "0.17"
+# historique des notes : compression et sommes de contrôle (déjà tirées par zip)
+flate2 = "1"
+crc32fast = "1"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
 trash = "5.2.3"
 # envoi depuis un téléphone (serveur local ouvert seulement pendant que le QR code est affiché)
