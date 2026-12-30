@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: ["src/fenetres.js", "src/disposition.js", "src/mini.js", "src-tauri/src/fenetres.rs", "src-tauri/src/partage.rs", "src-tauri/src/mini.rs", "src-tauri/extensions/eclair/**", "src-tauri/tests/fenetres/**", ".github/workflows/essai-fenetres.yml"]
+    paths: ["src/fenetres.js", "src/disposition.js", "src/mini.js", "src-tauri/src/**", "src-tauri/Cargo.*", "src-tauri/extensions/eclair/**", "src-tauri/tests/fenetres/**", ".github/workflows/essai-fenetres.yml"]
 permissions:
   contents: read
 jobs:
