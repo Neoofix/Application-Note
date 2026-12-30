@@ -10,6 +10,9 @@
 - **Ouvrir** un `.txt` (ou le glisser dans la fenêtre) : les modifications sont enregistrées directement dedans
 - Renommer une note renomme son fichier, sans créer de doublon
 - Mode sombre par défaut, bouton pour couper les confirmations
+- Projets, Markdown, documents Word et Excel, éditeur de code, extensions
+- **Partager** une note par un lien (d'ordinateur à ordinateur, chiffré, sans compte), écrire à deux en direct, ou l'envoyer sur un téléphone
+- Historique de chaque note, espaces de travail, mode présentation
 - Message de remerciement au premier lancement puis tous les 10 lancements
 
 ## Installer

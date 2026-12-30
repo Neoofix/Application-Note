@@ -63,7 +63,7 @@ pub struct Status {
 /// Taille maximale des pièces jointes (Discord refuse au-delà de quelques Mo par message).
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 
-/// Masque le dossier personnel et le nom d'utilisateur (C:\Users\Arthur\… → C:\Users\<moi>\…).
+/// Masque le dossier personnel et le nom d'utilisateur (C:\Users\Camille\… → C:\Users\<moi>\…).
 pub fn mask_personal(text: &str, home: Option<&str>, user: Option<&str>) -> String {
     let mut out = text.to_string();
     if let Some(h) = home.map(|h| h.trim_end_matches(['\\', '/'])).filter(|h| h.len() > 3) {
@@ -443,9 +443,9 @@ mod tests {
 
     #[test]
     fn chemins_personnels_masques() {
-        let log = r"panic à C:\Users\Arthur\AppData\Roaming\com.neoofix.notes\data.json (utilisateur arthur) ; C:/Users/Arthur/Bureau";
-        let m = mask_personal(log, Some(r"C:\Users\Arthur"), Some("Arthur"));
-        assert!(!m.to_lowercase().contains("arthur"), "{m}");
+        let log = r"panic à C:\Users\Camille\AppData\Roaming\com.neoofix.notes\data.json (utilisateur camille) ; C:/Users/Camille/Bureau";
+        let m = mask_personal(log, Some(r"C:\Users\Camille"), Some("Camille"));
+        assert!(!m.to_lowercase().contains("camille"), "{m}");
         assert!(m.contains(r"~\AppData") && m.contains("~/Bureau") && m.contains("<moi>"));
         assert_eq!(mask_personal("rien", None, Some("ab")), "rien");
     }
