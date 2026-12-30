@@ -20,7 +20,7 @@ const ESP_ICONS = ["layout", "edit", "code", "school", "notebook", "fileText", "
 /** Les trois espaces du premier lancement. */
 const espFirst = () => [
   { id: "ecriture", name: "Écriture", icon: "edit", lay: { sideHidden: true }, con: false },
-  { id: "code", name: "Code", icon: "code", lay: { h: { con: 250 } }, con: true, tab: "projet" },
+  { id: "code", name: "Code", icon: "code", lay: { h: { con: 250 } }, con: true, proj: true },
   { id: "cours", name: "Cours", icon: "school", lay: { tree: { d: "row", c: [{ d: "col", c: ["side", "panel"] }, { d: "col", c: ["top", "tabs", "tools", "main", "con"] }] }, w: { side: 290, panel: 290 }, h: { panel: 280 } }, con: true, panel: "notes.taches" },
 ].map((s) => ({ ...s, keepTabs: false, keepProject: false }));
 
@@ -33,7 +33,7 @@ function espClean(s) {
   const list = Array.isArray(d.list) ? d.list.filter((t) => t && Number.isInteger(t.id)).slice(0, 200).map((t) => ({ id: t.id, pinned: t.pinned === true })) : null;
   return {
     id: typeof s.id === "string" && /^[a-z0-9]{1,24}$/.test(s.id) ? s.id : espId(), name, icon: ESP_ICONS.includes(s.icon) ? s.icon : "layout",
-    lay: l, panel: typeof s.panel === "string" && s.panel.length < 120 ? s.panel : null, con: s.con !== false, tab: ["notes", "projet"].includes(s.tab) ? s.tab : null,
+    lay: l, panel: typeof s.panel === "string" && s.panel.length < 120 ? s.panel : null, con: s.con !== false, proj: typeof s.proj === "boolean" ? s.proj : null, // côté Projets de la barre latérale
     keepTabs: s.keepTabs !== false, keepProject: s.keepProject !== false,
     data: s.data ? { list, active: Number.isInteger(d.active) ? d.active : null, project: typeof d.project === "string" ? d.project : d.project === null ? null : undefined } : null,
   };
@@ -61,7 +61,7 @@ function espStore() {
 /** Disposition actuelle. */
 const espLook = () => ({
   lay: JSON.parse(JSON.stringify({ ...layExport(), float: lay.float })),
-  panel: extPanels.shown ? extPanels.shown.id : null, con: !!con.wanted, tab: state.settings.tab === "projet" ? "projet" : "notes",
+  panel: extPanels.shown ? extPanels.shown.id : null, con: !!con.wanted, proj: state.settings.tab === "projet",
 });
 /** Onglets, note affichée et projet. */
 const espData = () => ({ list: tabs.list.map((t) => ({ ...t })), active: el.sheet.hidden ? null : state.activeId, project: state.settings.project || null });
@@ -93,7 +93,8 @@ async function espApply(s) {
     syncConsole(!!n && !el.sheet.hidden && isPlainNote(n) && !customEditorShown() && isRunnable(n));
     if (root && !isCurrent(root)) await openProject(root);
     else if (root === null && state.settings.project) await closeProject();
-    if (s.tab && state.settings.tab !== s.tab) setTab(s.tab);
+    const side = s.proj ? "projet" : "notes";
+    if (s.proj !== null && state.settings.tab !== side) setTab(side);
     if (list) { tabs.list = list.map((t) => ({ ...t })); tabs.last = state.activeId; }
   } finally {
     tabs.hold = false;
@@ -310,7 +311,7 @@ function espRead(v, bad) {
 function espImport(l) {
   for (const s of l) {
     const old = esp.list.find((x) => fold(x.name) === fold(s.name));
-    if (old) Object.assign(old, { icon: s.icon, lay: s.lay, panel: s.panel, con: s.con, tab: s.tab });
+    if (old) Object.assign(old, { icon: s.icon, lay: s.lay, panel: s.panel, con: s.con, proj: s.proj });
     else if (esp.list.length < ESP_MAX) esp.list.push(espGet(s.id) ? { ...s, id: espId() } : s);
   }
   espStore();

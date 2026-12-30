@@ -195,11 +195,12 @@ function presKeep(el, n, rest) {
 }
 /** Paragraphe plus long qu'une page : le début reste, la suite est rendue (coupé après une phrase, sinon après un mot). */
 function presSplit(el, fits) {
-  const whole = el.cloneNode(true), text = el.textContent;
-  let lo = 0, hi = text.length;
+  const whole = el.cloneNode(true), start = el.cloneNode(true), text = el.textContent;
+  let lo = 0, hi = Math.min(text.length, 5000); // une page en contient bien moins
+  if (hi < text.length) presKeep(start, hi, false);
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    el.replaceChildren(...whole.cloneNode(true).childNodes);
+    el.replaceChildren(...start.cloneNode(true).childNodes);
     presKeep(el, mid, false);
     if (fits()) lo = mid; else hi = mid - 1;
   }
@@ -207,7 +208,7 @@ function presSplit(el, fits) {
   const at = stop && stop.index > lo * 0.5 ? stop.index + stop[0].length : word > 0 ? word + 1 : lo;
   if (at < 1 || at >= text.length) { el.replaceChildren(...whole.childNodes); return null; }
   const rest = whole.cloneNode(true);
-  el.replaceChildren(...whole.childNodes);
+  el.replaceChildren(...start.childNodes);
   presKeep(el, at, false);
   presKeep(rest, at, true);
   return rest;
