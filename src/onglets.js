@@ -25,6 +25,8 @@ const tabs = {
   /** onglets fermés (Ctrl+Maj+T) */
   closed: [],
   raf: 0,
+  /** changement d'espace de travail en cours (espaces.js) : la barre n'est redessinée qu'à la fin */
+  hold: false,
   bar: null,
   strip: null,
 };
@@ -65,10 +67,11 @@ const tabsOrphan = (n) => inAnyProject(n) && !inProject(n);
 
 /* ---------- suivre la note affichée ---------- */
 function tabsSchedule() {
-  if (tabs.raf) return;
+  if (tabs.raf || tabs.hold) return;
   tabs.raf = requestAnimationFrame(() => { tabs.raf = 0; tabsSync(); });
 }
 function tabsSync() {
+  if (tabs.hold) return;
   const a = !el.sheet.hidden ? state.activeId : null;
   if (!tabs.restored) {
     if (a == null) { tabsRender(); return; }
@@ -129,6 +132,7 @@ function tabsExtraEl(o) {
   return t;
 }
 function tabsRender() {
+  if (tabs.hold) return;
   const bar = tabsBarEl(), extras = tabsExtras.flatMap((f) => f());
   const show = tabsEnabled() && tabs.list.length + extras.length > 0;
   bar.hidden = !show;

@@ -15,7 +15,8 @@ use tauri::webview::{NewWindowFeatures, NewWindowResponse, Url};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 
 /// Zones qui peuvent avoir leur fenêtre, et son titre.
-const ZONES: [(&str, &str); 3] = [("side", "Notes : barre latérale"), ("con", "Notes : console"), ("panel", "Notes : panneau")];
+const ZONES: [(&str, &str); 4] =
+    [("side", "Notes : barre latérale"), ("con", "Notes : console"), ("panel", "Notes : panneau"), ("pres", "Notes : vue de l'orateur")];
 const PREFIX: &str = "zone-";
 
 /// Écart entre la souris et le coin de la fenêtre qu'on déplace.
@@ -207,6 +208,21 @@ pub fn zone_close(app: AppHandle, zone: String) {
     }
 }
 
+/// Pose la fenêtre à cette place, si l'écran est toujours branché (changement d'espace de travail).
+#[tauri::command]
+pub fn zone_move(app: AppHandle, zone: String, x: i32, y: i32, w: f64, h: f64) -> Result<(), String> {
+    let win = find(&app, &zone)?;
+    if !w.is_finite() || !h.is_finite() {
+        return Err("Taille de fenêtre invalide.".into());
+    }
+    let size = tauri::LogicalSize::new(w.clamp(180.0, 4000.0), h.clamp(100.0, 4000.0));
+    win.set_size(size).map_err(|e| e.to_string())?;
+    if on_screen(x, y, (size.width * win.scale_factor().unwrap_or(1.0)) as u32, &screens(&win)) {
+        win.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Ferme les fenêtres restées ouvertes (interface rechargée).
 #[tauri::command]
 pub fn zone_close_all(app: AppHandle) {
@@ -253,6 +269,52 @@ pub fn zone_drag(app: AppHandle, zone: String, start: bool) -> Result<Pointer, S
     Ok(Pointer { x: x / scale, y: y / scale, inside })
 }
 
+/* ---------- présentation (src/presentation.js) ---------- */
+
+/// Place de la fenêtre principale (et agrandie ou non) avant le plein écran, pour `zone_unswap`.
+static BEFORE: Mutex<Option<(PhysicalPosition<i32>, bool)>> = Mutex::new(None);
+
+/// Appelé juste avant de passer en plein écran.
+pub fn remember_place(main: &WebviewWindow) {
+    if !main.is_fullscreen().unwrap_or(false) {
+        *BEFORE.lock().unwrap_or_else(|e| e.into_inner()) = main.outer_position().ok().map(|p| (p, main.is_maximized().unwrap_or(false)));
+    }
+}
+
+/// Échange les écrans : les diapositives (fenêtre principale, plein écran) vont sur l'écran de la
+/// fenêtre `zone` (ou sur un autre), et elle prend leur place.
+#[tauri::command(async)]
+pub fn zone_swap(app: AppHandle, zone: String) -> Result<(), String> {
+    let err = |e: tauri::Error| e.to_string();
+    let w = find(&app, &zone)?;
+    let main = app.get_webview_window("main").ok_or("fenêtre principale fermée")?;
+    let here = *main.current_monitor().map_err(err)?.ok_or("Écran introuvable.")?.position();
+    let at = w.current_monitor().map_err(err)?.map(|m| *m.position());
+    let others = main.available_monitors().map_err(err)?.into_iter().map(|m| *m.position());
+    let there = at.into_iter().chain(others).find(|p| *p != here).ok_or("Un seul écran est branché.")?;
+    main.set_fullscreen(false).map_err(err)?;
+    // agrandie : elle ne changerait pas d'écran
+    if BEFORE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert((here, false)).1 {
+        let _ = main.unmaximize();
+    }
+    main.set_position(PhysicalPosition::new(there.x + 40, there.y + 40)).map_err(err)?;
+    main.set_fullscreen(true).map_err(err)?;
+    w.set_position(PhysicalPosition::new(here.x + 60, here.y + 60)).map_err(err)
+}
+
+/// Fin de la présentation : la fenêtre principale revient où elle était avant `zone_swap`.
+#[tauri::command(async)]
+pub fn zone_unswap(app: AppHandle) {
+    let before = BEFORE.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let (Some((place, big)), Some(main)) = (before, app.get_webview_window("main")) {
+        let _ = main.set_fullscreen(false);
+        let _ = main.set_position(place);
+        if big {
+            let _ = main.maximize();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +340,7 @@ mod tests {
         ] {
             assert!(p(non).is_none(), "{non}");
         }
+        assert_eq!(p("about:blank#pres,1980,60,1100,700").unwrap().zone, "pres");
         assert_eq!(zone_of("zone-con"), Some("con"));
         assert_eq!(zone_of("zone-main"), None);
         assert_eq!(zone_of("main"), None);
