@@ -55,7 +55,7 @@ function miniApi(rt, alive) {
       doc.body.appendChild(r.box);
       if (!r.filled) { r.filled = true; extGuard(rt, o.render, "petite fenêtre")(r.box, handle); }
       doc.addEventListener("keydown", miniKeys, true);
-      doc.addEventListener("keydown", (e) => { if ((e.key === "Escape" || (e.altKey && e.key === "F4")) && !e.defaultPrevented && !e.isComposing) { // Alt+F4 : Windows ne ferme pas seul une fenêtre sans barre de titre
+      doc.addEventListener("keydown", (e) => { if ((e.key === "Escape" || (e.altKey && e.key === "F4")) && !e.defaultPrevented && !e.isComposing) { // Alt+F4 : Linux et macOS ; Windows ne le donne pas à une fenêtre sans barre de titre
         e.preventDefault(); handle.hide(); } });
       doc.addEventListener("contextmenu", (e) => { if (!e.target.closest?.("input, textarea")) e.preventDefault(); });
       win.addEventListener("focus", () => { if (doc.activeElement === doc.body) focus(); });

@@ -145,6 +145,7 @@ function dictCompose(text, before = "", opts = {}) {
 /** Pourquoi on ne peut pas dicter ici ("" = on peut). */
 function dictBlocked() {
   const n = active();
+  if (typeof extMic !== "undefined" && extMic) return `Le micro sert déjà à « ${extMic} » : arrête-le d'abord.`;
   if (!n || el.sheet.hidden) return "Ouvre une note pour dicter.";
   if (typeof isLockedNote === "function" && isLockedNote(n)) return "Ouvre d'abord cette note verrouillée avec son mot de passe.";
   if (n.readonly) return "Cette note est en lecture seule.";

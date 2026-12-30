@@ -24,6 +24,21 @@ Tire le bord du milieu pour changer la largeur ; un double-clic remet moitié-mo
   (`[[cours.pdf#page=3]]`, Ctrl+clic pour y revenir). Le lien marche quand le PDF est dans le projet ouvert.
 - La page où tu t'es arrêté est retenue pour chaque PDF.
 
+## Écrire sur un PDF
+
+Clique sur le **crayon** dans la barre du PDF :
+
+- **texte**, **stylo**, **entourer** (rectangle, ovale), **flèche**, **souligner**, avec 4 couleurs et 3 épaisseurs ;
+- **signature** : dessine-la, ou prends une photo de ta signature (le fond blanc est enlevé). Elle est retenue sur
+  cet ordinateur ; ✕ pour l'oublier ;
+- la **flèche de souris** pour déplacer, agrandir (point bleu) ou supprimer (Suppr) ; double-clic sur un texte : le modifier ;
+- **gomme**, annuler (Ctrl+Z), refaire (Ctrl+Y).
+
+**Enregistrer** (Ctrl+S) crée une copie « nom (annoté).pdf » et ne touche pas à l'original. Tu peux aussi choisir
+« Dans ce fichier » : l'ancienne version va dans la Corbeille. Tout le monde voit tes annotations, avec n'importe quel
+lecteur de PDF, et tu peux les modifier plus tard dans Notes. Un texte avec des signes spéciaux (≤, α, →…) est gardé comme
+une image : une fois le PDF rouvert, on peut le déplacer mais plus le corriger.
+
 Un PDF scanné (des photos de pages) n'a pas de texte : on ne peut ni y chercher, ni le citer.
 
 Tout se passe sur ton ordinateur. Le lecteur est PDF.js, de Mozilla (licence Apache 2.0).

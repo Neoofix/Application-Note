@@ -133,9 +133,9 @@ try {
   let n = await note();
   check(n.length === 2 && /^p .*\d\d:\d\d$/.test(n[0]) && n[1] === "p bonjour toi", "note enregistrée avec la date", n);
   check(await page.evaluate(() => window.__TAURI__.core.invoke("plugin:window|is_minimized", { label: "main" })), "Notes est restée réduite");
-  // Échap et Alt+F4 : le texte est gardé
-  await keys(...HOT); await until(async () => /clair/.test(await front())); await wait(200); await type("suite"); await keys(18, 115); await wait(600);
-  check((await front()) === before && (await page.evaluate(() => [...minis.values()][0]?.visible)) === false, "Alt+F4 : seulement cachée", await front());
+  // le même raccourci la cache, le texte est gardé (Alt+F4 : Windows ne le donne pas à une fenêtre sans barre de titre)
+  await keys(...HOT); await until(async () => /clair/.test(await front())); await wait(200); await type("suite"); await keys(...HOT); await wait(600);
+  check((await front()) === before && (await page.evaluate(() => [...minis.values()][0]?.visible)) === false, "raccourci tapé une 2e fois : cachée", await front());
   await keys(...HOT); await until(async () => /clair/.test(await front())); await wait(200);
   check((await page.evaluate(() => [...minis.values()][0].box.querySelector("textarea").value)) === "suite", "texte retrouvé");
   await keys(ESC); check((await until(async () => (await front()) === before)) >= 0, "Échap : retour au logiciel d'avant");

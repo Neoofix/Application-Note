@@ -3,10 +3,39 @@
   "name": "Enregistrer un cours",
   "version": "1.0.0",
   "author": "Neoofix",
-  "description": "Enregistre le son pendant que tu écris : clique ensuite sur une ligne pour réécouter ce moment.",
+  "description": "Enregistre le son pendant que tu écris : clique ensuite dans la marge d'une ligne pour réécouter ce moment. Tout reste sur ton ordinateur.",
   "main": "extension.js",
   "icon": "icon.svg",
   "engines": {
     "notes": ">=1.10.0"
+  },
+  "contributes": {
+    "settings": [
+      {
+        "id": "avance",
+        "type": "number",
+        "label": "Commencer un peu avant (secondes)",
+        "description": "On écrit toujours après avoir entendu : la réécoute commence un peu avant la ligne.",
+        "default": 5,
+        "min": 0,
+        "max": 30
+      },
+      {
+        "id": "qualite",
+        "type": "choice",
+        "label": "Qualité du son",
+        "options": [
+          {
+            "value": "normale",
+            "label": "Normale (20 Mo par heure)"
+          },
+          {
+            "value": "haute",
+            "label": "Haute (40 Mo par heure)"
+          }
+        ],
+        "default": "normale"
+      }
+    ]
   }
 }
