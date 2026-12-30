@@ -584,7 +584,6 @@ class Annotations {
     l.vue.addEventListener("pointerdown", (e) => this.appui(e));
     l.vue.addEventListener("pointermove", (e) => this.bouge(e));
     for (const f of ["pointerup", "pointercancel"]) l.vue.addEventListener(f, (e) => this.leve(e));
-    l.vue.addEventListener("dblclick", (e) => { const o2 = this.actif && this.outil === "choisir" && this.sous(e); if (o2 && o2.type === "texte") this.ecrire(o2.n, null, o2); });
   }
   get modifie() { return this.objets !== this.sauve || !!this.saisie; }
 
@@ -594,7 +593,7 @@ class Annotations {
     if (!this.l.doc) return;
     if (this.prepare === undefined) {
       const [perm, info] = await Promise.all([this.l.doc.getPermissions().catch(() => null), this.l.doc.getMetadata().catch(() => null)]);
-      this.prepare = !perm || perm.includes(this.l.lib.PermissionFlag.MODIFY_ANNOTATIONS);
+      this.prepare = !perm || [...perm].includes(this.l.lib.PermissionFlag.MODIFY_ANNOTATIONS);
       this.signe = !!(info && info.info && info.info.IsSignaturesPresent);
       // PDF.js laisse de côté, en dessinant, les annotations reprises ici
       Object.defineProperty(this.l.doc.annotationStorage, "modifiedIds", { configurable: true, get: () => ({ ids: new Set(this.origine.keys()), hash: [...this.origine.keys()].join() }) });
@@ -762,7 +761,10 @@ class Annotations {
         this.choix = o ? o.cle : null;
         this.montrer(); this.redessiner();
         if (!o) return;
-        Object.assign(t, { o, base: o });
+        // double-clic (le calque vient d'être redessiné : pas d'évènement dblclick)
+        const vite = this.clic && this.clic.cle === o.cle && e.timeStamp - this.clic.t < 450;
+        this.clic = vite ? null : { cle: o.cle, t: e.timeStamp };
+        Object.assign(t, { o, base: o, double: vite && o.type === "texte" });
       }
     } else if (this.outil === "stylo") t.pts = [...a];
     else if (this.outil === "gomme") t.avant = this.objets;
@@ -800,7 +802,7 @@ class Annotations {
     if (t.vif) t.vif.remove();
     const trait = (pts) => this.ajouter({ type: "trait", n: t.p.n, pts, couleur: this.couleur, ep: TAILLES[this.taille][1] });
     if (t.outil === "stylo") trait([alleger(t.pts)]);
-    else if (t.outil === "formes") { if (t.b && Math.hypot(t.b[0] - t.a[0], t.b[1] - t.a[1]) > 3) trait(FORMES[this.forme].pts(t.a, t.b, TAILLES[this.taille][1])); } else if (t.outil === "gomme") { if (this.objets !== t.avant) { const l = this.objets; this.objets = t.avant; this.poser(l, null); } } else if (t.bouge) { const l = this.objets; this.objets = t.liste; this.poser(l); }
+    else if (t.outil === "formes") { if (t.b && Math.hypot(t.b[0] - t.a[0], t.b[1] - t.a[1]) > 3) trait(FORMES[this.forme].pts(t.a, t.b, TAILLES[this.taille][1])); } else if (t.outil === "gomme") { if (this.objets !== t.avant) { const l = this.objets; this.objets = t.avant; this.poser(l, null); } } else if (t.bouge) { const l = this.objets; this.objets = t.liste; this.poser(l); } else if (t.double) this.ecrire(t.p.n, null, t.o);
   }
   /** Trait en cours : seulement lui est redessiné. */
   apercu() {
@@ -1051,7 +1053,7 @@ function montrerPdf(l) {
 async function quitterPdf(l) {
   if (l.ann.modifie) {
     const page = l.page;
-    if (!await l.ann.quitter()) { montrerPdf(l); l.dimensionner(); l.aller(page); return; }
+    if (!await l.ann.quitter()) { montrerPdf(l); l.dimensionner(); l.aller(page); l.vue.focus({ preventScroll: true }); return; }
   }
   l.fermer();
 }
