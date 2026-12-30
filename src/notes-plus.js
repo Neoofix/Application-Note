@@ -291,8 +291,9 @@ function noteActions(n, fromCard) {
       { icon: "replace", label: "Remplacer", key: "Ctrl+H", disabled: !isActive || !!n.readonly, fn: () => openFind(true) },
     ] : []),
     null,
-    ...(rich ? [{ icon: "upload", label: "Exporter et partager (PDF, Word, Discord…)", fn: () => exportNote(n.id) }] : []),
+    ...(rich ? [{ icon: "upload", label: "Exporter (PDF, Word, Discord…)", fn: () => exportNote(n.id) }] : []),
     { icon: "printer", label: "Imprimer ou PDF", key: fromCard ? "" : "Ctrl+P", fn: () => printNote(n.id) },
+    ...shareItems(n),
     ...(typeof extMenuItems === "function" ? extMenuItems("note", { id: n.id, title: n.title, path: n.path || null, locked: !!n.sealed }) : []),
     ...(n.path ? [{ icon: "folderOpen", label: "Afficher dans l'explorateur", fn: () => invoke("show_in_folder", { path: n.path }).catch((e) => toast(String(e), "error")) }] : []),
     ...(fromCard ? [null, { icon: "trash", label: "Mettre à la corbeille", key: "Suppr", kind: "danger", fn: () => deleteById(n.id) }]

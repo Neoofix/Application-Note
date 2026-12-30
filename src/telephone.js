@@ -2,7 +2,7 @@
 /* ================== Téléphone : QR code, notes et photos dans les deux sens ==================
    Serveur local et page du téléphone : src-tauri/src/telephone.rs, src-tauri/telephone/page.html.
    Ici : le QR code, la fenêtre, la note préparée pour le téléphone et le rangement de ce qui arrive.
-   Donné aux extensions par `notes.phone` (ext-plus.js). */
+   La fenêtre « Partager » qui s'en sert : partage.js ; donné aux extensions par `notes.phone` (ext-plus.js). */
 
 /* ---------- QR code façon Notes ---------- */
 
@@ -230,102 +230,123 @@ listen("phone-received", async (e) => {
   } catch (err) { toast(String((err && err.message) || err), "error"); }
 });
 
-/* ---------- la fenêtre ---------- */
+/* ---------- le QR code et ce qui l'entoure ---------- */
 
 /**
- * Fenêtre avec le QR code : le téléphone n'a accès à rien une fois qu'elle est fermée.
- * `notes` : il peut aussi envoyer des notes et des documents, et l'onglet « Vers le téléphone » apparaît.
- * `send` : note proposée d'entrée au téléphone.
+ * Affiche le QR code dans `host` ; le téléphone n'a accès à rien une fois `stop()` appelé.
+ * `notes` : il peut aussi envoyer des notes et des documents, et prendre la note donnée à `mode(id)`.
+ * `onItem(item, nombre)` : après chaque envoi rangé. Renvoie null si la connexion ne s'ouvre pas.
  */
-async function phoneDialog({ title, text, onReceive, once, notes = false, send = null }) {
-  if (phone.session != null) return 0;
+async function phonePane(host, { notes = false, send = null, onReceive, onItem = null }) {
+  if (phone.session != null) return null;
   phone.session = -1;
-  let ready = null;
-  if (send != null) {
-    try { ready = await phoneNote(send); } catch (e) { phone.session = null; toast(String((e && e.message) || e), "error"); return 0; }
+  let ses, ready = null;
+  try {
+    if (send != null) ready = { id: send, note: await phoneNote(send) };
+    ses = await invoke("phone_start", { notes: !!notes });
+  } catch (e) {
+    phone.session = null;
+    throw e;
   }
-  let ses;
-  try { ses = await invoke("phone_start", { notes: !!notes }); } catch (e) { phone.session = null; toast(String(e), "error"); return 0; }
+  if (!host.isConnected) { phone.session = null; invoke("phone_stop", { session: ses.session }).catch(() => {}); return null; }
   phone.session = ses.session;
-  let count = 0, timer = null, over = false;
   const many = ses.addresses.length > 1;
-  const res = modal({
-    className: "ph-dialog",
-    html: `<h3>${esc(title || "Envoyer depuis ton téléphone")}</h3>${text ? `<p>${esc(text)}</p>` : ""}
-      ${notes ? `<div class="seg ph-seg" role="group" aria-label="Sens"><button type="button" data-v="in">Du téléphone vers l'ordinateur</button><button type="button" data-v="out">De l'ordinateur vers le téléphone</button></div>` : ""}
-      <div class="ph"><div class="ph-qr"></div>
+  host.innerHTML = `<div class="ph"><div class="ph-qr"></div>
       <div class="ph-what"></div>
       ${many ? `<label class="field"><span>Réseau utilisé</span><span class="select boxed"><select class="ph-net">${ses.addresses.map((a, i) => `<option value="${i}">${esc(a.name)} (${esc(a.ip)})</option>`).join("")}</select>${svg("chevron")}</span></label>` : "<span></span>"}
       <p class="ph-state" role="status"></p>
       <div class="ph-got"></div>
       <details class="ph-help"><summary>Ça ne marche pas ?</summary><ul>
         <li>Le téléphone ne lit pas le QR code : <button type="button" class="ph-plain">afficher un QR code simple</button>.</li>
-        <li>La première fois, Windows demande si Notes peut utiliser le réseau : réponds « Autoriser ».</li>
+        <li>La première fois, Windows demande si Notes peut utiliser le réseau : réponds « Autoriser ».</li>
         <li>Au Wi-Fi d'une école ou d'un hôtel, les appareils ne se voient souvent pas entre eux. Active alors le partage de connexion de ton téléphone, connecte l'ordinateur à ce réseau, puis rouvre cette fenêtre.</li>
         <li>Coupe le VPN du téléphone ou de l'ordinateur.</li>
-        ${many ? "<li>Essaie un autre réseau dans la liste.</li>" : ""}</ul></details></div>`,
+        ${many ? "<li>Essaie un autre réseau dans la liste.</li>" : ""}</ul></details></div>`;
+  const $ = (q) => host.querySelector(q), state$ = $(".ph-state"), got = $(".ph-got");
+  let net = 0, plain = false, over = false, turn = 0, count = 0, queue = Promise.resolve();
+  const show = () => { const a = ses.addresses[net]; $(".ph-qr").innerHTML = (plain ? qrPlain : qrArt)(a.qr, a.size); };
+  show();
+  if (many) $(".ph-net").addEventListener("change", (e) => { net = +e.target.value; show(); });
+  $(".ph-plain").addEventListener("click", () => { plain = !plain; show(); $(".ph-plain").textContent = plain ? "revenir au QR code de Notes" : "afficher un QR code simple"; });
+  const scan = "<li>Mets ton téléphone sur le même Wi-Fi que cet ordinateur.</li><li>Ouvre l'appareil photo de l'iPhone (ou d'Android) et vise le QR code.</li>";
+  /** Sens : `out` = id de la note à donner au téléphone, null pour recevoir. */
+  const mode = async (out) => {
+    if (over) return;
+    const me = ++turn;
+    $(".ph-what").innerHTML = out != null
+      ? `<p class="ph-note">Note : <b></b></p><ol>${scan}<li>Touche le lien, puis « Copier la note » ou « Fichier pour l'app Notes ».</li></ol>`
+      : `<ol>${scan}<li>Touche le lien, puis envoie ${notes ? "une photo, un texte, un fichier ou une note entière" : "une photo ou un texte"}.</li></ol>`;
+    if (out == null) { state$.textContent = "En attente du téléphone…"; if (notes) await invoke("phone_offer", { session: ses.session, note: null }).catch(() => {}); return; }
+    state$.textContent = "Préparation de la note…";
+    try {
+      if (!ready || ready.id !== out) ready = { id: out, note: await phoneNote(out) };
+      if (me !== turn) return;
+      $(".ph-note b").textContent = ready.note.title;
+      await invoke("phone_offer", { session: ses.session, note: ready.note });
+      if (me === turn) state$.textContent = "La note est prête : scanne le QR code.";
+    } catch (e) { if (me === turn) { $(".ph-what").innerHTML = ""; state$.textContent = String((e && e.message) || e); } }
+  };
+  mode(send);
+  // une réception à la fois, dans l'ordre
+  phone.got = (item) => {
+    if (item.kind === "got") { state$.textContent = "La note est sur ton téléphone. Suis les étapes affichées dessus."; return null; }
+    return (queue = queue.then(async () => {
+      if (await onReceive(item) === false) return;
+      count++;
+      if (item.kind === "image") { const i = new Image(); i.alt = "Photo reçue"; i.src = URL.createObjectURL(item.file); i.onload = () => URL.revokeObjectURL(i.src); got.append(i); }
+      else { const s = document.createElement("span"); s.textContent = (item.kind === "note" ? item.title : item.text).trim().slice(0, 80); got.append(s); }
+      state$.textContent = `${count} envoi${count > 1 ? "s" : ""} reçu${count > 1 ? "s" : ""}. Tu peux continuer.`;
+      if (onItem) onItem(item, count);
+    }).catch((e) => toast(String((e && e.message) || e), "error")));
+  };
+  const timer = setInterval(async () => {
+    if (await invoke("phone_running", { session: ses.session }).catch(() => true)) return;
+    clearInterval(timer);
+    over = true; turn++;
+    $(".ph-qr").replaceChildren();
+    state$.textContent = "La connexion s'est refermée. Rouvre cette fenêtre pour un nouveau QR code.";
+  }, 5000);
+  return {
+    mode,
+    get count() { return count; },
+    stop() {
+      clearInterval(timer);
+      over = true; turn++;
+      ready = null;
+      if (phone.session !== ses.session) return;
+      phone.got = null;
+      phone.session = null;
+      invoke("phone_stop", { session: ses.session }).catch(() => {});
+    },
+  };
+}
+
+/** Fenêtre avec le seul QR code, pour les extensions (`notes.phone.receive`). La fenêtre de Notes : partage.js. */
+async function phoneDialog({ title, text, onReceive, once, notes = false, send = null }) {
+  if (phone.session != null) return 0;
+  let pane = null, host;
+  const res = modal({
+    className: "ph-dialog",
+    html: `<h3>${esc(title || "Envoyer depuis ton téléphone")}</h3>${text ? `<p>${esc(text)}</p>` : ""}
+      ${notes ? `<div class="seg ph-seg" role="group" aria-label="Sens"><button type="button" data-v="in">Du téléphone vers l'ordinateur</button><button type="button" data-v="out">De l'ordinateur vers le téléphone</button></div>` : ""}
+      <div class="ph-host"></div>`,
     build: (d) => {
-      const $ = (q) => d.querySelector(q);
-      let net = 0, plain = false;
-      const show = () => { const a = ses.addresses[net]; $(".ph-qr").innerHTML = (plain ? qrPlain : qrArt)(a.qr, a.size); };
-      show();
-      if (many) $(".ph-net").addEventListener("change", (e) => { net = +e.target.value; show(); });
-      $(".ph-plain").addEventListener("click", () => { plain = !plain; show(); $(".ph-plain").textContent = plain ? "revenir au QR code de Notes" : "afficher un QR code simple"; });
-      const state$ = $(".ph-state"), got = $(".ph-got");
-      const scan = "<li>Mets ton téléphone sur le même Wi-Fi que cet ordinateur.</li><li>Ouvre l'appareil photo de l'iPhone (ou d'Android) et vise le QR code.</li>";
-      let turn = 0;
-      const mode = async (out) => {
-        const me = ++turn;
-        d.querySelectorAll(".ph-seg button").forEach((b) => { const on = (b.dataset.v === "out") === out; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
-        $(".ph-what").innerHTML = out
-          ? `<p class="ph-note">Note : <b></b></p><ol>${scan}<li>Touche le lien, puis « Copier la note » ou « Fichier pour l'app Notes ».</li></ol>`
-          : `<ol>${scan}<li>Touche le lien, puis envoie ${notes ? "une photo, un texte, un fichier ou une note entière" : "une photo ou un texte"}.</li></ol>`;
-        if (!out) { state$.textContent = "En attente du téléphone…"; if (notes) await invoke("phone_offer", { session: ses.session, note: null }).catch(() => {}); return; }
-        state$.textContent = "Préparation de la note…";
-        try {
-          ready ??= await phoneNote(state.activeId);
-          if (me !== turn) return;
-          $(".ph-note b").textContent = ready.title;
-          await invoke("phone_offer", { session: ses.session, note: ready });
-          if (me === turn) state$.textContent = "La note est prête : scanne le QR code.";
-        } catch (e) { if (me === turn) { $(".ph-what").innerHTML = ""; state$.textContent = String((e && e.message) || e); } }
-      };
+      host = d.querySelector(".ph-host");
+      const mark = (out) => d.querySelectorAll(".ph-seg button").forEach((b) => { const on = (b.dataset.v === "out") === out; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+      mark(send != null);
       d.querySelectorAll(".ph-seg button").forEach((b) => {
-        const none = b.dataset.v === "out" && send == null && (state.activeId == null || !active());
-        b.disabled = none;
-        if (none) b.dataset.tip = "Ouvre d'abord une note";
-        b.addEventListener("click", () => { if (!over) mode(b.dataset.v === "out"); });
+        const out = b.dataset.v === "out", id = () => send ?? state.activeId;
+        b.disabled = out && (id() == null || (send == null && !active()));
+        if (b.disabled) b.dataset.tip = "Ouvre d'abord une note";
+        b.addEventListener("click", () => { if (pane) { mark(out); pane.mode(out ? id() : null); } });
       });
-      mode(send != null);
-      // une réception à la fois, dans l'ordre
-      let queue = Promise.resolve();
-      phone.got = (item) => {
-        if (item.kind === "got") { state$.textContent = "La note est sur ton téléphone. Suis les étapes affichées dessus."; return null; }
-        return (queue = queue.then(async () => {
-          const ok = await onReceive(item);
-          if (ok === false) return;
-          count++;
-          if (item.kind === "image") { const i = new Image(); i.alt = "Photo reçue"; i.src = URL.createObjectURL(item.file); i.onload = () => URL.revokeObjectURL(i.src); got.append(i); }
-          else { const s = document.createElement("span"); s.textContent = (item.kind === "note" ? item.title : item.text).trim().slice(0, 80); got.append(s); }
-          state$.textContent = `${count} envoi${count > 1 ? "s" : ""} reçu${count > 1 ? "s" : ""}. Tu peux continuer.`;
-          if (once) setTimeout(() => $(".d-actions .btn")?.click(), 500);
-        }).catch((e) => toast(String((e && e.message) || e), "error")));
-      };
-      timer = setInterval(async () => {
-        if (await invoke("phone_running", { session: ses.session }).catch(() => true)) return;
-        clearInterval(timer);
-        over = true; turn++;
-        $(".ph-qr").replaceChildren();
-        state$.textContent = "La connexion s'est refermée. Rouvre cette fenêtre pour un nouveau QR code.";
-      }, 5000);
     },
     actions: [{ label: "Terminer", kind: "primary", value: true, primary: true }],
   });
-  try { await res; } finally {
-    clearInterval(timer);
-    phone.got = null;
-    phone.session = null;
-    invoke("phone_stop", { session: ses.session }).catch(() => {});
-  }
-  return count;
+  const close = () => host.closest(".dialog")?.querySelector(".d-actions .btn")?.click();
+  try { pane = await phonePane(host, { notes, send, onReceive, onItem: () => { if (once) setTimeout(close, 500); } }); } catch (e) { toast(String((e && e.message) || e), "error"); close(); }
+  await res;
+  if (!pane) return 0;
+  pane.stop();
+  return pane.count;
 }

@@ -808,6 +808,7 @@ function treeMenu(x, y, row) {
     const versions = [...historyTreeItems(path, isDir), ...gitTreeItems(path, isDir)];
     if (versions.length) items.push(null, ...versions);
     const more = typeof extMenuItems === "function" ? extMenuItems("tree", { path, dir: isDir, name: fileName(path), ext: isDir ? "" : extOf(path) }) : [];
+    if (shareable(path, isDir)) more.unshift({ icon: "share", label: "Partager…", fn: () => sharePath(path) });
     if (more.length) items.push(null, ...more.map((m) => [m.icon, m.label, m.fn]));
     items.push(null,
       ...(!isDir ? [["external", "Ouvrir avec Windows", () => invoke("open_external", { path }).catch((e) => toast(String(e), "error"))]] : []),

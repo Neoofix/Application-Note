@@ -496,6 +496,9 @@ pub fn read(input: Input, lang: Option<&str>) -> Result<Text, Problem> {
 }
 
 #[cfg(windows)]
+pub use imp::clipboard_text;
+
+#[cfg(windows)]
 mod imp {
     use std::sync::Mutex;
 
@@ -682,20 +685,33 @@ mod imp {
         }
     }
 
-    /// Image du presse-papiers (fichier PNG ou BMP complet). Tout se fait dans le fil appelant.
-    pub fn clipboard() -> Result<Option<Vec<u8>>, Problem> {
-        const CF_DIB: u32 = 8;
-        // une autre application peut l'avoir ouvert un instant
-        let mut tries = 0;
-        // SAFETY : pas de fenêtre propriétaire ; fermé par `Opened`
-        while unsafe { OpenClipboard(None) }.is_err() {
-            tries += 1;
-            if tries >= 10 {
-                return Err(problem("clipboard", "Le presse-papiers est occupé par une autre application : réessaie.", None));
+    /// Ouvre le presse-papiers ; une autre application peut l'avoir ouvert un instant.
+    fn open_clipboard() -> Option<Opened> {
+        for _ in 0..10 {
+            // SAFETY : pas de fenêtre propriétaire ; fermé par `Opened`
+            if unsafe { OpenClipboard(None) }.is_ok() {
+                return Some(Opened);
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        let _opened = Opened;
+        None
+    }
+
+    /// Texte du presse-papiers (lien de partage).
+    pub fn clipboard_text() -> Option<String> {
+        const CF_UNICODETEXT: u32 = 13;
+        let _opened = open_clipboard()?;
+        let bytes = clipboard_bytes(CF_UNICODETEXT)?;
+        let wide: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).take(20_000).collect();
+        Some(String::from_utf16_lossy(&wide))
+    }
+
+    /// Image du presse-papiers (fichier PNG ou BMP complet). Tout se fait dans le fil appelant.
+    pub fn clipboard() -> Result<Option<Vec<u8>>, Problem> {
+        const CF_DIB: u32 = 8;
+        let Some(_opened) = open_clipboard() else {
+            return Err(problem("clipboard", "Le presse-papiers est occupé par une autre application : réessaie.", None));
+        };
         // SAFETY : chaîne constante terminée par un zéro
         let png = unsafe { RegisterClipboardFormatW(w!("PNG")) };
         if let Some(b) = Some(png).filter(|f| *f != 0).and_then(clipboard_bytes).filter(|b| b.starts_with(b"\x89PNG")) {

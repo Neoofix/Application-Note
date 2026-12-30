@@ -242,7 +242,7 @@ function tabsMenu(id, at) {
     { label: "Copier le chemin", icon: "copy", fn: () => navigator.clipboard.writeText(n.path).then(() => toast("Chemin copié", "ok")).catch(() => toast("Impossible de copier.", "error")) },
     { label: "Afficher dans le dossier", icon: "folderOpen", fn: () => invoke("show_in_folder", { path: n.path }).catch((e) => toast(String(e), "error")) });
   if (n && typeof extMenuItems === "function") {
-    const more = extMenuItems("tab", { id, title: n.title, path: n.path || null, locked: !!n.sealed });
+    const more = [...shareItems(n), ...extMenuItems("tab", { id, title: n.title, path: n.path || null, locked: !!n.sealed })];
     if (more.length) items.push(null, ...more);
   }
   openMenu(items, at, "left");

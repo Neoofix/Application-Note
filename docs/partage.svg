@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 620" width="100%" height="100%" lang="fr" role="document" aria-label="Quelqu'un partage une note avec toi">
+  <title>Une note partagée</title>
+  <!-- Page ouverte par un lien de partage de Notes : pas de script, rien n'est envoyé. La clé du lien reste dans l'adresse, après le #. -->
+  <style>
+    svg { background: #f6f3ea; }
+    .carte { fill: #fffdf7; stroke: #e2dccb; }
+    text { font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; fill: #24211a; font-size: 16px; }
+    .titre { font-size: 25px; font-weight: 700; }
+    .petit { font-size: 14px; fill: #6b6555; }
+    .num { font-weight: 700; text-anchor: middle; fill: #1d1b16; }
+    .rond, .bouton { fill: #ffcf3f; }
+    .fort { font-weight: 600; }
+    .surbouton { font-weight: 700; text-anchor: middle; fill: #1d1b16; }
+    a:hover .bouton, a:focus .bouton { fill: #ffdb6b; }
+    @media (prefers-color-scheme: dark) {
+      svg { background: #141416; }
+      .carte { fill: #1c1c1f; stroke: #2e2e33; }
+      text { fill: #ececf0; }
+      .petit { fill: #a3a3ad; }
+      .num, .surbouton { fill: #1d1b16; }
+    }
+  </style>
+  <rect class="carte" x="20" y="20" width="480" height="580" rx="22"/>
+  <g transform="translate(52 56)">
+    <rect class="rond" width="40" height="46" rx="8"/>
+    <path d="M10 14h20M10 23h20M10 32h12" stroke="#1d1b16" stroke-width="3.4" stroke-linecap="round"/>
+  </g>
+  <text class="titre" x="108" y="76">Quelqu'un partage</text>
+  <text class="titre" x="108" y="106">une note avec toi</text>
+  <text x="52" y="152">Elle s'ouvre avec Notes, une application gratuite</text>
+  <text x="52" y="175">pour ordinateur (Windows, Mac, Linux).</text>
+
+  <circle class="rond" cx="66" cy="222" r="14"/><text class="num" x="66" y="228">1</text>
+  <text class="fort" x="94" y="228">Installe Notes, si tu ne l'as pas</text>
+  <a href="https://github.com/Neoofix/Application-Note/releases/latest">
+    <rect class="bouton" x="94" y="244" width="240" height="44" rx="12"/>
+    <text class="surbouton" x="214" y="272">Télécharger Notes</text>
+  </a>
+
+  <circle class="rond" cx="66" cy="332" r="14"/><text class="num" x="66" y="338">2</text>
+  <text class="fort" x="94" y="338">Copie l'adresse de cette page</text>
+  <text class="petit" x="94" y="360">Tout en haut du navigateur : clique dessus, Ctrl + C.</text>
+
+  <circle class="rond" cx="66" cy="404" r="14"/><text class="num" x="66" y="410">3</text>
+  <text class="fort" x="94" y="410">Dans Notes, appuie sur Ctrl + Alt + U</text>
+  <text class="petit" x="94" y="432">Choisis « Un lien », colle l'adresse, puis « Ouvrir ».</text>
+
+  <path d="M52 470h416" stroke="#8885" stroke-width="1"/>
+  <text class="petit" x="52" y="500">La personne qui partage doit avoir Notes ouvert.</text>
+  <text class="petit" x="52" y="522">La note passe d'un ordinateur à l'autre, chiffrée :</text>
+  <text class="petit" x="52" y="544">cette page ne la voit pas.</text>
+  <a href="https://github.com/Neoofix/Application-Note/blob/main/docs/partage.md"><text class="petit" x="52" y="574" text-decoration="underline">En savoir plus</text></a>
+</svg>
