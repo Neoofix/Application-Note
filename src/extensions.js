@@ -1750,6 +1750,7 @@ function extSettingRow(e, s) {
   if (s.type === "boolean") ctl = `<button class="switch ext-sw${v ? " on" : ""}" role="switch" aria-checked="${!!v}" data-set="${esc(s.id)}"><span class="knob"></span></button>`;
   else if (s.type === "choice") ctl = `<label class="select boxed"><select data-set="${esc(s.id)}">${s.options.map((o) => `<option value="${esc(o.value)}"${o.value === v ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select>${svg("chevron")}</label>`;
   else if (s.type === "number") ctl = `<input class="ext-input num" type="number" data-set="${esc(s.id)}" value="${esc(v)}"${s.min != null ? ` min="${s.min}"` : ""}${s.max != null ? ` max="${s.max}"` : ""}${s.step != null ? ` step="${s.step}"` : ""}>`;
+  else if (s.type === "hotkey") ctl = hkControl(e, s); // mini.js
   else ctl = `<input class="ext-input" type="text" data-set="${esc(s.id)}" value="${esc(v)}" placeholder="${esc(s.placeholder || "")}" spellcheck="false" autocomplete="off">`;
   return `<div class="s-row">${lab}${ctl}</div>`;
 }

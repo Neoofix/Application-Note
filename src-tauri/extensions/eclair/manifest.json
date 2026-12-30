@@ -3,10 +3,16 @@
   "name": "Note éclair",
   "version": "1.0.0",
   "author": "Neoofix",
-  "description": "Un raccourci ouvre une petite fenêtre par-dessus n'importe quel logiciel : écris, Entrée, c'est noté.",
+  "description": "Un raccourci (Alt+Maj+N) ouvre une petite fenêtre par-dessus n'importe quel logiciel : écris, Entrée, c'est noté.",
   "main": "extension.js",
   "icon": "icon.svg",
-  "engines": {
-    "notes": ">=1.10.0"
+  "engines": { "notes": ">=1.10.0" },
+  "contributes": {
+    "settings": [
+      { "id": "raccourci", "type": "hotkey", "label": "Raccourci, dans tout l'ordinateur", "description": "Marche tant que Notes est ouverte, même réduite.", "default": "alt+shift+n" },
+      { "id": "ou", "type": "choice", "label": "Où vont tes notes éclair", "description": "Se change aussi dans la petite fenêtre. La note du jour demande l'extension « Note du jour et modèles ».", "default": "eclair",
+        "options": [{ "value": "eclair", "label": "Dans « Notes éclair »" }, { "value": "nouvelle", "label": "Une nouvelle note" }, { "value": "jour", "label": "La note du jour" }] },
+      { "id": "heure", "type": "boolean", "label": "Écrire la date et l'heure", "description": "Au-dessus de chaque note éclair.", "default": true }
+    ]
   }
 }

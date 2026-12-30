@@ -73,6 +73,9 @@ pub fn screens(w: &WebviewWindow) -> Vec<(i32, i32, u32, u32)> {
 
 /// `window.open` dans la fenêtre principale.
 pub fn on_new_window(app: &AppHandle, url: Url, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
+    if let Some(ask) = crate::mini::parse(&url) {
+        return crate::mini::open(app, &ask, features).map_or(NewWindowResponse::Deny, |window| NewWindowResponse::Create { window });
+    }
     let Some(ask) = parse(&url) else {
         if url.scheme() == "https" || url.scheme() == "http" {
             let _ = crate::windows::open_url(url.as_str());
@@ -88,13 +91,9 @@ pub fn on_new_window(app: &AppHandle, url: Url, features: NewWindowFeatures) -> 
     }
 }
 
-fn open(app: &AppHandle, ask: &Ask, features: NewWindowFeatures) -> tauri::Result<WebviewWindow> {
-    let label = format!("{PREFIX}{}", ask.zone);
-    let main = app.get_webview_window("main").ok_or(tauri::Error::WindowNotFound)?;
-    if app.get_webview_window(&label).is_some() {
-        return Err(tauri::Error::WindowLabelAlreadyExists(label));
-    }
-    let b = WebviewWindowBuilder::new(app, &label, WebviewUrl::External("about:blank".parse().expect("adresse fixe")))
+/// Fenêtre vide et cachée, sans barre de titre, remplie par la page principale (aussi `mini.rs`).
+pub fn blank<'a>(app: &'a AppHandle, label: &str, features: NewWindowFeatures) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::External("about:blank".parse().expect("adresse fixe")))
         .window_features(features)
         // rien d'autre ne s'affiche jamais dans cette fenêtre
         .on_navigation(|u| u.scheme() == "about")
@@ -104,12 +103,17 @@ fn open(app: &AppHandle, ask: &Ask, features: NewWindowFeatures) -> tauri::Resul
             }
             NewWindowResponse::Deny
         })
-        .title(ask.title)
-        .inner_size(ask.size.0, ask.size.1)
-        .min_inner_size(180.0, 100.0)
         .decorations(false)
-        .resizable(true)
-        .visible(false);
+        .visible(false)
+}
+
+fn open(app: &AppHandle, ask: &Ask, features: NewWindowFeatures) -> tauri::Result<WebviewWindow> {
+    let label = format!("{PREFIX}{}", ask.zone);
+    let main = app.get_webview_window("main").ok_or(tauri::Error::WindowNotFound)?;
+    if app.get_webview_window(&label).is_some() {
+        return Err(tauri::Error::WindowLabelAlreadyExists(label));
+    }
+    let b = blank(app, &label, features).title(ask.title).inner_size(ask.size.0, ask.size.1).min_inner_size(180.0, 100.0).resizable(true);
     // reste devant Notes et se réduit avec elle
     #[cfg(windows)]
     let b = b.owner(&main)?;
@@ -125,8 +129,12 @@ fn open(app: &AppHandle, ask: &Ask, features: NewWindowFeatures) -> tauri::Resul
     if let Some((x, y)) = at {
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
-    let _ = w.set_zoom(*ZOOM.lock().unwrap_or_else(|e| e.into_inner()));
+    let _ = w.set_zoom(zoom());
     Ok(w)
+}
+
+pub fn zoom() -> f64 {
+    *ZOOM.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Même zoom partout (`ui_zoom`).
@@ -142,6 +150,7 @@ pub fn show_all(app: &AppHandle, visible: bool) {
 
 pub fn close_all(app: &AppHandle) {
     windows(app).for_each(|w| drop(w.destroy()));
+    crate::mini::close_all(app);
 }
 
 /// Place d'une fenêtre, retenue par l'interface (`zone-place`).
@@ -177,7 +186,9 @@ fn tell_place(window: &tauri::Window, zone: &'static str) {
 }
 
 fn find(app: &AppHandle, zone: &str) -> Result<WebviewWindow, String> {
-    app.get_webview_window(&format!("{PREFIX}{zone}")).filter(|w| zone_of(w.label()).is_some()).ok_or_else(|| "Cette fenêtre est fermée.".to_string())
+    // `zone_drag` déplace aussi une petite fenêtre (`mini.rs`)
+    let label = if crate::mini::is_mini(zone) { zone.to_string() } else { format!("{PREFIX}{zone}") };
+    app.get_webview_window(&label).filter(|w| zone_of(w.label()).is_some() || crate::mini::is_mini(w.label())).ok_or_else(|| "Cette fenêtre est fermée.".to_string())
 }
 
 /// Les vraies fenêtres sont-elles possibles ? Pas sous Wayland, qui ne laisse ni placer une fenêtre

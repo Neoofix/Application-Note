@@ -162,6 +162,19 @@ function winCheck(r) {
   if (!doc) { r.gone?.(); return; }
   if (doc !== r.doc && doc.body) winFill(r);
 }
+/** Document de la fenêtre qu'on vient d'ouvrir, ou null. La page vide peut être rechargée une fois au départ : on attend qu'elle ne change plus. */
+async function winReady(win) {
+  const t0 = performance.now();
+  let doc = null, since = 0;
+  while (performance.now() - t0 < 4000) {
+    let d = null;
+    try { d = win.closed ? null : win.document; if (d && !(d.body && d.readyState === "complete")) d = null; } catch { /* pas accessible */ }
+    if (d !== doc) { doc = d; since = performance.now(); }
+    if (doc && performance.now() - since > 120) break;
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+  return doc;
+}
 let winTimer = 0;
 
 /**
@@ -177,16 +190,7 @@ async function winOpen(zone, node, geo, gone, focus = true) {
   if (!win) return false;
   const r = { zone, node, win, doc: null, mark: document.createComment(zone), gone };
   wins.open.set(zone, r);
-  // la page vide peut être rechargée une fois au départ : on attend qu'elle ne change plus
-  const t0 = performance.now();
-  let doc = null, since = 0;
-  while (performance.now() - t0 < 4000) {
-    let d = null;
-    try { d = win.closed ? null : win.document; if (d && !(d.body && d.readyState === "complete")) d = null; } catch { /* pas accessible */ }
-    if (d !== doc) { doc = d; since = performance.now(); }
-    if (doc && performance.now() - since > 120) break;
-    await new Promise((ok) => setTimeout(ok, 20));
-  }
+  const doc = await winReady(win);
   if (wins.open.get(zone) !== r) { try { win.close(); } catch { /* déjà fermée */ } return true; } // rangée entre-temps
   if (!doc) { wins.open.delete(zone); try { win.close(); } catch { /* ignoré */ } winInvoke("zone_close", { zone }); return false; }
   node.before(r.mark);

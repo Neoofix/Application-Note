@@ -8,6 +8,8 @@
    notes.share    ce qu'une extension met à disposition des autres
    notes.views    vue à la place de l'éditeur, avec son onglet (comme le tableau des tâches)
    notes.tasks    tâches des notes et du projet ouvert ; notes.reminders : rappels des notes
+   notes.mini     petite fenêtre au premier plan, même si Notes est réduite (mini.js)
+   notes.hotkeys  raccourcis qui marchent dans tout l'ordinateur (mini.js)
    notes.sandbox  matières, outils et effets du bac à sable (sable.js)
    notes.lib      bibliothèques livrées avec Notes (src/vendor), chargées à la demande
    Guide : src-tauri/extensions/GUIDE.md. */
@@ -276,6 +278,8 @@ function extPlusApi(rt, alive, api) {
     get: (id) => extShared.get(String(id)) || null,
   });
 
+  api.mini = miniApi(rt, alive); // mini.js
+  api.hotkeys = hotkeysApi(rt, alive);
   api.sandbox = bacApi(rt, alive); // bac à sable (sable.js)
 
   api.lib = (name) => {

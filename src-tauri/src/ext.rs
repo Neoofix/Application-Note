@@ -231,7 +231,7 @@ const ZIP_MAX_TOTAL: u64 = 96 * 1024 * 1024;
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Setting {
     pub id: String,
-    /// "boolean" (case à cocher), "string" (texte), "number" (nombre) ou "choice" (liste).
+    /// "boolean" (case à cocher), "string" (texte), "number" (nombre), "choice" (liste) ou "hotkey" (raccourci partout).
     #[serde(rename = "type")]
     pub kind: String,
     pub label: String,
@@ -481,7 +481,7 @@ fn parse_setting(i: usize, v: &Value, seen: &mut Vec<String>) -> Result<Setting,
             Value::Bool(_) => {}
             _ => return Err(at("« default » doit être true ou false.".into())),
         },
-        "string" => match &s.default {
+        "string" | "hotkey" => match &s.default {
             Value::Null => s.default = Value::String(String::new()),
             Value::String(_) => {}
             _ => return Err(at("« default » doit être du texte.".into())),
@@ -534,8 +534,8 @@ fn parse_setting(i: usize, v: &Value, seen: &mut Vec<String>) -> Result<Setting,
                 _ => return Err(at("« default » doit être une des « options ».".into())),
             }
         }
-        "" => return Err(at("« type » manque (boolean, string, number ou choice).".into())),
-        k => return Err(at(format!("type inconnu « {k} » (boolean, string, number ou choice)."))),
+        "" => return Err(at("« type » manque (boolean, string, number, choice ou hotkey).".into())),
+        k => return Err(at(format!("type inconnu « {k} » (boolean, string, number, choice ou hotkey)."))),
     }
     Ok(s)
 }
@@ -1290,6 +1290,9 @@ mod tests {
         assert_eq!(m.settings[3].options[0], Choice { value: "clair".into(), label: "clair".into() });
         let bad = |s: &str| ok(&format!(r#"{{"id":"a.b","name":"A","version":"1","contributes":{{"settings":[{s}]}}}}"#)).unwrap_err();
         assert!(bad(r#"{"id":"x","type":"bool","label":"X"}"#).contains("type inconnu"));
+        // le raccourci de « Note éclair » : réglage lu, combinaison possible
+        let eclair = parse_manifest(include_str!("../extensions/eclair/manifest.json")).unwrap();
+        assert_eq!((eclair.settings[0].kind.as_str(), eclair.settings[0].default.as_str()), ("hotkey", Some("alt+shift+n")));
         assert!(bad(r#"{"id":"x","type":"boolean"}"#).contains("label"));
         assert!(bad(r#"{"id":"x","type":"number","label":"X","default":200,"max":90}"#).contains("max"));
         assert!(bad(r#"{"id":"x","type":"choice","label":"X"}"#).contains("options"));

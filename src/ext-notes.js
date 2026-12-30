@@ -139,15 +139,59 @@ async function extInsertBlocks(blocks) {
   extTyping();
 }
 
+/** Note où l'on peut écrire sans l'ouvrir : ni verrouillée, ni en lecture seule, ni fichier de code ou document Office. */
+const extCanAppend = (n) => !!n && !n.sealed && !n.readonly && !isPlainNote(n) && !officeKind(n);
+const extBlank = (b) => !!b && b.kind === "p" && !b.src && !(b.runs || []).some((r) => r.text.replace(/\u200b/g, "").trim());
+/** Ajoute des blocs à la fin d'une note, après une ligne vide, qu'elle soit affichée ou non. */
+async function extAppend(n, blocks) {
+  if (state.activeId === n.id) {
+    // affichée : dans l'éditeur, là où est la vraie version
+    const fit = fitBlocks(blocks, isMdNote(n)), old = domToBlocks(el.editor);
+    if (old.every(extBlank)) el.editor.replaceChildren(blocksToDom(fit));
+    else {
+      if (!extBlank(old[old.length - 1])) el.editor.append(emptyLine());
+      el.editor.append(blocksToDom(fit));
+    }
+    checkEmpty();
+    markDirty();
+    extTyping();
+    await flush();
+    return;
+  }
+  const cur = await invoke("get_note", { id: n.id });
+  if (!extCanAppend(cur)) throw new Error("notes.append : on ne peut pas écrire dans cette note.");
+  const all = cur.blocks || [];
+  while (all.length && extBlank(all[all.length - 1])) all.pop();
+  cur.blocks = [...all, ...(all.length ? [{ kind: "p", align: "left", runs: [] }] : []), ...fitBlocks(blocks, isMdNote(cur))];
+  const res = await invoke("update_note", { id: cur.id, title: cur.title, blocks: cur.blocks });
+  cur.path = res.path;
+  cur.updated = Date.now();
+  upsert(cur);
+  updateCard(cur.id);
+  resortIfNeeded();
+  // ouverte pendant ce temps : l'éditeur montrerait encore l'ancien texte
+  if (state.activeId === cur.id && !state.dirty) renderNote(cur, false);
+  emitExt("save", { id: cur.id, title: cur.title, path: cur.path || null });
+}
+
 /** `notes.notes` pour une extension. */
 function extNotesApi(rt, alive) {
-  const out = (n) => ({ id: n.id, title: n.title, path: n.path || null, markdown: isMdNote(n), locked: !!n.sealed, project: inAnyProject(n), updated: n.updated || 0 });
+  const out = (n) => ({ id: n.id, title: n.title, path: n.path || null, markdown: isMdNote(n), locked: !!n.sealed, writable: extCanAppend(n), project: inAnyProject(n), updated: n.updated || 0 });
   const format = (f) => {
     if (f === "md" || f === "markdown") return true;
     if (f === "txt") return false;
     throw new Error("Format inconnu : « md » ou « txt ».");
   };
   const known = () => active() && !el.sheet.hidden;
+  async function appendHere(blocks) {
+    const n = active();
+    if (!known() || !alive()) throw new Error("Ouvre d'abord une note.");
+    if (n.readonly) throw new Error("Cette note est en lecture seule.");
+    if (isPlainNote(n)) throw new Error("notes.append : pas dans un fichier de code.");
+    noteToFront();
+    if (el.editor.lastElementChild) placeCaret(el.editor.lastElementChild, true);
+    await extInsertBlocks(blocks);
+  }
   return Object.freeze({
     /** Place du curseur après l'insertion : à mettre dans le texte d'un bloc. */
     CARET: EXT_CARET,
@@ -167,7 +211,7 @@ function extNotesApi(rt, alive) {
       if (t && alive()) setTimeout(() => gsReveal([t]), 60);
     },
     /** Nouvelle note de Notes (hors projet) : aucun fichier n'est créé avant « Enregistrer ». */
-    async create({ title = "", blocks = [], markdown = null, focus = true } = {}) {
+    async create({ title = "", blocks = [], markdown = null, focus = true, open = true } = {}) {
       if (!alive()) return null;
       const clean = extCleanBlocks(extClone(blocks));
       await flush();
@@ -178,6 +222,7 @@ function extNotesApi(rt, alive) {
       n.blocks = fitBlocks(clean, isMdNote(n));
       await invoke("update_note", { id: n.id, title: n.title, blocks: n.blocks });
       upsert(n);
+      if (!open) { renderList(); markActiveCard(); if (!active()) renderEmptyState(); return out(n); }
       if (state.settings.tab !== "notes") setTab("notes");
       el.search.value = "";
       renderList();
@@ -186,7 +231,7 @@ function extNotesApi(rt, alive) {
       return out(n);
     },
     /** Nouveau fichier .md ou .txt (refusé s'il existe déjà), ouvert dans Notes. */
-    async createFile(path, { blocks = [], eol = "crlf", focus = true } = {}) {
+    async createFile(path, { blocks = [], eol = "crlf", focus = true, open = true } = {}) {
       path = String(path || "");
       const ext = extOf(path);
       if (ext !== "md" && ext !== "txt") throw new Error("notes.createFile : un fichier .md ou .txt.");
@@ -199,6 +244,10 @@ function extNotesApi(rt, alive) {
       if (eol === "lf") text = text.replace(/\r\n/g, "\n");
       await flush();
       await invoke("fs_write_text", { path, text });
+      if (!open) {
+        if (inProject({ path })) { await refreshTree(); loadGraph(); }
+        return null;
+      }
       const n = await invoke("open_path_cmd", { path });
       if (inProject(n) && state.settings.tab !== "projet") setTab("projet");
       if (state.settings.project) { proj.revealed = ""; await loadTree(); }
@@ -206,6 +255,27 @@ function extNotesApi(rt, alive) {
       if (inProject(n)) loadGraph();
       if (focus) { if (caret) extPlaceCaret(caret); else el.editor.focus({ preventScroll: true }); }
       return out(n);
+    },
+    /** Ajoute des blocs à la fin d'une note, sans l'ouvrir : son numéro, ou le chemin d'un fichier .md / .txt.
+        `append(blocs)` : à la fin de la note ouverte, annulable par Ctrl+Z. */
+    async append(target, blocks) {
+      if (Array.isArray(target)) return appendHere(target);
+      if (!alive()) return;
+      const clean = extCleanBlocks(extClone(blocks));
+      extTakeCaret(clean);
+      const file = typeof target === "string", path = file && normPath(target);
+      const n = state.notes.find((x) => (file ? x.path && normPath(x.path) === path : x.id === target));
+      if (n) {
+        if (!extCanAppend(n)) throw new Error("notes.append : on ne peut pas écrire dans cette note.");
+        return void (await extAppend(n, clean));
+      }
+      const ext = file ? extOf(target) : "";
+      if (ext !== "md" && ext !== "txt") throw new Error("notes.append : note introuvable.");
+      // fichier que Notes ne connaît pas encore : son texte n'est pas réécrit, seulement prolongé
+      const text = await invoke("fs_read_text", { path: target }), lf = /(^|[^\r])\n/.test(text), end = lf ? "\n" : "\r\n";
+      const more = (await invoke("blocks_to_text", { blocks: fitBlocks(clean, ext === "md"), md: ext === "md" })).replace(/\r?\n/g, end);
+      const base = text.replace(/\s+$/, "");
+      await invoke("fs_write_text", { path: target, text: (base ? base + end + end : "") + more });
     },
     /** Blocs de la note ouverte, ou de la sélection (null : fichier de code, rien de sélectionné). Refusé pour une note verrouillée. */
     blocks({ selection = false } = {}) {
@@ -219,16 +289,6 @@ function extNotesApi(rt, alive) {
       const n = active();
       if (!known() || !alive()) throw new Error("Ouvre d'abord une note.");
       if (n.readonly) throw new Error("Cette note est en lecture seule.");
-      await extInsertBlocks(blocks);
-    },
-    /** Ajoute des blocs à la fin de la note ouverte (annulable par Ctrl+Z). */
-    async append(blocks) {
-      const n = active();
-      if (!known() || !alive()) throw new Error("Ouvre d'abord une note.");
-      if (n.readonly) throw new Error("Cette note est en lecture seule.");
-      if (isPlainNote(n)) throw new Error("notes.append : pas dans un fichier de code.");
-      noteToFront();
-      if (el.editor.lastElementChild) placeCaret(el.editor.lastElementChild, true);
       await extInsertBlocks(blocks);
     },
     /** Texte Markdown (« md ») ou texte de Notes avec ses marqueurs (« txt ») -> blocs. */

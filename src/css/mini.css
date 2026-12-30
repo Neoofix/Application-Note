@@ -1,0 +1,18 @@
+/* Petites fenêtres et raccourcis partout des extensions (mini.js). */
+.mini-win {
+  position: fixed; inset: 0 auto 0 0; display: flex; flex-direction: column; overflow: hidden; cursor: grab;
+  border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-family: var(--font);
+}
+.mini-win:active { cursor: grabbing; }
+.mini-win :is(textarea, input) { cursor: text; }
+.mini-win :is(button, select, label, a) { cursor: pointer; }
+/* fenêtre transparente (extension) : une petite fenêtre reste opaque */
+html.notes-translucide .mini-win {
+  --surface: var(--o-surface); --surface-2: var(--o-surface-2); --surface-3: var(--o-surface-3);
+}
+
+/* réglage « raccourci partout » */
+.hk-ctl { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: 0 1 auto; max-width: 270px; }
+.hk-ctl .pk-key { border-color: var(--line-2); }
+.hk-msg { color: var(--muted); font-size: 12px; text-align: right; }
+.hk-msg.err { color: var(--danger); }

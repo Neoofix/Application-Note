@@ -6,7 +6,7 @@
   "description": "Une note par jour en un clic (Ctrl+Alt+J), dans ton projet, ton coffre Obsidian ou Notes, et des modèles de note prêts à remplir : réunion, cours, recette, liste de courses… et les tiens, avec la date, l'heure ou des questions remplies toutes seules.",
   "main": "extension.js",
   "icon": "icon.svg",
-  "engines": { "notes": ">=1.7.0" },
+  "engines": { "notes": ">=1.10.0" },
   "contributes": {
     "settings": [
       { "id": "demarrage", "type": "boolean", "label": "Ouvrir la note du jour au démarrage", "description": "À chaque lancement de Notes (sauf si tu ouvres un fichier).", "default": false },

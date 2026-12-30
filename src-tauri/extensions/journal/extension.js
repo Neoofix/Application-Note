@@ -378,12 +378,13 @@ function questionsDe(titre, blocs) {
   for (const t of textes) for (const m of t.matchAll(VAR)) { const k = m[1].match(/^question\s*:\s*(.+)$/i); if (k) q.add(k[1].trim()); }
   return [...q];
 }
-/** Remplit un modèle (questions posées). Renvoie { titre, blocs }, ou null si on annule. */
-async function remplir(t, { date = aujourdhui(), titre = null, dateIso = false } = {}) {
+/** Remplit un modèle (questions posées, sauf avec `demander: false` : elles restent entre crochets). Renvoie { titre, blocs }, ou null si on annule. */
+async function remplir(t, { date = aujourdhui(), titre = null, dateIso = false, demander = true } = {}) {
   const blocs = await blocsDe(t);
   const c = { date, maintenant: new Date(), titre, dateIso, reponses: {} };
   const questions = questionsDe(titre == null ? t.titre : "", blocs);
-  if (questions.length) {
+  if (!demander) c.reponses = null;
+  else if (questions.length) {
     const r = await notes.ui.ask({ title: t.nom, text: "Tu peux laisser une case vide.", fields: questions.map((q) => ({ id: q, label: q })) });
     if (!r) return null;
     c.reponses = r;
@@ -436,6 +437,24 @@ const ouvrirJour = (d) => faire(async () => {
   }
   dessinerPanneau();
 });
+/** Pour les autres extensions (« Note éclair ») : ajoute des blocs à la note d'aujourd'hui, sans l'ouvrir. Créée avec ton modèle s'il le faut. */
+async function ajouterAujourdhui(blocs) {
+  const d = aujourdhui(), l = await lieu(), vide = { kind: "p", align: "left", runs: [] };
+  const avec = async (titre) => {
+    const r = await remplir(await modeleDuJour(l), { date: d, titre, dateIso: !!l.obsidian, demander: false });
+    return r.blocs.length ? [...r.blocs, vide, ...blocs] : blocs;
+  };
+  if (!l.racine) {
+    const deja = noteDuJour(d);
+    if (deja) await notes.notes.append(deja.id, blocs);
+    else await notes.notes.create({ title: titreJour(d), blocks: await avec(titreJour(d)), open: false });
+  } else {
+    const f = l.fichier(d);
+    if (await notes.fs.exists(f)) await notes.notes.append(f, blocs);
+    else await notes.notes.createFile(f, { blocks: await avec(f.split(/[\\/]/).pop().replace(/\.[^.]+$/, "")), eol: l.lf ? "lf" : "crlf", open: false });
+  }
+  dessinerPanneau();
+}
 /** Note du jour existante la plus proche, avant (-1) ou après (+1) celle qui est ouverte. */
 const voisine = (sens) => faire(async () => {
   const l = await lieu();
@@ -809,6 +828,8 @@ if (notes.share) {
     },
     /** Ouvre la note de ce jour (créée si besoin). */
     ouvrir: (s) => ouvrirJour(jourDe(s)),
+    /** Ajoute des blocs à la note d'aujourd'hui, sans l'ouvrir. */
+    ajouter: ajouterAujourdhui,
   });
 }
 

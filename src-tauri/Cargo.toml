@@ -16,6 +16,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 # rappels : notifications du système
 tauri-plugin-notification = "2"
+# raccourcis qui marchent même quand Notes est cachée (extension « Note éclair ») : appelé depuis Rust seulement
+tauri-plugin-global-shortcut = "2"
 # notes verrouillées : Argon2id (clé tirée du mot de passe) + AES-256-GCM
 aes-gcm = "0.10"
 argon2 = "0.5"
@@ -56,9 +58,15 @@ windows = { version = "0.62", features = ["Foundation", "Foundation_Collections"
 # effets de fond de la fenêtre (Mica, Acrylique, Flou) : la bibliothèque déjà utilisée par Tauri
 window-vibrancy = "0.8"
 
+# rendre le clavier au logiciel d'avant (petites fenêtres) : même version que Tauri
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSWorkspace", "NSRunningApplication"] }
+
 # zones rouvertes dans leur fenêtre au lancement : même version que Tauri
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3.1"
+# petites fenêtres : montrées et mises au premier plan d'un coup
+gtk = "0.19"
 
 # Argon2 est très lent sans optimisation : compilé optimisé même en mode développement
 [profile.dev.package.argon2]
