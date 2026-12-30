@@ -838,7 +838,6 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
 - **Moyennes (notes scolaires)** : grande fenêtre à onglets (`notes.ui.dialog`), données complètes dans `notes.storage`
   avec annulation, graphiques SVG, panneau, création d'une note avec des tableaux, export et reprise d'un fichier.
 - **Côte à côte** : volet (`notes.side`), lecteur de PDF (`notes.viewers`, `notes.lib`), menus (`notes.menus`).
-- **Téléphone : notes et photos** : `notes.phone`, `notes.images.insert`, `notes.menus` (« note » et « tab »).
 - **Fiches de révision** : lecture des notes (`notes.notes.texts`), affichage d'un morceau de note avec ses formules (`preview`),
   clavier dans une fenêtre, statistiques, partage avec une autre extension.
 - **Devoirs et emploi du temps** : formulaires, notifications à heure fixe (`notes.notify`), lien avec Moyennes et Fiches (`notes.share`).
