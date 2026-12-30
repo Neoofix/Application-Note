@@ -1164,7 +1164,7 @@ mod tests {
             println!("reçu en {:?} : {got:?}", t.elapsed());
             assert_eq!((got.title.as_str(), got.images), ("Essai", 1));
         });
-        assert_eq!(grab(&fa.opened).len(), 1);
+        wait("l'hôte sait que c'est reçu", || grab(&fa.opened).len() == 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
