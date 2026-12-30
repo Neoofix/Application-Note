@@ -216,6 +216,13 @@ fn copy_or_move(from: &Path, to: &Path, keep: bool) -> bool {
     (!keep && fs::rename(from, to).is_ok()) || fs::copy(from, to).is_ok()
 }
 
+fn relink(blocks: &mut [Block], old: &str, new: &str) {
+    let (old, new) = (format!("wiki:{old}"), format!("wiki:{new}"));
+    for r in blocks.iter_mut().flat_map(|b| b.runs.iter_mut()).filter(|r| r.link.as_deref() == Some(&old)) {
+        r.link = Some(new.clone());
+    }
+}
+
 /// Premier « Enregistrer » : les sons quittent le dossier de l'application pour celui du fichier.
 /// À appeler avant `images::adopt`, qui supprime le dossier d'attente.
 pub fn adopt(pending: &Path, blocks: &mut [Block], note_dir: &Path) {
@@ -233,27 +240,21 @@ pub fn adopt(pending: &Path, blocks: &mut [Block], note_dir: &Path) {
             continue;
         }
         let _ = copy_or_move(&table_path(&from), &table_path(&to), false);
-        let new = images::relative(note_dir, &to);
-        if new != l {
-            let (old, new) = (format!("wiki:{l}"), format!("wiki:{new}"));
-            for r in blocks.iter_mut().flat_map(|b| b.runs.iter_mut()) {
-                if r.link.as_deref() == Some(&old) {
-                    r.link = Some(new.clone());
-                }
-            }
-        }
+        relink(blocks, &l, &images::relative(note_dir, &to));
     }
 }
 
-/// Note dupliquée : ses sons sont copiés dans le dossier d'attente de la copie.
-pub fn copy(blocks: &[Block], base: &Path, pending: &Path) {
-    for l in inside(blocks) {
-        let from = base.join(&l);
-        let to = pending.join(&l);
-        if from.is_file() && to.parent().is_some_and(|d| fs::create_dir_all(d).is_ok()) {
-            let _ = copy_or_move(&from, &to, true);
-            let _ = copy_or_move(&table_path(&from), &table_path(&to), true);
+/// Note dupliquée : ses sons sont copiés dans le dossier d'attente de la copie (rangés au premier « Enregistrer »).
+pub fn copy(blocks: &mut [Block], base: &Path, pending: &Path) {
+    for l in links(blocks) {
+        let Some(from) = resolve(&l, base, None) else { continue };
+        let Some(name) = from.file_name() else { continue };
+        let to = pending.join("audio").join(name);
+        if to.exists() || fs::create_dir_all(pending.join("audio")).is_err() || !copy_or_move(&from, &to, true) {
+            continue;
         }
+        let _ = copy_or_move(&table_path(&from), &table_path(&to), true);
+        relink(blocks, &l, &images::relative(pending, &to));
     }
 }
 
@@ -366,9 +367,18 @@ mod tests {
 
         // la copie d'une note a ses propres sons
         let twin = images::pending_dir(&d.join("appli"), 8);
-        copy(&blocks, &pending, &twin);
+        copy(&mut blocks.clone(), &pending, &twin);
         assert_eq!(fs::read(twin.join("audio/cours.mp3")).unwrap(), b"son");
         assert!(twin.join("audio/cours.moments.json").is_file());
+
+        // copie d'une note d'un sous-dossier de projet : le son était dans « ../audio »
+        let sub = d.join("projet/Histoire");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(create(&d.join("projet/audio"), "x").unwrap(), b"projet").unwrap();
+        let (mut b, twin) = (vec![link("../audio/x.mp3")], images::pending_dir(&d.join("appli"), 9));
+        copy(&mut b, &sub, &twin);
+        assert_eq!(links(&b), ["audio/x.mp3"]);
+        assert_eq!(fs::read(twin.join("audio/x.mp3")).unwrap(), b"projet");
 
         // un autre « cours.mp3 » est déjà là : nouveau nom, lien corrigé
         let desk = d.join("Bureau");

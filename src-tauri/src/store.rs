@@ -751,12 +751,12 @@ impl Store {
                         b.img = Some(rel);
                     }
                 }
-                crate::audio::copy(&blocks, base, &pending);
+                crate::audio::copy(&mut blocks, base, &pending);
             }
             None => {
                 let from = crate::images::pending_dir(&self.dir, id);
                 crate::images::copy_pending(&from, &pending);
-                crate::audio::copy(&blocks, &from, &pending);
+                crate::audio::copy(&mut blocks, &from, &pending);
             }
         }
         let note = Note {
