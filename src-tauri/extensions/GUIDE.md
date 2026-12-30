@@ -67,7 +67,6 @@ moi.mes-outils/
 | `homepage` | non | Adresse `https://` du site de l'extension. |
 | `engines.notes` | non | Version minimale de Notes : `">=1.5.0"`, `"^1.5"` (même version majeure) ou `"*"`. Si Notes est plus ancienne, l'extension n'est pas lancée et un message explique pourquoi. |
 | `contributes.settings` | non | Les réglages de l'extension (voir plus bas). |
-| `hotkey` | touche à choisir | `default` : ex. `"alt+shift+n"` (voir `notes.hotkeys`) |
 
 Notes vérifie le manifeste à l'installation : s'il y a un problème, l'extension n'est pas installée
 et le message dit exactement quoi corriger.
@@ -222,6 +221,7 @@ de l'extension, avec la bonne case (interrupteur, texte, nombre ou liste).
 | `string` | champ de texte | `default`, `placeholder` |
 | `number` | nombre | `default`, `min`, `max`, `step` |
 | `choice` | liste | `options` : `["a", "b"]` ou `[{ "value": "a", "label": "A" }]`, `default` |
+| `hotkey` | touche à choisir | `default` : ex. `"alt+shift+n"` (voir `notes.hotkeys`) |
 
 Chaque réglage a aussi `id`, `label` (obligatoire) et `description` (facultatif).
 
