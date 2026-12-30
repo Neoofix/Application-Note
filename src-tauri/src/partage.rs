@@ -1136,6 +1136,38 @@ mod tests {
         h.link_of(&l).unwrap()
     }
 
+    /// Par le vrai Internet : recherche de l'ordinateur par sa clé, relais public, puis la note et son image.
+    /// Lancé par `.github/workflows/essai-fenetres.yml` ; pas à chaque `cargo test` (il faut un réseau ouvert).
+    #[test]
+    #[ignore]
+    fn par_internet() {
+        let dir = tmp("internet");
+        let (fa, fb) = (Fake::default(), Fake::default());
+        for x in ["a", "b"] {
+            std::fs::create_dir_all(dir.join(x)).unwrap();
+        }
+        let (a, b) = (Hub::load(&dir.join("a"), Box::new(fa.clone()), None), Hub::load(&dir.join("b"), Box::new(fb), None));
+        let mut p = note("Essai", "Bonjour d'un ordinateur à l'autre");
+        p.images = vec![("photo.png".into(), png(700_000))];
+        grab(&fa.packs).insert(5, Ok(p));
+        block_on(async {
+            let l = link(&a, 5, Mode::Copie).await;
+            // le temps que le relais et l'annuaire connaissent cet ordinateur
+            let t = Instant::now();
+            let got = loop {
+                match b.open(&l, |_, _| {}).await {
+                    Ok(o) => break o,
+                    Err(e) => assert!(t.elapsed() < Duration::from_secs(90), "{e}"),
+                }
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            };
+            println!("reçu en {:?} : {got:?}", t.elapsed());
+            assert_eq!((got.title.as_str(), got.images), ("Essai", 1));
+        });
+        assert_eq!(grab(&fa.opened).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn liens() {
         let (id, token) = (SecretKey::from_bytes(&[7; 32]).public(), [9u8; 16]);

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: ["src/fenetres.js", "src/disposition.js", "src/mini.js", "src-tauri/src/fenetres.rs", "src-tauri/src/mini.rs", "src-tauri/extensions/eclair/**", "src-tauri/tests/fenetres/**", ".github/workflows/essai-fenetres.yml"]
+    paths: ["src/fenetres.js", "src/disposition.js", "src/mini.js", "src-tauri/src/fenetres.rs", "src-tauri/src/partage.rs", "src-tauri/src/mini.rs", "src-tauri/extensions/eclair/**", "src-tauri/tests/fenetres/**", ".github/workflows/essai-fenetres.yml"]
 permissions:
   contents: read
 jobs:
@@ -32,3 +32,9 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright-core@1
           node essai.mjs ../../target/debug/notes.exe
+      # partage d'une note par le vrai Internet (relais, annuaire) entre deux points du même programme
+      - name: Partage par Internet
+        if: always()
+        shell: bash
+        working-directory: src-tauri
+        run: cargo test par_internet -- --ignored --nocapture
