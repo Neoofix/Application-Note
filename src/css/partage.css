@@ -21,7 +21,7 @@
 .pt-name em { font-style: normal; font-weight: 400; }
 .pt-dialog .pt-state { margin: 10px 0 0; min-height: 20px; color: var(--text); }
 .pt-mine h4 { margin: 18px 0 4px; font-size: 13px; color: var(--text); }
-.pt-mine ul { margin: 0; padding: 0; list-style: none; max-height: 190px; overflow: auto; }
+.pt-mine ul { margin: 0; padding: 0; list-style: none; }
 .pt-mine li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .pt-mine li:first-child { border-top: 0; }
 .pt-li { flex: 1; min-width: 0; }
