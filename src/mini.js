@@ -231,6 +231,7 @@ function hkRecord(box, ext) {
   btn.addEventListener("blur", stop);
   let busy = false;
   pkRecorder = async (e) => {
+    if (!btn.isConnected) return void stop(false); // page redessinée ou Paramètres fermés
     pkEat(e);
     if (busy || e.repeat || ["Control", "Alt", "Shift", "Meta", "AltGraph", "CapsLock", "Dead", "Unidentified"].includes(e.key)) return;
     const bare = !e.ctrlKey && !e.altKey && !e.metaKey;
