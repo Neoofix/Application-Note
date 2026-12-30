@@ -44,6 +44,8 @@ trash = "5.2.3"
 chacha20poly1305 = "0.10"
 qrcodegen = "1.8"
 if-addrs = "0.16"
+# écrire à deux : différences entre deux versions d'une ligne
+similar = { version = "3", default-features = false, features = ["std"] }
 # partage par lien : connexion directe et chiffrée entre deux ordinateurs (QUIC), sinon par un relais qui ne lit rien
 iroh = { version = "1.7", default-features = false, features = ["tls-ring", "platform-verifier"] }
 tokio = { version = "1", features = ["macros", "sync", "time"] }

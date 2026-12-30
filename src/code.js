@@ -1205,6 +1205,23 @@ const NotesCode = (() => {
         badge(`Zoom ${Math.round(z * 100)} %`);
       },
       getText: () => ta.value,
+      /** Texte changé par quelqu'un d'autre (ensemble.js) : `list` = [{ s, e, t }] de la fin vers le début ; ni le curseur ni la page ne bougent. */
+      patch(list, sel) {
+        const top = scroll.scrollTop, seen = wrap ? 0 : starts[Math.max(0, Math.min(starts.length - 1, Math.floor((top - padT) / lh)))] || 0;
+        const lines = (t) => t.split("\n").length - 1;
+        let shift = 0;
+        for (const { s, e, t } of list) {
+          if (e < seen) shift += lines(t) - lines(ta.value.slice(s, e));
+          ta.setRangeText(t, s, e, "preserve");
+        }
+        if (sel) ta.setSelectionRange(sel[0], sel[1], sel[2] || "none");
+        hideAc();
+        render();
+        if (shift) scroll.scrollTop = top + shift * lh;
+      },
+      /** Place d'un caractère dans `layer` (curseur de quelqu'un d'autre). */
+      at: (pos) => ({ ...xy(pos), h: lh }),
+      layer: area,
       /** Remplace la sélection par `t` (extensions). */
       insert(t) { ta.focus({ preventScroll: true }); const s0 = ta.selectionStart, e0 = ta.selectionEnd; replace(s0, e0, t, s0 + t.length); },
       focus() { ta.focus({ preventScroll: true }); updateCaret(); },
