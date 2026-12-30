@@ -67,6 +67,7 @@ moi.mes-outils/
 | `homepage` | non | Adresse `https://` du site de l'extension. |
 | `engines.notes` | non | Version minimale de Notes : `">=1.5.0"`, `"^1.5"` (même version majeure) ou `"*"`. Si Notes est plus ancienne, l'extension n'est pas lancée et un message explique pourquoi. |
 | `contributes.settings` | non | Les réglages de l'extension (voir plus bas). |
+| `hotkey` | touche à choisir | `default` : ex. `"alt+shift+n"` (voir `notes.hotkeys`) |
 
 Notes vérifie le manifeste à l'installation : s'il y a un problème, l'extension n'est pas installée
 et le message dit exactement quoi corriger.
@@ -305,6 +306,8 @@ await notes.notes.create({ title: "Courses", blocks: blocs });   // le curseur e
 | `texts(mots)` | Texte, en Markdown, des notes et des fichiers `.md` / `.txt` du projet ouvert qui contiennent un de ces morceaux : `[{ id, path, title, text }]`. **Jamais les notes verrouillées.** |
 | `reveal(texte)` | Va au premier endroit de la note affichée qui contient ce texte (après `open`). |
 | `CARET` | Caractère à mettre dans le texte d'un bloc : le curseur ira là. Il n'est jamais enregistré. |
+| `append(id ou chemin, blocs)` | Ajoute des blocs à la fin d'une note, sans l'ouvrir. Refusé si `writable` est faux dans `list()` (verrouillée, lecture seule, code, Office). `append(blocs)` : à la fin de la note ouverte (Ctrl+Z annule). |
+| `blocks({ selection: true })` | Blocs de la sélection. |
 
 Dans une note en Markdown, ce que le Markdown ne sait pas garder (couleurs, alignement…) est retiré. Les images
 ne sont pas insérées. Toutes ces fonctions sont asynchrones, sauf `list`, `blocks` et `preview`.
@@ -380,6 +383,7 @@ ed.dispose();                          // retire l'éditeur (fait tout seul quan
 | `pickFolder(titre)` | le chemin d'un dossier, ou `null` |
 | `pickFile({ title, label, extensions })` | le chemin d'un fichier choisi, ou `null`. Exemple : `{ label: "PDF", extensions: ["pdf"] }` |
 | `addStyle(css)` | ajoute une feuille de style à Notes ; renvoie `{ update(css), dispose() }`. Retirée toute seule quand l'extension s'arrête. |
+| `menu([{ label, icon, key, check, disabled, danger, run }, null], endroit)` | Menu sous un élément ou à `{ x, y }` (`null` = trait). |
 
 ```js
 const couleur = await notes.ui.pick(["Rouge", "Vert", "Bleu"], { placeholder: "Quelle couleur ?" });
@@ -449,6 +453,7 @@ Le code de la page peut aussi écouter l'évènement `notes-theme` de `window` (
 | `exists(chemin)` | `true` / `false`. |
 | `list(dossier)` | `[{ name, path, dir, ext }]`. |
 | `join(dossier, nom)` | Assemble un chemin avec le bon séparateur. |
+| `replaceBytes(chemin, octets)` | Écrit un fichier binaire en entier ou pas du tout ; celui qu'il remplace va dans la Corbeille. |
 
 Toutes ces fonctions sont asynchrones (sauf `join`) : utilise `await`.
 
@@ -512,6 +517,32 @@ volet.setTitle("Page 2"); volet.close();
 `side.current()` dit ce qui est à côté (`{ kind: "note", id, place }`, `{ kind: "view" }` ou `null`), `side.close()` le ferme,
 `side.onTabDrop((id, "left" | "right") => …)` réagit à un onglet glissé sur l'éditeur.
 
+### À la place de l'éditeur : notes.views
+
+```js
+const vue = notes.views.create({
+  title: "Mon tableau", icon: "chart",
+  render(el) { el.innerHTML = "<p>Bonjour</p>"; },   // une seule fois, à la première ouverture
+  onShow() {}, onHide() {},
+});
+vue.show(); vue.hide(); vue.toggle(); vue.close();   // hide : l'onglet reste ; close : l'onglet part
+```
+
+La vue prend la place de la note et a son onglet. Ouvrir une note la cache. Échap (si tu ne fais pas `preventDefault`) et
+Ctrl+W marchent tout seuls. Aussi : `vue.visible`, `vue.el`, `vue.update({ title, icon, tooltip })`, `vue.dispose()`.
+
+### Tâches et rappels : notes.tasks, notes.reminders
+
+| Fonction | Rôle |
+| --- | --- |
+| `await tasks.list()` | Tâches des notes et du projet ouvert : `{ tasks, error, more, unread }`. Chaque tâche : `{ text, due, state, where, note, path, line }` (`state` : `"todo"`, `"doing"`, `"done"`). **Jamais les notes verrouillées.** |
+| `await tasks.setState(tâche, état)` / `setDue(tâche, date)` | Coche, ou change l'échéance (`"2026-12-20"`, ou `null`). Seule la ligne de la tâche change. `true` si c'est écrit ; relis ensuite la liste. |
+| `await tasks.add(texte, { due, note })` | Ajoute une tâche dans une note (son `id`), sinon dans la note « Tâches ». |
+| `tasks.open(tâche)` / `tasks.allowed(id)` | Ouvre la note à la tâche / cette note peut-elle avoir des tâches ? |
+| `reminders.list()` | `[{ note, title, at, repeat }]` (`at` en millisecondes, `repeat` : `""`, `"day"`, `"week"`). |
+| `await reminders.set(note, at, repeat)` | Met un rappel ; `at` à `null` le retire. |
+| `await reminders.edit(note, { at })` | Fenêtre « Me rappeler cette note ». |
+
 ### Lecteurs de fichiers et menus : notes.viewers, notes.menus
 
 ```js
@@ -543,6 +574,55 @@ du curseur (images comprises), `add` est vrai si l'utilisateur a choisi « Ajout
 ### Notification : notes.notify
 
 `notes.notify("Titre", "Texte")` montre une notification de l'ordinateur, même si Notes est réduit.
+
+### Petite fenêtre : notes.mini
+
+```js
+const fen = notes.mini({
+  title: "Ma fenêtre", width: 420, height: 140,
+  render(el) { el.innerHTML = `<textarea style="flex:1"></textarea>`; },   // appelé une seule fois
+  onShow() {}, onHide() {},
+});
+await fen.show();   // faux si elle ne peut pas s'ouvrir ici
+fen.resize(200); fen.hide(); fen.toggle(); fen.visible; fen.dispose();
+```
+
+Une petite fenêtre au premier plan, sans barre de titre, qui s'ouvre même si Notes est réduite ou cachée. Elle est
+préparée d'avance, s'ouvre sur l'écran de la souris, et le premier champ reçoit le clavier. **Échap** la cache et le
+clavier revient au logiciel d'avant. On la déplace en la prenant hors des champs et des boutons ; sa place est retenue. Les couleurs de
+Notes (`--surface`, `--text`…) y marchent. Garde tes éléments dans des variables (`document.querySelector` n'y
+cherche pas) et évite les minuteries courtes : elles sont ralenties quand Notes est cachée.
+
+### Raccourci dans tout l'ordinateur : notes.hotkeys
+
+```js
+// manifest.json : { "id": "touches", "type": "hotkey", "label": "Raccourci", "default": "alt+shift+k" }
+notes.hotkeys.bind("touches", () => fen.toggle(), { changed: (texte) => {} });   // texte : « Alt+Maj+K », ou ""
+```
+
+Marche dans n'importe quel logiciel tant que Notes est ouverte. L'utilisateur le change dans la page de l'extension ; s'il
+est déjà pris, Notes le dit. Il est rendu à l'ordinateur quand l'extension s'arrête. Impossible sous Linux avec Wayland :
+propose aussi un bouton ou une commande.
+
+### Avant de fermer, et sans mise en veille
+
+`notes.window.onClosing(async () => false)` : appelée avant que Notes se ferme ; `false` = rester ouvert (demande d'abord à l'utilisateur).
+`const eveil = notes.keepAwake(); … eveil.dispose();` : l'ordinateur ne se met pas en veille tout seul entre-temps.
+
+### Sons à côté d'une note : notes.audio
+
+| Fonction | Rôle |
+| --- | --- |
+| `create(nom)` | Fichier `.mp3` vide dans `audio/`, à côté de la note ouverte : `{ noteId, src }` (`src` va dans un lien `wiki:`). Refusé pour une note verrouillée. |
+| `append(son, octets)` | Ajoute un `Uint8Array` à la fin ; renvoie la taille. |
+| `info(noteId, [src])` | `[{ src, path, size, table }]`, `null` si le son est introuvable. |
+| `read(son)` | Le son, en `Blob`. |
+| `saveTable(son, table)` | Petite table gardée à côté : `{ m: [{ t, n, x }] }` ; `x` (du texte) est effacé si la note est verrouillée. |
+| `remove(son)` | Met le son dans la Corbeille. |
+| `microphone()` | Réserve le micro : `{ dispose() }`, ou `null` s'il sert déjà (dictée…). |
+| `openSettings()` | Réglages du micro de Windows. |
+
+`await notes.lib("mp3")` → `{ url }` : fichier à donner à `new Worker` et à `audioWorklet.addModule` (messages décrits en haut de `src/mp3-worker.js`). Nouvelle icône : `record`.
 
 ### Bac à sable : notes.sandbox
 
@@ -593,6 +673,9 @@ if (m) m.ajouterNote({ matiere: "Maths", titre: "Chapitre 3", date: "2026-12-20"
 | `neoofix.agenda` | `ajouter({ type: "devoir" ou "examen", matiere, titre, date })` |
 | `neoofix.fiches` | `branches()` (à faire aujourd'hui et total), `reviser(branche)` |
 | `neoofix.claude` | `pret()`, `requete(corps, { nom, signal, beta })` : une demande à l'API avec la clé de l'utilisateur, **après son accord**. La clé n'est jamais donnée. |
+| `neoofix.agenda` (suite) | `entre(du, au, { cours })`, `cocher(id)`, `deplacer(id, date)`, `voir(id, date)` |
+| `neoofix.journal` | `jours([dates])` (celles qui ont leur note), `ouvrir(date)`, `ajouter(blocs)` : à la fin de la note d'aujourd'hui, créée s'il le faut |
+| `neoofix.calendrier` | `ajouter({ titre, date, heure, a, fin, texte })`, `ouvrir(date)` |
 
 Ne partage jamais une clé ou un mot de passe : toutes les extensions peuvent lire ce que tu mets ici.
 
@@ -759,6 +842,9 @@ Les extensions livrées avec Notes sont écrites avec cette même API. Installe-
 - **Fiches de révision** : lecture des notes (`notes.notes.texts`), affichage d'un morceau de note avec ses formules (`preview`),
   clavier dans une fenêtre, statistiques, partage avec une autre extension.
 - **Devoirs et emploi du temps** : formulaires, notifications à heure fixe (`notes.notify`), lien avec Moyennes et Fiches (`notes.share`).
+- **Calendrier** : vue à la place de l'éditeur (`notes.views`), tâches et rappels, glisser, fichiers `.ics`.
+- **Note éclair** : `notes.mini`, `notes.hotkeys`, `notes.notes.append`.
+- **Enregistrer un cours** : `notes.audio`, `notes.keepAwake`, `notes.window.onClosing`.
 - **Bac à sable +** : matières, outils et effets du bac à sable (`notes.sandbox`), réglages lus en direct.
 - **draw.io** : éditeur de fichiers (`notes.editors`) dans une `<iframe>` avec `postMessage`, thème suivi,
   message hors connexion, export d'images (`notes.fs.writeBytes`).
