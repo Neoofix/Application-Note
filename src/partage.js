@@ -72,17 +72,26 @@ const SHARE_KINDS = [
   ["ensemble", "On écrit à deux", "Vous écrivez dans la même note, en direct."],
 ];
 
+const SHARE_PROJECT = [
+  ["copie", "Il reçoit une copie", "Tous les fichiers tels qu'ils sont quand il ouvre le lien. Ce qu'il change reste chez lui."],
+  ["ensemble", "On y travaille à deux", "Vous avez les mêmes fichiers. Une note ouverte par vous deux s'écrit en direct."],
+];
+
 /**
  * Ouvre la fenêtre « Partager ». `noteId` : note à envoyer (sinon la note ouverte).
+ * `projet` : dossier d'un projet à partager en entier.
  * `mode` : « copie » ou « ensemble », côté lien ; `sens` : « envoyer » ou « recevoir » ; `voie` : « tel » ou « lien ».
  */
-async function partageOpen(noteId = null, { mode = null, sens = null, voie = null } = {}) {
+async function partageOpen(noteId = null, { mode = null, sens = null, voie = null, projet = null } = {}) {
   if (share.open || phone.session != null) return;
   share.open = true;
   await flush();
   let id = noteId ?? (active() && !el.sheet.hidden ? state.activeId : null);
-  let way = sens || (id == null ? "recevoir" : "envoyer");
-  let by = mode ? "lien" : voie || (sharePrefs().voie === "tel" ? "tel" : "lien");
+  // le projet de la note affichée, ou celui qu'on a choisi ; un projet rejoint se partage chez celui qui l'a créé
+  const root = projet || (state.settings.project && (id == null || inProject(state.notes.find((n) => n.id === id))) ? state.settings.project : null);
+  let whole = !!projet;
+  let way = sens || (id == null && !projet ? "recevoir" : "envoyer");
+  let by = mode || projet ? "lien" : voie || (sharePrefs().voie === "tel" ? "tel" : "lien");
   let kind = mode === "ensemble" ? "ensemble" : "copie";
   let pane = null, turn = 0, timer = null, pending = null, got = null, body, dlg, closed = false;
   const store = { fresh: sharePrefs().ou === "nouvelle" };
@@ -93,6 +102,7 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
     if (pending != null) invoke("share_drop", { id: pending }).catch(() => {});
     pending = got = null;
   };
+  const mine = (l) => l.mode === kind && (whole ? l.project && normPath(l.project) === normPath(root) : !l.project && l.note === id);
   const noteTitle = () => (state.notes.find((n) => n.id === id)?.title || "").trim() || "Sans titre";
 
   async function paint() {
@@ -106,7 +116,9 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
     stopPane();
     invoke("share_cancel").catch(() => {});
     forget();
-    const sealed = way === "envoyer" && state.notes.find((n) => n.id === id)?.sealed;
+    if (way === "envoyer" && id == null) whole = true;
+    if (way === "envoyer" && by === "tel" && id == null) { body.innerHTML = `<p class="pt-msg">Un projet entier s'envoie par un lien. Pour ton téléphone, ouvre d'abord une note.</p>`; return; }
+    const sealed = way === "envoyer" && !(whole && by === "lien") && state.notes.find((n) => n.id === id)?.sealed;
     body.innerHTML = sealed ? `<p class="pt-msg">${SHARE_SEALED}</p>` : by === "tel" ? `<div class="ph-host"></div><div class="pt-opts"></div>` : "";
     if (sealed) return;
     if (by === "lien") { if (way === "envoyer") sendLink(live); else getLink(live); return; }
@@ -143,20 +155,32 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
     let st;
     try { st = await invoke("share_status"); } catch (e) { if (live()) body.innerHTML = `<p class="pt-msg">${esc(shareMsg(e))}</p>`; return; }
     if (!live()) return;
-    body.innerHTML = `<p class="pt-note">Note : <b>${esc(noteTitle())}</b></p>
-      <div class="pt-kinds" role="radiogroup" aria-label="Ce que reçoit ton ami">${SHARE_KINDS.map(([v, t, d]) => `<label><input type="radio" name="ptKind" value="${v}"${v === kind ? " checked" : ""}><span><b>${t}</b><small>${d}</small></span></label>`).join("")}</div>
+    const owner = whole ? communOwner(root) : null;
+    const what = id != null && root ? `<div class="seg pt-what" role="group" aria-label="Quoi"><button type="button" data-w="note">Cette note</button><button type="button" data-w="projet">Tout le projet</button></div>` : "";
+    body.innerHTML = `${what}<p class="pt-note">${whole ? "Projet" : "Note"} : <b>${esc(whole ? fileName(root) : noteTitle())}</b></p>
+      ${owner ? `<p class="pt-info">Ce projet est partagé par ${esc(owner)} : pour inviter quelqu'un d'autre, c'est à cette personne d'envoyer son lien.</p>` : ""}
+      <div class="pt-kinds" role="radiogroup" aria-label="Ce que reçoit ton ami">${(whole ? SHARE_PROJECT : SHARE_KINDS).map(([v, t, d]) => `<label><input type="radio" name="ptKind" value="${v}"${v === kind ? " checked" : ""}><span><b>${t}</b><small>${d}</small></span></label>`).join("")}</div>
       <div class="pt-act"></div>
-      <p class="pt-info">Ton ami se connecte à ton ordinateur : <b>garde Notes ouvert</b>. Toute personne qui a le lien peut ouvrir la note.</p>
+      <p class="pt-info">Ton ami se connecte à ton ordinateur : <b>garde Notes ouvert</b>. Toute personne qui a le lien peut ${whole ? "entrer dans le projet" : "ouvrir la note"}.</p>
+      ${whole ? `<p class="pt-info" data-two>À deux, ton ami peut aussi modifier, ajouter et supprimer des fichiers (tu les retrouves dans ta Corbeille) : partage avec quelqu'un de confiance.</p>` : ""}
       ${nameField(st.name)}
       <div class="pt-mine"></div>
       <details class="ph-help"><summary>Comment ça marche ?</summary><ul>
-        <li>La note va directement d'un ordinateur à l'autre, chiffrée. Pas de compte, rien n'est gardé sur Internet.</li>
+        ${whole ? "<li>Ne partent pas : les notes verrouillées, les fichiers cachés (.git, .env…) et les programmes (.exe). 5 000 fichiers et 500 Mo au plus.</li><li>Il travaille aussi sans connexion, ou quand ton Notes est fermé : tout se met ensemble quand vous vous retrouvez. Si un fichier a changé des deux côtés, les deux versions sont gardées.</li>" : ""}
+        <li>${whole ? "Tout" : "La note"} va directement d'un ordinateur à l'autre, chiffrée. Pas de compte, rien n'est gardé sur Internet.</li>
         <li>Si vos box empêchent la connexion directe, elle passe par un relais public qui ne peut rien lire.</li>
         <li>En se connectant, chacun peut connaître l'adresse Internet (IP) de l'autre : partage avec des gens que tu connais.</li>
         <li>Le lien marche encore demain, jusqu'à ce que tu l'arrêtes. Verrouiller ou supprimer la note l'arrête aussi.</li>
         <li>La première fois, Windows peut demander si Notes a le droit d'utiliser le réseau : réponds « Autoriser ».</li></ul></details>`;
     bindName();
-    const act = body.querySelector(".pt-act"), mine = body.querySelector(".pt-mine");
+    const act = body.querySelector(".pt-act"), links = body.querySelector(".pt-mine");
+    body.querySelectorAll("[data-w]").forEach((b) => {
+      const on = (b.dataset.w === "projet") === whole;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on);
+      b.addEventListener("click", () => { if (!on) { whole = !whole; paint(); } });
+    });
+    if (owner) { body.querySelector(".pt-kinds").hidden = true; body.querySelectorAll("[data-two]").forEach((x) => { x.hidden = true; }); }
     let shown = "";
     const copy = async (url, auto = false) => {
       try { await navigator.clipboard.writeText(url); toast("Lien copié : envoie-le à ton ami", "ok"); }
@@ -167,13 +191,14 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
       const now = JSON.stringify([kind, st.state, st.links]);
       if (now === shown) return;
       shown = now;
-      const l = st.links.find((x) => x.note === id && x.mode === kind);
-      act.innerHTML = l
+      const l = st.links.find(mine), two = body.querySelector("[data-two]");
+      if (two) two.hidden = kind !== "ensemble" || !!owner;
+      act.innerHTML = owner ? "" : l
         ? `<div class="pt-row"><input class="input" type="text" readonly aria-label="Lien" value="${esc(l.url)}"><button type="button" class="btn primary" data-a="copy">Copier</button></div>`
         : `<button type="button" class="btn primary" data-a="new">Créer le lien</button>`;
       const say = st.state === "ready" ? "prêt" : "en attente d'Internet…";
-      mine.innerHTML = st.links.length ? `<h4>Mes liens</h4><ul>${st.links.map((x) => `<li data-id="${esc(x.id)}"><span class="pt-dot${st.state === "ready" ? " on" : ""}"></span>
-        <span class="pt-li"><b>${esc(x.title || "Sans titre")}</b><small>${x.mode === "ensemble" ? "Écrire à deux" : "Copie"} · ${say} · ${x.opened ? `ouvert ${x.opened} fois, ${relTime(x.last)}` : "pas encore ouvert"}</small></span>
+      links.innerHTML = st.links.length ? `<h4>Mes liens</h4><ul>${st.links.map((x) => `<li data-id="${esc(x.id)}"><span class="pt-dot${st.state === "ready" ? " on" : ""}"></span>
+        <span class="pt-li"><b>${esc(x.title || "Sans titre")}</b><small>${x.project ? "Projet · " : ""}${x.mode === "ensemble" ? (x.project ? "à deux" : "Écrire à deux") : x.project ? "copie" : "Copie"} · ${say} · ${x.opened ? `ouvert ${x.opened} fois, ${relTime(x.last)}` : "pas encore ouvert"}</small></span>
         <button type="button" class="mini-btn" data-a="copy" data-tip="Copier le lien" aria-label="Copier le lien">${svg("copy")}</button><button type="button" class="btn" data-a="stop">Arrêter</button></li>`).join("")}</ul>` : "";
     };
     const refresh = async () => { const s = await invoke("share_status").catch(() => null); if (s && live()) { st = s; draw(); } };
@@ -182,17 +207,17 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
     act.addEventListener("click", async (e) => {
       const b = e.target.closest("[data-a]");
       if (!b) return;
-      if (b.dataset.a === "copy") { copy(st.links.find((x) => x.note === id && x.mode === kind).url); return; }
+      if (b.dataset.a === "copy") { copy(st.links.find(mine).url); return; }
       b.disabled = true;
       b.textContent = "Création…";
       try {
-        const made = await invoke("share_create", { id, mode: kind });
+        const made = whole ? await invoke("share_project", { root, mode: kind }) : await invoke("share_create", { id, mode: kind });
         await refresh();
         const l = st.links.find((x) => x.id === made);
         if (live() && l) await copy(l.url, true);
       } catch (x) { toast(shareMsg(x), "error"); shown = ""; if (live()) draw(); }
     });
-    mine.addEventListener("click", async (e) => {
+    links.addEventListener("click", async (e) => {
       const b = e.target.closest("[data-a]"), l = b && st.links.find((x) => x.id === b.closest("li").dataset.id);
       if (!l) return;
       if (b.dataset.a === "copy") { copy(l.url); return; }
@@ -205,7 +230,7 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
   }
 
   async function getLink(live) {
-    body.innerHTML = `<p class="pt-info">Colle le lien qu'on t'a envoyé. Tu verras la note avant de l'ajouter.</p>
+    body.innerHTML = `<p class="pt-info">Colle le lien qu'on t'a envoyé, d'une note ou d'un projet. Tu verras ce que c'est avant d'accepter.</p>
       <div class="pt-row"><input class="input" type="text" aria-label="Lien reçu" placeholder="https://…" autocomplete="off" spellcheck="false"><button type="button" class="btn primary" data-a="open">Ouvrir</button></div>
       <p class="pt-state" role="status"></p><div class="pt-prev"></div>
       ${nameField("")}`;
@@ -238,17 +263,24 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
     };
     const card = (r) => {
       pending = r.id;
-      const two = r.mode === "ensemble", info = two ? `${r.who} t'invite à écrire à deux` : [`de ${r.who}`, humanSize(r.size), r.images ? `${r.images} image${r.images > 1 ? "s" : ""}` : "", r.ext ? `fichier .${r.ext}` : ""].filter(Boolean).join(" · ");
-      prev.innerHTML = `<div class="pt-card"><b></b><small></small>${two ? "" : "<p></p>"}<div class="pt-btns"><button type="button" class="btn" data-a="no">Non merci</button><button type="button" class="btn primary" data-a="yes">${two ? "Rejoindre" : "Ajouter à mes notes"}</button></div></div>`;
+      const full = r.files != null, two = r.mode === "ensemble" || full, info = full ? [`Projet de ${r.who}`, `${r.files} fichier${r.files > 1 ? "s" : ""}`, humanSize(r.size)].join(" · ") : two ? `${r.who} t'invite à écrire à deux` : [`de ${r.who}`, humanSize(r.size), r.images ? `${r.images} image${r.images > 1 ? "s" : ""}` : "", r.ext ? `fichier .${r.ext}` : ""].filter(Boolean).join(" · ");
+      prev.innerHTML = `<div class="pt-card"><b></b><small></small>${two && !full ? "" : "<p></p>"}<div class="pt-btns"><button type="button" class="btn" data-a="no">Non merci</button><button type="button" class="btn primary" data-a="yes">${full && r.mode === "copie" ? "Recevoir le projet" : two ? "Rejoindre" : "Ajouter à mes notes"}</button></div></div>`;
       prev.querySelector("b").textContent = r.title;
       prev.querySelector("small").textContent = info;
-      if (!two) prev.querySelector("p").textContent = r.excerpt || (r.images ? "" : "(note vide)");
+      if (full) prev.querySelector("p").textContent = r.mode === "copie" ? "Une copie de tous les fichiers, dans un nouveau dossier de tes projets." : `Les fichiers arrivent dans un nouveau dossier, chez toi. Ensuite, ce que tu changes, ajoutes ou supprimes change aussi chez ${r.who}.`;
+      else if (!two) prev.querySelector("p").textContent = r.excerpt || (r.images ? "" : "(note vide)");
       const yes = prev.querySelector('[data-a="yes"]');
       prev.querySelector('[data-a="no"]').addEventListener("click", () => { forget(); prev.replaceChildren(); input.value = ""; input.focus(); });
       yes.addEventListener("click", async () => {
         yes.disabled = true;
         try {
-          if (two) { pending = null; await invoke("share_join", { id: r.id }); close(); return; }
+          if (two) {
+            pending = null;
+            const dir = await invoke("share_join", { id: r.id });
+            close();
+            if (dir) { communKnow(dir, { who: r.who }); await openProject(dir); toast(r.mode === "copie" ? "Le projet arrive…" : `Tu es dans le projet de ${r.who}.`, "ok"); }
+            return;
+          }
           got ??= await invoke("share_take", { id: r.id });
           pending = null;
           await shareAdd(got);
@@ -274,8 +306,8 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
       dlg = d;
       body = d.querySelector(".pt-body");
       const send = d.querySelector('[data-v="envoyer"]');
-      send.disabled = id == null;
-      if (id == null) send.dataset.tip = "Ouvre d'abord une note";
+      send.disabled = id == null && !root;
+      if (send.disabled) send.dataset.tip = "Ouvre d'abord une note ou un projet";
       d.querySelector(".pt-tabs").addEventListener("click", (e) => {
         const v = e.target.closest("button")?.dataset.v;
         if (!v || v === way || v === by) return;
@@ -285,7 +317,7 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
     },
     actions: [{ label: "Fermer", kind: "ghost", value: true, primary: true }],
   });
-  if (way === "envoyer" && id == null) way = "recevoir";
+  if (way === "envoyer" && id == null && !root) way = "recevoir";
   // affichée d'abord : le QR code a besoin d'être dans la page
   requestAnimationFrame(paint);
   try { await res; } finally {
@@ -299,6 +331,10 @@ async function partageOpen(noteId = null, { mode = null, sens = null, voie = nul
     share.open = false;
     if (n) toast(n > 1 ? `${n} envois reçus` : "1 envoi reçu", "ok");
   }
+}
+/** Partager un projet entier (celui qui est ouvert, sinon `root`). */
+function partageProject(root = state.settings.project) {
+  if (root) partageOpen(null, { sens: "envoyer", projet: root });
 }
 const partageReceive = () => partageOpen(null, { sens: "recevoir" });
 function partageSend() {
@@ -324,7 +360,7 @@ async function shareMark() {
   const s = await invoke("share_status").catch(() => null), b = $("btnShare");
   share.count = s && s.links ? s.links.length : 0;
   b.classList.toggle("live", share.count > 0);
-  b.dataset.tip = share.count ? `Partager ou recevoir (${share.count} lien${share.count > 1 ? "s" : ""} actif${share.count > 1 ? "s" : ""})` : "Partager ou recevoir une note : téléphone, lien (Ctrl+Alt+U)";
+  b.dataset.tip = share.count ? `Partager ou recevoir (${share.count} lien${share.count > 1 ? "s" : ""} actif${share.count > 1 ? "s" : ""})` : "Partager ou recevoir une note ou un projet : téléphone, lien (Ctrl+Alt+U)";
 }
 $("btnShare").addEventListener("click", () => partageOpen());
 listen("share-changed", shareMark);

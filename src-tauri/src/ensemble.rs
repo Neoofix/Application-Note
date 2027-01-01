@@ -802,6 +802,10 @@ impl Hub {
             Side::Guest(g) => Some(g.back.session.clone()),
         }
     }
+    /// Invité : tout ce qui a été écrit ici est arrivé chez l'hôte (même si la séance vient de finir).
+    pub fn all_sent(&self, note: u64) -> bool {
+        self.room(note).is_some_and(|r| matches!(&r.lock().side, Side::Guest(g) if g.settled()))
+    }
     /// Invité : tout ce qui est écrit ici est chez l'hôte, et le fichier d'ici contient toute la note commune.
     pub fn at_peace(&self, note: u64) -> bool {
         let Some(room) = self.room(note) else { return false };

@@ -575,19 +575,23 @@ document.querySelector(".topbar .status").appendChild(ensChipEl);
 const ensNames = (list) => list.map((p) => p.name).join(", ").replace(/, ([^,]*)$/, " et $1");
 function ensChip() {
   const id = !el.sheet.hidden ? state.activeId : null, i = id != null ? ens.list.get(id) : null;
-  const show = !!i && (i.people.length > 0 || i.cut);
+  // dans un projet partagé : ceux qui regardent cette note (commun.js)
+  const people = i && i.team ? communHere(id) : i ? i.people : [], cut = !!i && !i.team && i.cut;
+  const show = people.length > 0 || cut;
   ensChipEl.hidden = !show;
   if (!show) return;
   const who = ensChipEl.querySelector(".ens-who"), b = document.createElement("b");
-  ensChipEl.classList.toggle("cut", !!i.cut);
-  b.textContent = i.cut ? "Coupé" : ensNames(i.people);
-  who.replaceChildren(...(i.cut ? [] : i.people.map((p) => { const d = document.createElement("i"); d.style.background = ENS_COLORS[p.color % ENS_COLORS.length]; return d; })), b);
-  who.dataset.tip = i.cut ? "Continue d'écrire : tout se remettra ensemble au retour de la connexion" : `Vous écrivez ensemble : ${ensNames(i.people)}`;
+  ensChipEl.classList.toggle("cut", cut);
+  ensChipEl.classList.toggle("team", !!i.team);
+  b.textContent = cut ? "Coupé" : ensNames(people);
+  who.replaceChildren(...(cut ? [] : people.map((p) => { const d = document.createElement("i"); d.style.background = ENS_COLORS[p.color % ENS_COLORS.length]; return d; })), b);
+  who.dataset.tip = cut ? "Continue d'écrire : tout se remettra ensemble au retour de la connexion" : `Vous écrivez ensemble : ${ensNames(people)}`;
 }
 ensChipEl.querySelector(".ens-quit").addEventListener("click", () => ensQuit(state.activeId));
 ensChipEl.querySelector(".ens-who").addEventListener("click", (e) => {
   const id = state.activeId, i = ens.list.get(id);
   if (!i) return;
+  if (i.team) { openMenu([{ head: `Avec ${ensNames(communHere(id))}` }, { icon: "duo", label: "Projet partagé…", fn: () => { setTab("projet"); setTimeout(() => communStripEl.click(), 80); } }], e.currentTarget, "left"); return; }
   openMenu([{ head: i.cut ? "Connexion coupée" : `Avec ${ensNames(i.people)}` },
     ...(i.role === "host" ? [{ icon: "plus", label: "Inviter quelqu'un…", fn: () => ensInvite() }] : []),
     { icon: "x", label: "Quitter", fn: () => ensQuit(id) }], e.currentTarget, "left");
@@ -608,8 +612,8 @@ function ensQuit(id) { if (ens.list.has(id)) invoke("ensemble_quit", { note: id 
 function ensInfo(i) {
   const old = ens.list.get(i.note);
   if (i.ended) return;
-  ens.list.set(i.note, { role: i.role, people: i.people, cut: i.cut });
-  const come = i.role === "host" ? i.people.filter((p) => !old || !old.people.some((q) => q.id === p.id)) : [];
+  ens.list.set(i.note, { role: i.role, people: i.people, cut: i.cut, team: i.team });
+  const come = i.role === "host" && !i.team ? i.people.filter((p) => !old || !old.people.some((q) => q.id === p.id)) : [];
   if (come.length) {
     const n = state.notes.find((x) => x.id === i.note), here = state.activeId === i.note;
     toast(`${ensNames(come)} ${come.length > 1 ? "écrivent" : "écrit"} avec toi dans « ${(n && n.title.trim()) || "Sans titre"} ».`, "ok", here ? null : { label: "Ouvrir", fn: () => selectNote(i.note) });
@@ -652,7 +656,7 @@ listen("ensemble", async ({ payload: e }) => {
       if (n.id === state.activeId && !el.sheet.hidden) { applyMode(); ensAfter(); }
       break;
     }
-    case "left": toast(`${e.name} a quitté la note.`, "info"); break;
+    case "left": if (!e.team) toast(`${e.name} a quitté la note.`, "info"); break;
     case "refused": toast(e.why, "error"); break;
     case "end": {
       const id = e.info.note, seen = state.notes.some((n) => n.id === id);
@@ -663,13 +667,13 @@ listen("ensemble", async ({ payload: e }) => {
       }
       ens.list.delete(id);
       ensChip();
-      if (seen) toast(e.why || "Séance finie. La note reste chez toi.", "info");
+      if (seen && !e.info.team) toast(e.why || "Séance finie. La note reste chez toi.", "info");
     }
   }
 });
 // interface rechargée : les séances continuent côté Rust
 invoke("ensemble_state", { fresh: true }).then((list) => {
-  for (const i of list || []) { ens.list.set(i.note, { role: i.role, people: i.people, cut: i.cut }); if (state.activeId === i.note) ensAttach(i.note); }
+  for (const i of list || []) { ens.list.set(i.note, { role: i.role, people: i.people, cut: i.cut, team: i.team }); if (state.activeId === i.note) ensAttach(i.note); }
   ensChip();
 }).catch(() => {});
 

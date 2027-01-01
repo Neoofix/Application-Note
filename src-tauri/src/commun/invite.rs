@@ -93,6 +93,8 @@ struct Live {
     to: Option<Sender<Vec<u8>>>,
     /// Dernière fois que la note était affichée.
     seen: Instant,
+    /// Finie par l'hôte à ce moment-là, alors qu'il avait tout reçu d'ici.
+    sent: Option<Instant>,
 }
 /// Beaucoup de fichiers disparus d'un coup : on demande avant de suivre.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -349,6 +351,7 @@ impl Guest {
                 let Some((note, l)) = self.lives.iter_mut().find(|(_, l)| l.id == id) else { return Ok(()) };
                 let note = *note;
                 l.to = None;
+                l.sent = self.home.ens().all_sent(note).then(Instant::now);
                 self.tried.insert(note, Instant::now());
                 // l'hôte ne connaît plus cette séance : ce qui a été écrit ici passe par le fichier
                 self.home.ens().quit(note);
@@ -678,13 +681,18 @@ impl Guest {
             if left && l.to.is_some() && ens.at_peace(*note) {
                 ens.quit(*note);
             }
-            if ens.session(*note).is_none() && (l.to.is_none() || left) {
+            // l'éditeur a le temps d'enregistrer ce qu'il montrait
+            if ens.session(*note).is_none() && (l.to.is_none() || left) && l.sent.is_none_or(|t| t.elapsed() > Duration::from_secs(3)) {
                 over.push(*note);
             }
         }
         for note in over {
             let Some(l) = self.lives.remove(&note) else { continue };
             self.send(Msg::LiveEnd { id: l.id });
+            // l'hôte a tout : ce fichier n'a rien de neuf à lui rendre, même s'il vient de l'y supprimer
+            if let Some(h) = self.local.get(&l.here).filter(|_| l.sent.is_some()).map(|i| i.hash.clone()) {
+                self.base(&l.here, Some((h.clone(), h)));
+            }
             // pas le même nom des deux côtés (titre retouché à la fin) : celui de l'hôte
             if l.here != l.there && disque::rename(&*self.home, &self.memo.dossier, &l.here, &l.there) {
                 if let Some(x) = self.local.remove(&l.here) {
@@ -731,7 +739,7 @@ impl Guest {
         let (to, rx) = channel(256);
         let (tx, mut out) = channel::<Vec<u8>>(256);
         let here = self.lives.get(&note).map_or(p.clone(), |l| l.here.clone());
-        self.lives.insert(note, Live { id, there: p, here, to: Some(to), seen: Instant::now() });
+        self.lives.insert(note, Live { id, there: p, here, to: Some(to), seen: Instant::now(), sent: None });
         self.home.ens().join(Channel { peer: self.memo.qui.clone(), tx, rx }, Some((note, start)));
         spawn(async move {
             while let Some(b) = out.recv().await {

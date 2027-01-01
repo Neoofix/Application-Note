@@ -397,6 +397,21 @@ fn note_en_direct_dans_le_projet() {
     until("code", || m.f.ens().session(y2).is_some() && t.a.ens().session(x2).is_some());
     m.f.type_in(y2, |b| add(b, 0, " + 1"));
     until("code reçu", || t.a.read("Code.py").is_some_and(|c| c.starts_with("a = 1 + 1")));
+    // supprimée chez l'hôte pendant que l'invité l'écrit : à la Corbeille chez l'invité aussi
+    std::thread::sleep(Duration::from_millis(2600));
+    std::fs::copy(t.a.root.join("Code.py"), t.a.root.join("Autre.py")).unwrap();
+    until("copie", || m.f.read("Autre.py").is_some());
+    let (x3, y3) = (t.a.open("Autre.py"), m.f.open("Autre.py"));
+    m.tx.blocking_send(Ev::View { note: Some(y3) }).ok().unwrap();
+    until("direct", || m.f.ens().session(y3).is_some() && t.a.ens().session(x3).is_some());
+    m.f.type_in(y3, |b| add(b, 0, " + 3"));
+    until("reçu", || t.a.read("Autre.py").is_some_and(|c| c.contains("+ 3")));
+    t.a.trash(&t.a.root.join("Autre.py"));
+    grab(&t.a.store).forget_under(&t.a.root.join("Autre.py"), false);
+    until("supprimée", || m.f.read("Autre.py").is_none());
+    std::thread::sleep(Duration::from_millis(2600));
+    assert!(t.a.read("Autre.py").is_none() && m.f.trashed().len() == 1);
+    m.tx.blocking_send(Ev::View { note: Some(y2) }).ok().unwrap();
     // Notes fermée chez l'invité, qui continue le lendemain sans connexion : ses ajouts arrivent, sans copie
     std::thread::sleep(Duration::from_millis(3000));
     m.restart();

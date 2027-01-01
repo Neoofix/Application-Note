@@ -1,0 +1,11 @@
+/* Projet partagé (commun.js) : qui est là, sous le nom du projet et dans l'arbre. */
+.pj-team { display: flex; align-items: center; gap: 6px; flex: none; margin: 0 10px 6px; padding: 5px 10px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.pj-team[hidden] { display: none; }
+.pj-team:hover, .pj-team:focus-visible { background: var(--surface-2); color: var(--text); outline: 0; }
+.pj-team i, .pj-at { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.pj-team span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-team.off { color: var(--faint); }
+.tn .pj-at { margin-left: auto; margin-right: 4px; }
+.ens-chip.team .ens-quit { display: none; }
+.ens-chip.team { padding: 0; }
+.pt-what { margin-bottom: 12px; }

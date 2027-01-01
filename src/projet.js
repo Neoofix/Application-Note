@@ -365,6 +365,7 @@ async function newProject(preset = null) {
 async function runProject(fenetre = false) {
   const root = state.settings.project;
   if (!root) { toast("Ouvre d'abord un projet (onglet Projets).", "info"); return; }
+  if (!(await communTrust(root))) return;
   let cmds;
   try { cmds = await invoke("project_commands", { root }); } catch (e) { toast(String(e), "error"); return; }
   if (!cmds.length) {
@@ -401,6 +402,7 @@ async function openFolder() {
 function renderProject() {
   const root = state.settings.project;
   proj.head.hidden = !root;
+  communSoon();
   proj.tree.hidden = !root || !proj.hits.hidden;
   proj.empty.hidden = !!root;
   gitProject();
@@ -467,6 +469,7 @@ async function loadTree() {
     markClip();
     markTree();
     gitMark();
+    communMark();
     gitSoon(700); // des fichiers ont pu changer
   } catch (e) {
     if (token !== proj.treeToken) return;
@@ -537,9 +540,11 @@ async function toggleDir(row, open = !row.classList.contains("open")) {
     markClip();
     markTree();
     gitMark();
+    communMark();
   } else {
     proj.open.delete(normPath(path));
     kids.hidden = true;
+    communMark();
   }
   saveOpen();
 }
@@ -906,7 +911,7 @@ async function deleteEntry(row) {
   if (state.settings.confirmations) {
     const res = await modal({
       title: row.dataset.dir ? `Supprimer le dossier « ${name} » ?` : `Supprimer « ${name} » ?`,
-      text: row.dataset.dir ? "Le dossier et tout ce qu'il contient vont dans la Corbeille de Windows (tu pourras les récupérer)." : "Le fichier va dans la Corbeille de Windows (tu pourras le récupérer).",
+      text: (row.dataset.dir ? "Le dossier et tout ce qu'il contient vont dans la Corbeille de Windows (tu pourras les récupérer)." : "Le fichier va dans la Corbeille de Windows (tu pourras le récupérer).") + communGone(),
       actions: [{ label: "Annuler", kind: "ghost", value: false }, { label: "Supprimer", kind: "danger-solid", value: true, primary: true }],
     });
     if (!res.value) return;
@@ -990,6 +995,7 @@ async function projectMenu(x, y, path, missing = false) {
       ["link", "Copier le chemin", () => copyText(path)],
       ...(cur ? [["cog", "Commandes du projet (▶)…", editProjectCommands], ["collapse", "Tout replier", collapseAll]] : []),
       ...(cur ? [["columns", "Tableau des tâches (Kanban)", () => openKanban("project")]] : []),
+      ["share", "Partager le projet…", () => partageProject(path)],
       ["upload", "Exporter le projet (site, PDF…)…", () => exportProject(path)],
       null,
       ...(cur ? [["x", "Fermer le projet", closeProject]] : [["x", "Retirer de la liste", () => forgetProject(path, false).catch((e) => toast(String(e), "error"))]]),
@@ -1018,6 +1024,7 @@ proj.name.addEventListener("click", async (e) => {
     ["cog", "Commandes du projet (▶)…", editProjectCommands],
     ["columns", "Tableau des tâches (Kanban)", () => openKanban("project")],
     ["branch", "Versions du projet (Git)", () => gitOpenPanel()],
+    ["share", "Partager le projet…", () => partageProject(root)],
     ["upload", "Exporter le projet (site, PDF…)…", () => exportProject(root)],
     null,
     ["x", "Fermer le projet", closeProject],

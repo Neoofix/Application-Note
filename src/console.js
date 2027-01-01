@@ -295,6 +295,7 @@ async function runCode(fenetre = false) {
   if (n.sealed) { toast("Une note verrouillée ne peut pas être lancée : son code serait écrit en clair sur le disque. Retire d'abord le verrou.", "info"); return; }
   if (!isRunnable(n)) { toast(`Notes ne sait pas lancer les fichiers ${noteLang(n).name}.`, "info"); return; }
   if (con.installing) { toast("Attends la fin de l'installation en cours.", "info"); return; }
+  if (!(await communTrust(n.path))) return;
   await flush();
   const args = getArgs(n);
   if (/^html?$/.test(noteExt(n))) {
