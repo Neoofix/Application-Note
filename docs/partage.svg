@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 620" width="100%" height="100%" lang="fr" role="document" aria-label="Quelqu'un partage une note avec toi">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 620" width="100%" height="100%" lang="fr" role="document" aria-label="Quelqu'un partage quelque chose avec toi">
   <title>Une note partagée</title>
   <!-- Page ouverte par un lien de partage de Notes : pas de script, rien n'est envoyé. La clé du lien reste dans l'adresse, après le #. -->
   <style>
@@ -26,8 +26,8 @@
     <path d="M10 14h20M10 23h20M10 32h12" stroke="#1d1b16" stroke-width="3.4" stroke-linecap="round"/>
   </g>
   <text class="titre" x="108" y="76">Quelqu'un partage</text>
-  <text class="titre" x="108" y="106">une note avec toi</text>
-  <text x="52" y="152">Elle s'ouvre avec Notes, une application gratuite</text>
+  <text class="titre" x="108" y="106">quelque chose avec toi</text>
+  <text x="52" y="152">Ça s'ouvre avec Notes, une application gratuite</text>
   <text x="52" y="175">pour ordinateur (Windows, Mac, Linux).</text>
 
   <circle class="rond" cx="66" cy="222" r="14"/><text class="num" x="66" y="228">1</text>
@@ -47,7 +47,7 @@
 
   <path d="M52 470h416" stroke="#8885" stroke-width="1"/>
   <text class="petit" x="52" y="500">La personne qui partage doit avoir Notes ouvert.</text>
-  <text class="petit" x="52" y="522">La note passe d'un ordinateur à l'autre, chiffrée :</text>
-  <text class="petit" x="52" y="544">cette page ne la voit pas.</text>
+  <text class="petit" x="52" y="522">Tout passe d'un ordinateur à l'autre, chiffré :</text>
+  <text class="petit" x="52" y="544">cette page n'en voit rien.</text>
   <a href="https://github.com/Neoofix/Application-Note/blob/main/docs/partage.md"><text class="petit" x="52" y="574" text-decoration="underline">En savoir plus</text></a>
 </svg>

@@ -13,6 +13,18 @@ une note avec toi.
 
 La personne qui partage doit avoir **Notes ouvert** au moment où tu ouvres le lien.
 
+## Partager tout un projet
+
+Menu du projet (son nom, dans l'onglet Projets) › « Partager le projet… ». Deux façons :
+
+- **Il reçoit une copie** : tous les fichiers, dans un nouveau dossier chez lui.
+- **On y travaille à deux** : vous avez les mêmes fichiers, chacun chez soi. Ce que l'un change, ajoute, renomme ou
+  supprime change aussi chez l'autre (un fichier supprimé va dans la Corbeille). Une note ouverte par vous deux s'écrit
+  en direct. Chacun peut continuer seul : tout se met ensemble quand vous vous retrouvez, et si un fichier a changé des
+  deux côtés, les deux versions sont gardées.
+
+Ne partent pas : les notes verrouillées, les fichiers cachés (`.git`, `.env`…) et les programmes (`.exe`).
+
 ## Partager une note
 
 Bouton « Partager » en haut de Notes, ou clic droit sur la note. Deux façons :

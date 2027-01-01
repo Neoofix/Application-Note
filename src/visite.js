@@ -17,7 +17,7 @@
    Clavier : → / Entrée = suivant, ← = précédent, Échap = quitter (dans la bulle pour le tutoriel). */
 
 /** Nouveautés annoncées après une mise à jour (à tenir à jour à chaque version). */
-const NOUVEAUTES = "Partage une note par un lien : ton ami l'ouvre dans son Notes, sans compte, ou vous écrivez à deux dedans en direct (bouton Partager, en haut) ; ton téléphone passe par la même fenêtre. Historique : clic droit sur une note pour revenir à la version d'hier ou de la semaine dernière. Espaces de travail : enregistre plusieurs dispositions et change en un clic (Ctrl+F6). Présentation : ta note en diapositives, en plein écran (Ctrl+F5). Range Notes comme tu veux : prends une barre, la console ou un panneau par sa poignée et pose-le où tu veux, même dans sa propre fenêtre. Dans Paramètres › Extensions : « Note éclair » (Alt+Maj+N dans n'importe quel logiciel), « Calendrier », « Enregistrer un cours » (clique à côté d'une ligne pour réécouter ce moment), « Côte à côte » (écris sur tes PDF, entoure, signe), « Fiches de révision » (Claude peut en proposer à partir d'un cours) et « Bac à sable + ».";
+const NOUVEAUTES = "Partage tout un projet par un lien : ton ami en reçoit une copie, ou vous y travaillez à deux. Vous avez les mêmes fichiers, et une note ouverte par vous deux s'écrit en direct. Clique sur le nom du projet, puis « Partager le projet… ».";
 
 const TOUR_STEPS = [
   {
