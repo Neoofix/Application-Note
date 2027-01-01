@@ -7,6 +7,7 @@ mod chiffre;
 mod cloud;
 mod dictee;
 mod export;
+mod commun;
 mod ensemble;
 mod ext;
 mod fenetres;
@@ -448,7 +449,10 @@ fn project_remove(app: AppHandle, db: State<Db>, path: String, delete: bool) -> 
     }
     let mut store = lock(&db);
     store.forget_under(&p, !delete);
-    persist(&store)
+    persist(&store)?;
+    drop(store);
+    commun::root_moved(&p, None);
+    Ok(())
 }
 
 /// Renomme le dossier d'un projet ; les notes ouvertes suivent.
@@ -459,6 +463,8 @@ fn project_rename_root(app: AppHandle, db: State<Db>, path: String, name: String
     let mut store = lock(&db);
     store.moved(&from, &to);
     persist(&store)?;
+    drop(store);
+    commun::root_moved(&from, Some(&to));
     Ok(to.to_string_lossy().into_owned())
 }
 
@@ -1259,6 +1265,10 @@ struct Sealed {
 async fn seal_note(app: AppHandle, id: u64, password: String) -> Result<Sealed, String> {
     let db = app.state::<Db>();
     lock(&db).check_sealable(id)?;
+    let path = lock(&db).data.notes.iter().find(|n| n.id == id).and_then(|n| n.path.clone());
+    if let Some(who) = path.and_then(|p| commun::owner(Path::new(&p))) {
+        return Err(format!("Cette note est dans le projet de {who} : la verrouiller la ferait disparaître chez tout le monde. Copie-la ailleurs d'abord."));
+    }
     let key = chiffre::new_key(&password, chiffre::COST)?;
     let mut store = lock(&db);
     let sounds = store.sounds(id);
@@ -1957,6 +1967,7 @@ fn main() {
             run::set_tools_dir(dir.join("outils"));
             git::set_data_dir(&dir);
             log_panics(dir.join("plantages.log"));
+            commun::init(&dir);
             partage::init(app.handle(), &dir);
             let mut store = Store::load(dir);
             let tour = store.data.launch(env!("CARGO_PKG_VERSION"));
@@ -2223,6 +2234,7 @@ fn main() {
             ensemble::ensemble_quit,
             partage::share_status,
             partage::share_create,
+            partage::share_project,
             partage::share_stop,
             partage::share_name,
             partage::share_open,
@@ -2231,6 +2243,10 @@ fn main() {
             partage::share_join,
             partage::share_drop,
             partage::share_clipboard,
+            commun::commun_status,
+            commun::commun_view,
+            commun::commun_answer,
+            commun::commun_leave,
             code_tools,
             install_tool,
             portable_tool,

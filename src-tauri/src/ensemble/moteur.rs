@@ -743,7 +743,8 @@ impl Guest {
                 // pas encore rangée par l'hôte : renvoyée, d'après la version d'avant la coupure
                 Ok(match &self.sent {
                     Some(op) if self.seq > seen => vec![Msg::Edit { rev: self.back.rev, seq: self.seq, op: op.clone(), caret: None }],
-                    _ => vec![],
+                    Some(_) => vec![], // rangée : l'accusé arrive, la suite partira avec lui
+                    None => self.send(),
                 })
             }
             Msg::Ack { seq } => {
@@ -851,7 +852,6 @@ impl Guest {
         (self.desk.pull(&self.doc), out)
     }
     /// Tout ce qui a été écrit ici est chez l'hôte.
-    #[cfg(test)]
     pub fn settled(&self) -> bool {
         self.sent.is_none() && self.wait.is_none()
     }

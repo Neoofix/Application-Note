@@ -54,7 +54,7 @@ impl Place for App {
 }
 
 /// Peut-on écrire à deux dans cette note ? Sinon, pourquoi.
-fn refusal(n: &Note) -> Option<&'static str> {
+pub fn refusal(n: &Note) -> Option<&'static str> {
     let ext = n.path.as_deref().map(Path::new).and_then(|p| p.extension()).map(|e| e.to_string_lossy().to_lowercase()).or(n.ext.clone()).unwrap_or_default();
     if n.sealed.is_some() {
         Some("Une note verrouillée ne se partage pas.")
@@ -98,6 +98,8 @@ struct St {
 
 struct Room {
     note: u64,
+    /// Note d'un projet partagé (`commun.rs`) : rien n'est annoncé, c'est le projet qui dit qui est là.
+    team: bool,
     st: Mutex<St>,
 }
 impl Room {
@@ -115,6 +117,7 @@ pub struct Info {
     /// Connexion coupée : on continue chacun de son côté.
     cut: bool,
     ended: bool,
+    team: bool,
 }
 
 #[derive(Serialize)]
@@ -138,12 +141,12 @@ impl St {
             Side::Guest(g) => &g.desk,
         }
     }
-    fn info(&self, note: u64) -> Info {
+    fn info(&self, room: &Room) -> Info {
         let (role, people, cut) = match &self.side {
             Side::Host(h) => ("host", h.others(), h.others().is_empty() && h.cut() > 0),
             Side::Guest(g) => ("guest", g.others(), g.cut),
         };
-        Info { note, role, people, cut, ended: self.ended.is_some() }
+        Info { note: room.note, role, people, cut, ended: self.ended.is_some(), team: room.team }
     }
     fn send(&self, who: u32, m: &Msg) {
         if let Some(c) = self.conns.iter().find(|c| c.who == who) {
@@ -250,7 +253,7 @@ impl Hub {
         out
     }
     fn tell(&self, room: &Room, st: &St) {
-        self.place.say(json!({ "kind": "state", "info": st.info(room.note) }));
+        self.place.say(json!({ "kind": "state", "info": st.info(room) }));
     }
     /// L'éditeur a quelque chose à prendre.
     fn wake(&self, room: &Room, st: &mut St) {
@@ -278,12 +281,12 @@ impl Hub {
 
     /* ---------- l'hôte ---------- */
 
-    pub fn host(self: &Arc<Self>, id: u64, ch: Channel) {
+    pub fn host(self: &Arc<Self>, id: u64, ch: Channel, team: bool) {
         let hub = self.clone();
         tauri::async_runtime::spawn(async move {
             let Channel { peer, tx, mut rx } = ch;
             let mut conn = Conn::new(tx);
-            let room = match hub.check(id).and_then(|()| hub.host_room(id)) {
+            let room = match hub.check(id).and_then(|()| hub.host_room(id, team)) {
                 Ok(r) => r,
                 Err(why) => {
                     conn.send(&Msg::Bye { why: Some(why) });
@@ -327,36 +330,40 @@ impl Hub {
     }
 
     /// La séance de cette note, créée au besoin.
-    fn host_room(&self, id: u64) -> Result<Arc<Room>, String> {
+    fn host_room(&self, id: u64, team: bool) -> Result<Arc<Room>, String> {
         let mut rooms = self.rooms();
         if let Some(r) = rooms.iter().find(|r| r.note == id) {
             if r.lock().ended.is_none() {
-                return Ok(r.clone());
+                // images nommées autrement dans un projet partagé : pas les deux à la fois
+                return if r.team == team { Ok(r.clone()) } else { Err("Cette note est déjà écrite à deux d'une autre façon.".into()) };
             }
         }
         let note = self.note(id).ok_or(GONE)?;
         rooms.retain(|r| r.note != id);
-        let mut imgs = Images::default();
+        let mut imgs = Images::new(team);
         let mut blocks = note.blocks.clone();
         imgs.to_shared(&*self.place, id, &mut blocks);
         let host = Host::new(random(), "", Doc::from_note(&note.title, &blocks), note.md, kind_of(&note));
-        let room = Arc::new(Room { note: id, st: Mutex::new(St::new(Side::Host(host), imgs, (note.title, note.blocks))) });
+        let room = Arc::new(Room { note: id, team, st: Mutex::new(St::new(Side::Host(host), imgs, (note.title, note.blocks))) });
         rooms.push(room.clone());
         // l'éditeur se branche s'il montre cette note
-        self.place.say(json!({ "kind": "start", "info": room.lock().info(id) }));
+        self.place.say(json!({ "kind": "start", "info": room.lock().info(&room) }));
         Ok(room)
     }
 
     /* ---------- l'invité ---------- */
 
-    pub fn join(self: &Arc<Self>, ch: Channel) {
+    /// `team` : note d'un projet partagé, déjà ici, et son contenu la dernière fois que les deux côtés étaient
+    /// pareils (rien : seulement reprendre une séance coupée).
+    pub fn join(self: &Arc<Self>, ch: Channel, team: Option<(u64, Option<(String, Vec<Block>)>)>) {
         let hub = self.clone();
         tauri::async_runtime::spawn(async move {
             let Channel { peer, tx, mut rx } = ch;
             let mut conn = Conn::new(tx);
             let mut inbox = Inbox::default();
             let mut known: Option<Arc<Room>> = None;
-            let refused = |why: &str| hub.place.say(json!({ "kind": "refused", "why": why }));
+            let own = team.as_ref().map(|t| t.0);
+            let refused = |why: &str| if own.is_none() { hub.place.say(json!({ "kind": "refused", "why": why })) };
             loop {
                 let got = match rx.recv().await {
                     Some(bytes) => inbox.feed(bytes),
@@ -369,7 +376,7 @@ impl Hub {
                         return refused("Vous n'avez pas la même version de Notes : mettez-la à jour des deux côtés.");
                     }
                     Ok(Some(Got::Msg(Msg::Open { session, .. }))) => {
-                        known = hub.rooms().iter().find(|r| matches!(&*r.lock(), St { side: Side::Guest(g), ended: None, .. } if g.back.session == session)).cloned();
+                        known = hub.rooms().iter().find(|r| own.is_none_or(|id| r.note == id) && matches!(&*r.lock(), St { side: Side::Guest(g), ended: None, .. } if g.back.session == session)).cloned();
                         let back = known.as_ref().and_then(|r| {
                             let mut st = r.lock();
                             st.close(0);
@@ -396,7 +403,12 @@ impl Hub {
                     }
                     Ok(Some(Got::Msg(m @ Msg::Welcome { .. }))) => {
                         let who = (0, conn.serial);
-                        match hub.guest_room(m, &peer, conn) {
+                        let made = match team {
+                            Some((id, Some(start))) => hub.guest_team(m, &peer, conn, id, start),
+                            Some(_) => return conn.close(),
+                            None => hub.guest_room(m, &peer, conn),
+                        };
+                        match made {
                             Ok(room) => return hub.listen(room, who, rx, inbox).await,
                             Err(why) => return refused(&why),
                         }
@@ -416,6 +428,34 @@ impl Hub {
                 }
             }
         });
+    }
+
+    /// Même chose pour un fichier d'un projet partagé : la note est déjà ici, elle rejoint celle de l'hôte.
+    fn guest_team(&self, m: Msg, peer: &str, mut conn: Conn, id: u64, start: (String, Vec<Block>)) -> Result<Arc<Room>, String> {
+        let mut guest = match Guest::new(m) {
+            Ok(g) if self.note(id).is_some_and(|n| refusal(&n).is_none()) => g,
+            _ => {
+                conn.close();
+                return Err(GONE.into());
+            }
+        };
+        guest.people = vec![Person { id: 0, name: clean_name(peer), color: 0 }];
+        guest.host_name = clean_name(peer);
+        conn.who = 0;
+        // ce qui a été tapé ici depuis `start` sera reporté sur la note de l'hôte (`absorb`)
+        let mut st = St::new(Side::Guest(guest), Images::new(true), start);
+        (st.unsaved, st.alone) = (true, None);
+        st.conns.push(conn);
+        let room = Arc::new(Room { note: id, team: true, st: Mutex::new(st) });
+        self.format(&room, &room.lock());
+        let old = self.room(id);
+        if let Some(old) = old {
+            self.end(&old, &mut old.lock(), None, None);
+            self.rooms().retain(|r| !Arc::ptr_eq(r, &old));
+        }
+        self.rooms().push(room.clone());
+        self.place.say(json!({ "kind": "start", "info": room.lock().info(&room) }));
+        Ok(room)
     }
 
     /// La note arrive : une nouvelle note à moi, gardée à la fin.
@@ -456,8 +496,8 @@ impl Hub {
         for key in wanted {
             st.send(0, &Msg::Want { key });
         }
-        let info = st.info(id);
-        let room = Arc::new(Room { note: id, st: Mutex::new(st) });
+        let room = Arc::new(Room { note: id, team: false, st: Mutex::new(st) });
+        let info = room.lock().info(&room);
         self.rooms().push(room.clone());
         self.place.say(json!({ "kind": "joined", "note": note, "info": info }));
         Ok(room)
@@ -545,7 +585,7 @@ impl Hub {
                 if empty {
                     self.end(room, &mut st, Some(&format!("{name} a quitté la note.")), None);
                 } else {
-                    self.place.say(json!({ "kind": "left", "note": room.note, "name": name }));
+                    self.place.say(json!({ "kind": "left", "note": room.note, "name": name, "team": room.team }));
                     self.tell(room, &st);
                     self.wake(room, &mut st);
                 }
@@ -602,7 +642,7 @@ impl Hub {
         let Side::Guest(g) = &st.side else { return };
         let mut changed = false;
         self.place.store(&mut |s| {
-            if let Some(n) = s.data.notes.iter_mut().find(|n| n.id == room.note && n.path.is_none() && n.ext.is_none() && n.md != g.md) {
+            if let Some(n) = s.data.notes.iter_mut().find(|n| n.id == room.note && (n.path.is_none() && n.ext.is_none() || room.team && kind_of(n).is_none()) && n.md != g.md) {
                 n.md = g.md;
                 changed = true;
             }
@@ -643,7 +683,7 @@ impl Hub {
         if !st.desk().attached() {
             st.save(&*self.place, room.note);
         }
-        self.place.say(json!({ "kind": "end", "info": st.info(room.note), "why": mine }));
+        self.place.say(json!({ "kind": "end", "info": st.info(room), "why": mine }));
     }
 
     fn tick(&self) {
@@ -683,10 +723,10 @@ impl Hub {
 
     pub fn state(&self) -> Vec<Info> {
         let rooms = self.rooms().clone();
-        rooms.iter().map(|r| r.lock().info(r.note)).filter(|i| !i.ended).collect()
+        rooms.iter().map(|r| r.lock().info(r)).filter(|i| !i.ended).collect()
     }
     pub fn wants_back(&self) -> bool {
-        self.rooms().clone().iter().any(|r| matches!(&*r.lock(), St { side: Side::Guest(g), ended: None, .. } if g.cut))
+        self.rooms().clone().iter().any(|r| !r.team && matches!(&*r.lock(), St { side: Side::Guest(g), ended: None, .. } if g.cut))
     }
     /// L'éditeur montre la note : `title` et `blocks` = ce qui est affiché, déjà enregistré.
     pub fn attach(&self, note: u64, title: &str, blocks: Vec<Block>) -> Option<Reply> {
@@ -742,7 +782,7 @@ impl Hub {
             st.imgs.to_local(&*self.place, room.note, &mut e.blocks);
             sanitize_blocks(&mut e.blocks);
         }
-        Reply { pull, info: st.info(room.note) }
+        Reply { pull, info: st.info(room) }
     }
     pub fn quit(&self, note: u64) {
         if let Some(room) = self.room(note) {
@@ -751,6 +791,28 @@ impl Hub {
                 self.end(&room, &mut st, None, None);
             }
         }
+    }
+    /// Numéro de la séance en cours dans cette note.
+    pub fn session(&self, note: u64) -> Option<String> {
+        let room = self.room(note)?;
+        let st = room.lock();
+        match &st.side {
+            _ if st.ended.is_some() => None,
+            Side::Host(h) => Some(h.session.clone()),
+            Side::Guest(g) => Some(g.back.session.clone()),
+        }
+    }
+    /// Invité : tout ce qui est écrit ici est chez l'hôte, et le fichier d'ici contient toute la note commune.
+    pub fn at_peace(&self, note: u64) -> bool {
+        let Some(room) = self.room(note) else { return false };
+        let mut st = room.lock();
+        if st.ended.is_some() || !matches!(&st.side, Side::Guest(g) if g.settled()) {
+            return false;
+        }
+        let Some(now) = stored(&*self.place, note) else { return false };
+        let (title, blocks) = (st.doc().title(), now.1);
+        let same = st.read(&*self.place, note, &title, blocks) == *st.doc();
+        same && now.0 == title
     }
     /// L'interface vient de se recharger : plus aucun éditeur n'est branché.
     pub fn forget_views(&self) {
@@ -795,20 +857,20 @@ fn random() -> String {
 /* ------------------------------ application ------------------------------ */
 
 static HUB: OnceLock<Arc<Hub>> = OnceLock::new();
-fn hub(app: &AppHandle) -> &'static Arc<Hub> {
+pub fn hub(app: &AppHandle) -> &'static Arc<Hub> {
     HUB.get_or_init(|| Hub::new(App(app.clone())))
 }
 
 /// Quelqu'un vient d'ouvrir le lien « Écrire à deux » de la note `note_id` : il entre dans la séance.
 /// Un invité coupé repasse par ici quand la connexion revient.
 pub fn host(app: &AppHandle, note_id: u64, ch: Channel) {
-    hub(app).host(note_id, ch);
+    hub(app).host(note_id, ch, false);
 }
 
 /// L'utilisateur a ouvert le lien « Écrire à deux » de quelqu'un, ou la connexion est revenue :
 /// une séance coupée reprend dans la même note.
 pub fn join(app: &AppHandle, ch: Channel) {
-    hub(app).join(ch);
+    hub(app).join(ch, None);
 }
 
 /// Une séance d'invité est coupée et attend que la connexion revienne (rappeler `join`).

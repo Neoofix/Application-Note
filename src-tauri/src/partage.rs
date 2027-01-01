@@ -1,4 +1,4 @@
-//! Partager une note par un lien, d'ordinateur à ordinateur (chiffré, sans compte).
+//! Partager une note ou un projet entier (`commun.rs`) par un lien, d'ordinateur à ordinateur (chiffré, sans compte).
 //!
 //! Transport : `iroh` (QUIC). Les deux ordinateurs se connectent directement quand c'est possible, sinon
 //! par un relais public d'iroh, qui ne voit passer que du contenu chiffré. Le lien contient l'identité de
@@ -89,8 +89,16 @@ type Token = [u8; 16];
 fn check(bytes: &[u8]) -> [u8; 4] {
     bytes.iter().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(*b)).wrapping_mul(0x0100_0193)).to_be_bytes()
 }
-fn make_link(id: EndpointId, token: &Token) -> String {
-    let mut b = vec![1u8];
+/// Ce que dit un lien : à quel ordinateur parler, avec quel jeton, et s'il donne un projet entier.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Target {
+    id: EndpointId,
+    token: Token,
+    project: bool,
+}
+/// Un projet a un autre numéro de version : une ancienne Notes dit « mets Notes à jour ».
+fn make_link(id: EndpointId, token: &Token, project: bool) -> String {
+    let mut b = vec![if project { 2u8 } else { 1 }];
     b.extend(id.as_bytes());
     b.extend(token);
     b.extend(check(&b));
@@ -99,7 +107,7 @@ fn make_link(id: EndpointId, token: &Token) -> String {
 const NOT_A_LINK: &str = "Ce n'est pas un lien de partage de Notes.";
 const BROKEN: &str = "Ce lien est incomplet : recopie-le en entier.";
 /// Lit un lien, même au milieu d'un message.
-fn read_link(text: &str) -> Result<(EndpointId, Token), String> {
+fn read_link(text: &str) -> Result<Target, String> {
     let mut out = Err(NOT_A_LINK.to_string());
     for (i, m) in text.match_indices("notes-") {
         let code: String = text[i + m.len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
@@ -111,11 +119,11 @@ fn read_link(text: &str) -> Result<(EndpointId, Token), String> {
         if b.len() < 5 || check(&b[..b.len() - 4]) != b[b.len() - 4..] {
             continue;
         }
-        if b[0] != 1 || b.len() != 53 {
+        if ![1, 2].contains(&b[0]) || b.len() != 53 {
             return Err("Ce lien vient d'une version plus récente de Notes : mets Notes à jour (Paramètres › Mises à jour).".into());
         }
         let id = b[1..33].try_into().ok().and_then(|k| EndpointId::from_bytes(k).ok()).ok_or(BROKEN)?;
-        return Ok((id, b[33..49].try_into().map_err(|_| BROKEN)?));
+        return Ok(Target { id, token: b[33..49].try_into().map_err(|_| BROKEN)?, project: b[0] == 2 });
     }
     out
 }
@@ -133,7 +141,11 @@ pub enum Mode {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct Link {
     jeton: String,
+    /// 0 : un projet.
     note: u64,
+    /// Dossier d'un projet partagé en entier.
+    #[serde(default)]
+    projet: Option<PathBuf>,
     mode: Mode,
     cree: i64,
     #[serde(default)]
@@ -161,7 +173,7 @@ fn clean_name(s: &str) -> String {
     let s: String = s.chars().filter(|c| !c.is_control() && !matches!(*c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')).take(40).collect();
     s.trim().to_string()
 }
-fn who(s: &str) -> String {
+pub(crate) fn who(s: &str) -> String {
     let s = clean_name(s);
     if s.is_empty() { "Quelqu'un".into() } else { s }
 }
@@ -241,6 +253,8 @@ pub enum No {
     Arrete,
     Illisible,
     Lourde,
+    /// Projet trop gros, ou dossier introuvable.
+    Projet,
 }
 impl No {
     fn friend(self) -> &'static str {
@@ -248,6 +262,7 @@ impl No {
             No::Arrete => "Ce lien ne marche plus : la personne qui te l'a envoyé l'a arrêté.",
             No::Illisible => "L'ordinateur de ton ami n'arrive pas à lire cette note.",
             No::Lourde => "Cette note est trop lourde pour être envoyée (40 Mo au plus).",
+            No::Projet => "Ce projet ne peut pas être envoyé pour l'instant : son dossier est introuvable ou trop gros.",
         }
     }
 }
@@ -305,7 +320,7 @@ struct Hello {
     jeton: String,
     nom: String,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Default)]
 struct Answer {
     #[serde(default)]
     non: Option<No>,
@@ -320,6 +335,9 @@ struct Answer {
     note: u64,
     #[serde(default)]
     images: Vec<Piece>,
+    /// Projet entier : nombre de fichiers et taille.
+    #[serde(default)]
+    projet: Option<(usize, u64)>,
 }
 
 async fn write_frame(s: &mut SendStream, data: &[u8]) -> Result<(), String> {
@@ -355,8 +373,9 @@ async fn hang_up(conn: &Connection, wait: u64) {
 }
 
 /// Relie un flux à un `Channel`.
-fn bridge(conn: Connection, mut s: SendStream, mut r: RecvStream, peer: String) -> Channel {
-    let (tx, mut out) = channel::<Vec<u8>>(64);
+/// `depth` : messages en attente d'envoi (peu pour un projet, où la frappe doit doubler les fichiers).
+fn bridge(conn: Connection, mut s: SendStream, mut r: RecvStream, peer: String, depth: usize) -> Channel {
+    let (tx, mut out) = channel::<Vec<u8>>(depth);
     let (inn, rx) = channel::<Vec<u8>>(64);
     let over = Arc::new(Notify::new());
     let end = over.clone();
@@ -395,6 +414,10 @@ fn bridge(conn: Connection, mut s: SendStream, mut r: RecvStream, peer: String) 
 
 /// Ce dont le partage a besoin du reste de Notes (remplacé dans les tests).
 trait Home: Send + Sync + 'static {
+    /// Projet à partager : nom, fichiers, octets.
+    fn weigh(&self, root: &Path) -> Result<(String, usize, u64), String>;
+    /// Quelqu'un entre dans le projet.
+    fn project_guest(&self, root: PathBuf, who: String, mode: Mode, ch: Channel);
     fn pack(&self, note: u64, full: bool) -> Result<Pack, No>;
     /// Quelqu'un entre dans une séance « écrire à deux ».
     fn guest(&self, note: u64, ch: Channel);
@@ -439,7 +462,9 @@ struct Live {
     ep: Endpoint,
     who: String,
     /// Pour y revenir après une coupure.
-    link: (EndpointId, Token),
+    link: Target,
+    title: String,
+    mode: Mode,
 }
 /// Aperçu montré avant d'accepter.
 #[derive(Serialize, Clone, Debug)]
@@ -449,6 +474,8 @@ pub struct Opened {
     title: String,
     who: String,
     size: u64,
+    /// Projet entier : nombre de fichiers.
+    files: Option<usize>,
     images: usize,
     /// Type de fichier d'une note de code.
     ext: Option<String>,
@@ -537,6 +564,11 @@ impl Hub {
 
     /* ---------- celui qui partage ---------- */
 
+    async fn create_project(self: &Arc<Self>, root: PathBuf, mode: Mode) -> Result<String, String> {
+        let (me, dir) = (self.clone(), root.clone());
+        spawn_blocking(move || me.home.weigh(&dir)).await.map_err(|e| e.to_string())??;
+        self.link(0, Some(root), mode).await
+    }
     async fn create(self: &Arc<Self>, note: u64, mode: Mode) -> Result<String, String> {
         if mode == Mode::Ensemble {
             self.home.check(note)?;
@@ -547,10 +579,15 @@ impl Hub {
             No::Arrete => "Cette note est verrouillée ou n'existe plus : elle ne peut pas être partagée.",
             No::Illisible => "Impossible de lire cette note.",
             No::Lourde => "Cette note est trop lourde pour être partagée (40 Mo au plus) : enlève des images.",
+            No::Projet => No::Projet.friend(),
         })?;
+        self.link(note, None, mode).await
+    }
+    /// Lien de cette note ou de ce projet, créé au besoin.
+    async fn link(self: &Arc<Self>, note: u64, projet: Option<PathBuf>, mode: Mode) -> Result<String, String> {
         let (new, key) = (b64(&random::<16>()?), b64(&random::<32>()?));
         let jeton = self.edit(|c| {
-            if let Some(l) = c.liens.iter().find(|l| l.note == note && l.mode == mode) {
+            if let Some(l) = c.liens.iter().find(|l| l.note == note && l.projet == projet && l.mode == mode) {
                 return Ok(l.jeton.clone());
             }
             if c.liens.len() >= MAX_LINKS {
@@ -559,7 +596,7 @@ impl Hub {
             if c.key().is_none() {
                 c.cle = Some(key);
             }
-            c.liens.push(Link { jeton: new.clone(), note, mode, cree: store::now_ms(), ouvert: 0, dernier: None });
+            c.liens.push(Link { jeton: new.clone(), note, projet, mode, cree: store::now_ms(), ouvert: 0, dernier: None });
             Ok(new)
         })??;
         self.sync().await?;
@@ -569,7 +606,7 @@ impl Hub {
     fn link_of(&self, l: &Link) -> Option<String> {
         let id = grab(&self.conf).key()?.public();
         let t = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&l.jeton).ok()?.try_into().ok()?;
-        Some(make_link(id, &t))
+        Some(make_link(id, &t, l.projet.is_some()))
     }
     /// Retire des liens et raccroche ceux qui s'en servent.
     fn remove(self: &Arc<Self>, gone: impl Fn(&Link) -> bool) -> Result<bool, String> {
@@ -590,7 +627,7 @@ impl Hub {
         if self.count.load(Ordering::SeqCst) == 0 {
             return;
         }
-        let _ = self.remove(|l| !st.data.notes.iter().any(|n| n.id == l.note && n.sealed.is_none()));
+        let _ = self.remove(|l| l.projet.is_none() && !st.data.notes.iter().any(|n| n.id == l.note && n.sealed.is_none()));
     }
 
     async fn serve(self: Arc<Self>, ep: Endpoint) {
@@ -622,6 +659,9 @@ impl Hub {
         let link = find();
         // inscrit avant de lire la note : « Arrêter » coupe aussi un envoi en cours
         grab(&self.live).push((hello.jeton.clone(), conn.clone()));
+        if let Some((l, root)) = link.as_ref().and_then(|l| l.projet.clone().map(|r| (l.clone(), r))) {
+            return self.project(conn, s, r, &hello, l, root).await;
+        }
         let pack = match &link {
             None => Err(No::Arrete),
             Some(l) => {
@@ -636,15 +676,11 @@ impl Hub {
                 .map_err(|e| e.to_string())?
             }
         };
-        let no = |non| Answer { non: Some(non), mode: None, titre: String::new(), nom: String::new(), note: 0, images: vec![] };
         let (link, (pack, body)) = match (find(), pack) {
             (Some(l), Ok(p)) => (l, p),
             (l, p) => {
                 let e = p.err().filter(|_| l.is_some()).unwrap_or(No::Arrete);
-                write_frame(&mut s, &serde_json::to_vec(&no(e)).map_err(|e| e.to_string())?).await?;
-                let _ = s.finish();
-                hang_up(&conn, 5).await;
-                return Ok(());
+                return self.refuse(&conn, &mut s, e).await;
             }
         };
         let guest = who(&hello.nom);
@@ -656,6 +692,7 @@ impl Hub {
             nom: grab(&self.conf).nom.clone(),
             note: if copy { body.len() as u64 } else { 0 },
             images: pack.images.iter().map(|(n, b)| Piece { nom: n.clone(), taille: b.len() as u64 }).collect(),
+            projet: None,
         };
         write_frame(&mut s, &serde_json::to_vec(&answer).map_err(|e| e.to_string())?).await?;
         if copy {
@@ -679,7 +716,33 @@ impl Hub {
             return Ok(());
         }
         self.used(&link, &pack.title, &guest);
-        self.home.guest(link.note, bridge(conn.clone(), s, r, guest));
+        self.home.guest(link.note, bridge(conn.clone(), s, r, guest, 64));
+        conn.closed().await;
+        Ok(())
+    }
+    async fn refuse(&self, conn: &Connection, s: &mut SendStream, why: No) -> Result<(), String> {
+        let a = Answer { non: Some(why), ..Default::default() };
+        write_frame(s, &serde_json::to_vec(&a).map_err(|e| e.to_string())?).await?;
+        let _ = s.finish();
+        hang_up(conn, 5).await;
+        Ok(())
+    }
+    /// Tout un projet : l'ami voit d'abord son nom et sa taille, puis il accepte (ou s'en va).
+    async fn project(self: &Arc<Self>, conn: Connection, mut s: SendStream, mut r: RecvStream, hello: &Hello, link: Link, root: PathBuf) -> Result<(), String> {
+        let (me, dir) = (self.clone(), root.clone());
+        let Ok((title, files, size)) = spawn_blocking(move || me.home.weigh(&dir)).await.map_err(|e| e.to_string())? else {
+            return self.refuse(&conn, &mut s, No::Projet).await;
+        };
+        let answer = Answer { mode: Some(link.mode), titre: title.clone(), nom: grab(&self.conf).nom.clone(), projet: Some((files, size)), ..Default::default() };
+        write_frame(&mut s, &serde_json::to_vec(&answer).map_err(|e| e.to_string())?).await?;
+        let go = timeout(Duration::from_secs(15 * 60), read_frame(&mut r, 16)).await.map_err(|_| "trop lent")??;
+        if go.as_deref() != Some(GO) || !grab(&self.conf).liens.iter().any(|l| l.jeton == link.jeton) {
+            conn.close(0u32.into(), b"");
+            return Ok(());
+        }
+        let guest = who(&hello.nom);
+        self.used(&link, &title, &guest);
+        self.home.project_guest(root, guest.clone(), link.mode, bridge(conn.clone(), s, r, guest, 2));
         conn.closed().await;
         Ok(())
     }
@@ -698,20 +761,20 @@ impl Hub {
 
     /// Lit un lien et ce qu'il donne. Rien n'est gardé ailleurs qu'en mémoire (`inbox`).
     async fn open(self: &Arc<Self>, text: &str, progress: impl Fn(u64, u64)) -> Result<Opened, String> {
-        let (id, token) = read_link(text)?;
-        if grab(&self.conf).key().is_some_and(|k| k.public() == id) {
+        let link = read_link(text)?;
+        if grab(&self.conf).key().is_some_and(|k| k.public() == link.id) {
             return Err("C'est ton propre lien : envoie-le à la personne qui doit recevoir la note.".into());
         }
         let ep = self.bind(None).await?;
         let res = tokio::select! {
-            r = self.fetch(&ep, id, &token, progress) => r,
+            r = self.fetch(&ep, &link, progress) => r,
             _ = self.cancel.notified() => Err("Annulé.".into()),
         };
         let (opened, item) = match res {
             // une invitation garde sa connexion jusqu'à la réponse ; sinon, tout est déjà là
             Ok((o, Got::Live(conn, s, r))) => {
-                let who = o.who.clone();
-                (o, Inbox::Live(Box::new(Live { conn, s, r, ep, who, link: (id, token) })))
+                let (who, title, mode) = (o.who.clone(), o.title.clone(), o.mode);
+                (o, Inbox::Live(Box::new(Live { conn, s, r, ep, who, link, title, mode })))
             }
             r => {
                 spawn(async move { ep.close().await });
@@ -730,8 +793,8 @@ impl Hub {
         drop_item(old);
         Ok(opened)
     }
-    async fn fetch(&self, ep: &Endpoint, id: EndpointId, token: &Token, progress: impl Fn(u64, u64)) -> Result<(Opened, Got), String> {
-        let conn = match timeout(Duration::from_secs(35), ep.connect(self.address(id), ALPN)).await {
+    async fn fetch(&self, ep: &Endpoint, link: &Target, progress: impl Fn(u64, u64)) -> Result<(Opened, Got), String> {
+        let conn = match timeout(Duration::from_secs(35), ep.connect(self.address(link.id), ALPN)).await {
             Ok(Ok(c)) => c,
             Ok(Err(e)) if format!("{e:?}").contains("application protocol") => {
                 return Err("Vous n'avez pas la même version de Notes, ton ami et toi : mettez Notes à jour tous les deux.".into());
@@ -749,15 +812,20 @@ impl Hub {
         let lost = |_| "La connexion s'est coupée. Réessaie : ton ami doit garder Notes ouvert.".to_string();
         let slow = |_| "L'ordinateur de ton ami met trop de temps à répondre. Réessaie.".to_string();
         let (mut s, mut r) = conn.open_bi().await.map_err(|e| lost(e.to_string()))?;
-        let hello = Hello { jeton: b64(token), nom: grab(&self.conf).nom.clone() };
+        let hello = Hello { jeton: b64(&link.token), nom: grab(&self.conf).nom.clone() };
         write_frame(&mut s, &serde_json::to_vec(&hello).map_err(|e| e.to_string())?).await.map_err(lost)?;
         let a: Answer = timeout(Duration::from_secs(60), read_json(&mut r, 1024 * 1024)).await.map_err(slow)?.map_err(lost)?;
         if let Some(no) = a.non {
             conn.close(0u32.into(), b"");
             return Err(no.friend().into());
         }
-        let mut o = Opened { id: NEXT.fetch_add(1, Ordering::SeqCst), mode: a.mode.ok_or("Ce lien vient d'une autre version de Notes.")?, title: a.titre, who: who(&a.nom), size: 0, images: 0, ext: None, excerpt: String::new() };
-        if o.mode == Mode::Ensemble {
+        let mut o = Opened { id: NEXT.fetch_add(1, Ordering::SeqCst), mode: a.mode.ok_or("Ce lien vient d'une autre version de Notes.")?, title: a.titre, who: who(&a.nom), size: 0, files: None, images: 0, ext: None, excerpt: String::new() };
+        if link.project != a.projet.is_some() {
+            conn.close(0u32.into(), b"");
+            return Err("Ce qui a été reçu est illisible.".into());
+        }
+        if o.mode == Mode::Ensemble || link.project {
+            (o.files, o.size) = (a.projet.map(|p| p.0), a.projet.map_or(0, |p| p.1));
             o.title = Pack::read(&o.title, br#"{"md":false,"ext":null,"blocs":[]}"#, &[], &[])?.title;
             return Ok((o, Got::Live(conn, s, r)));
         }
@@ -790,23 +858,33 @@ impl Hub {
         Some(b.remove(i).1)
     }
     /// Accepte une invitation à écrire à deux, et y revient tout seul après une coupure.
-    async fn join(self: &Arc<Self>, id: u64) -> Result<(), String> {
+    /// Pour un projet, rend son nouveau dossier (`make` le crée et commence à le remplir).
+    async fn join<F>(self: &Arc<Self>, id: u64, make: impl FnOnce(String, String, String, Mode, Channel) -> F) -> Result<Option<PathBuf>, String>
+    where
+        F: std::future::Future<Output = Result<(String, PathBuf), String>>,
+    {
         let Some(Inbox::Live(l)) = self.take(id) else { return Err("Cette invitation n'est plus là : colle le lien à nouveau.".into()) };
-        let Live { conn, mut s, r, ep, who, link } = *l;
+        let Live { conn, mut s, r, ep, who, link, title, mode } = *l;
         if conn.close_reason().is_some() || write_frame(&mut s, GO).await.is_err() {
             ep.close().await;
             return Err("La connexion s'est coupée : colle le lien à nouveau. Ton ami doit garder Notes ouvert.".into());
         }
+        if link.project {
+            let ch = bridge(conn.clone(), s, r, who.clone(), 2);
+            let (id, dir) = make(title, who, make_link(link.id, &link.token, true), mode, ch).await?;
+            dial(id, String::new(), Some((ep, conn, link)));
+            return Ok(Some(dir));
+        }
         let round = self.round.fetch_add(1, Ordering::SeqCst) + 1;
-        self.home.join(bridge(conn.clone(), s, r, who));
+        self.home.join(bridge(conn.clone(), s, r, who, 64));
         let me = self.clone();
         spawn(async move {
             me.stay(&ep, conn, link, round).await;
             ep.close().await;
         });
-        Ok(())
+        Ok(None)
     }
-    async fn stay(&self, ep: &Endpoint, mut conn: Connection, link: (EndpointId, Token), round: u64) {
+    async fn stay(&self, ep: &Endpoint, mut conn: Connection, link: Target, round: u64) {
         loop {
             conn.closed().await;
             // « écrire à deux » a le temps de voir la fin et de dire s'il veut revenir
@@ -817,10 +895,10 @@ impl Hub {
                     return;
                 }
                 wait = (wait * 2).clamp(3000, 10_000);
-                match self.fetch(ep, link.0, &link.1, |_, _| {}).await {
+                match self.fetch(ep, &link, |_, _| {}).await {
                     Ok((o, Got::Live(c, mut s, r))) => {
                         if self.home.wants_back() && self.round.load(Ordering::SeqCst) == round && write_frame(&mut s, GO).await.is_ok() {
-                            self.home.join(bridge(c.clone(), s, r, o.who));
+                            self.home.join(bridge(c.clone(), s, r, o.who, 64));
                             break c;
                         }
                         c.close(0u32.into(), b"");
@@ -830,6 +908,63 @@ impl Hub {
                 }
             };
         }
+    }
+    /// Rend pourquoi il ne faut plus essayer.
+    async fn keep(&self, id: &str, text: &str, first: Option<(Endpoint, Connection, Target)>) -> Option<String> {
+        let wanted = || crate::commun::wanted(id);
+        // attend la fin de la connexion, ou que le projet soit refermé ici
+        let over = |conn: Connection| async move {
+            while timeout(Duration::from_secs(2), conn.closed()).await.is_err() {
+                if !wanted() {
+                    hang_up(&conn, 3).await;
+                }
+            }
+        };
+        let (mut ep, link) = match first {
+            Some((ep, conn, link)) => {
+                over(conn).await;
+                (Some(ep), link)
+            }
+            None => (None, read_link(text).ok()?),
+        };
+        let mut wait = if self.local.is_some() { 300 } else { 1500 };
+        let mut why = None;
+        while wanted() {
+            if ep.is_none() {
+                ep = self.bind(None).await.ok();
+            }
+            let Some(e) = &ep else {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                continue;
+            };
+            match self.fetch(e, &link, |_, _| {}).await {
+                Ok((_, Got::Live(c, mut s, r))) => {
+                    if wanted() && write_frame(&mut s, GO).await.is_ok() {
+                        crate::commun::again(id, bridge(c.clone(), s, r, String::new(), 2)).await;
+                        over(c).await;
+                        wait = 1500;
+                    } else {
+                        c.close(0u32.into(), b"");
+                    }
+                }
+                Err(e) if e == No::Arrete.friend() => {
+                    why = Some("Le partage de ce projet est arrêté. Le dossier et ses fichiers restent chez toi.".into());
+                    break;
+                }
+                _ => {}
+            }
+            for _ in 0..wait / 250 {
+                if !wanted() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            wait = (wait * 2).clamp(3000, 45_000);
+        }
+        if let Some(e) = ep {
+            e.close().await;
+        }
+        why
     }
     /// Notes se ferme : les autres le savent tout de suite.
     async fn close(&self) {
@@ -861,6 +996,14 @@ static HUB: OnceLock<Arc<Hub>> = OnceLock::new();
 
 struct AppHome(AppHandle);
 impl Home for AppHome {
+    fn weigh(&self, root: &Path) -> Result<(String, usize, u64), String> {
+        let (files, size) = crate::commun::weigh(root)?;
+        Ok((root.file_name().map_or("Projet".into(), |n| n.to_string_lossy().into_owned()), files, size))
+    }
+    fn project_guest(&self, root: PathBuf, who: String, mode: Mode, ch: Channel) {
+        let app = self.0.clone();
+        spawn(async move { crate::commun::host(&app, &root, who, mode, ch).await });
+    }
     fn pack(&self, note: u64, full: bool) -> Result<Pack, No> {
         pack_note(&self.0.state::<Db>(), note, full)
     }
@@ -907,9 +1050,48 @@ pub fn prune(st: &Store) {
     }
 }
 pub fn close_all() {
+    crate::commun::close_all();
     if let Some(h) = HUB.get().filter(|h| grab(&h.end).is_some()) {
         tauri::async_runtime::block_on(h.close());
     }
+}
+/// Nom montré à l'autre, tel qu'il est réglé ici.
+pub fn my_name() -> String {
+    HUB.get().map_or(String::new(), |h| grab(&h.conf).nom.clone())
+}
+/// Dossier d'un projet renommé, ou projet retiré de Notes (`None`) : son lien suit, ou s'arrête.
+pub fn project_moved(from: &Path, to: Option<&Path>) {
+    let Some(h) = HUB.get() else { return };
+    let here = |l: &Link| l.projet.as_deref() == Some(from);
+    match to {
+        None => {
+            let _ = h.remove(here);
+        }
+        Some(to) if grab(&h.conf).liens.iter().any(here) => {
+            let _ = h.edit(|c| c.liens.iter_mut().filter(|l| here(l)).for_each(|l| l.projet = Some(to.into())));
+        }
+        _ => {}
+    }
+}
+/// Reste relié à un projet rejoint tant qu'il est ouvert ici (`commun::wanted`), et y revient après une
+/// coupure, même des jours plus tard. `first` : la connexion qu'on a déjà.
+pub(crate) fn dial(id: String, link: String, first: Option<(Endpoint, Connection, Target)>) {
+    static BUSY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let Some(hub) = HUB.get().cloned() else { return };
+    {
+        let mut b = grab(&BUSY);
+        if b.contains(&id) {
+            return; // déjà en train d'essayer
+        }
+        b.push(id.clone());
+    }
+    spawn(async move {
+        let lost = hub.keep(&id, &link, first).await;
+        grab(&BUSY).retain(|x| *x != id);
+        if let Some(why) = lost {
+            crate::commun::lost(&id, &why).await;
+        }
+    });
 }
 fn hub() -> Result<&'static Arc<Hub>, String> {
     HUB.get().ok_or_else(|| "Le partage n'est pas prêt : réessaie dans un instant.".into())
@@ -919,6 +1101,8 @@ fn hub() -> Result<&'static Arc<Hub>, String> {
 pub struct ShareLink {
     id: String,
     note: u64,
+    /// Dossier, pour un projet entier.
+    project: Option<PathBuf>,
     title: String,
     mode: Mode,
     url: String,
@@ -945,8 +1129,11 @@ pub fn share_status(db: State<Db>) -> Result<Shares, String> {
         .iter()
         .rev()
         .filter_map(|l| {
-            let n = st.data.notes.iter().find(|n| n.id == l.note)?;
-            Some(ShareLink { id: l.jeton.clone(), note: l.note, title: n.title.clone(), mode: l.mode, url: h.link_of(l)?, created: l.cree, opened: l.ouvert, last: l.dernier })
+            let title = match &l.projet {
+                Some(p) => p.file_name().map_or("Projet".into(), |n| n.to_string_lossy().into_owned()),
+                None => st.data.notes.iter().find(|n| n.id == l.note)?.title.clone(),
+            };
+            Some(ShareLink { id: l.jeton.clone(), note: l.note, project: l.projet.clone(), title, mode: l.mode, url: h.link_of(l)?, created: l.cree, opened: l.ouvert, last: l.dernier })
         })
         .collect();
     if !links.is_empty() && grab(&h.end).is_none() {
@@ -961,6 +1148,11 @@ pub fn share_status(db: State<Db>) -> Result<Shares, String> {
 #[tauri::command]
 pub async fn share_create(id: u64, mode: Mode) -> Result<String, String> {
     hub()?.create(id, mode).await
+}
+/// Même chose pour un projet entier.
+#[tauri::command]
+pub async fn share_project(root: String, mode: Mode) -> Result<String, String> {
+    hub()?.create_project(PathBuf::from(root), mode).await
 }
 #[tauri::command]
 pub async fn share_stop(id: String) -> Result<(), String> {
@@ -1012,10 +1204,10 @@ pub async fn share_take(id: u64) -> Result<Received, String> {
         .collect();
     Ok(Received { title: p.title, md: p.md, ext: p.ext, blocks: p.blocks, images })
 }
-/// Accepte d'écrire à deux.
+/// Accepte d'écrire à deux, ou de recevoir un projet : rend alors son nouveau dossier.
 #[tauri::command]
-pub async fn share_join(id: u64) -> Result<(), String> {
-    hub()?.join(id).await
+pub async fn share_join(app: AppHandle, id: u64) -> Result<Option<PathBuf>, String> {
+    hub()?.join(id, |title, who, link, mode, ch| async move { crate::commun::join(&app, &title, &who, link, mode, ch).await }).await
 }
 /// L'utilisateur n'en veut pas.
 #[tauri::command]
@@ -1027,10 +1219,10 @@ pub async fn share_drop(id: u64) -> Result<(), String> {
 #[tauri::command]
 pub async fn share_clipboard(app: AppHandle) -> Option<String> {
     let text = spawn_blocking(move || clipboard_text(&app)).await.ok()??;
-    let (id, token) = read_link(&text).ok()?;
+    let l = read_link(&text).ok()?;
     // pas le sien : on vient de le copier pour l'envoyer
-    let mine = hub().ok().is_some_and(|h| grab(&h.conf).key().is_some_and(|k| k.public() == id));
-    (!mine).then(|| make_link(id, &token))
+    let mine = hub().ok().is_some_and(|h| grab(&h.conf).key().is_some_and(|k| k.public() == l.id));
+    (!mine).then(|| make_link(l.id, &l.token, l.project))
 }
 #[cfg(windows)]
 fn clipboard_text(_app: &AppHandle) -> Option<String> {
@@ -1068,8 +1260,19 @@ mod tests {
         opened: Arc<Mutex<Vec<(String, Mode)>>>,
         back: Arc<Mutex<bool>>,
         lost: Arc<Mutex<Vec<String>>>,
+        projects: Arc<Mutex<Vec<(PathBuf, String, Channel)>>>,
+    }
+    /// Rejoint une note (aucun projet ici : `commun::essais`).
+    async fn enter(h: &Arc<Hub>, id: u64) -> Result<Option<PathBuf>, String> {
+        h.join(id, |_, _, _, _, _| async { Err("pas un projet".into()) }).await
     }
     impl Home for Fake {
+        fn weigh(&self, root: &Path) -> Result<(String, usize, u64), String> {
+            root.ends_with("Mon projet").then(|| ("Mon projet".into(), 12, 3456)).ok_or("introuvable".into())
+        }
+        fn project_guest(&self, root: PathBuf, who: String, _: Mode, ch: Channel) {
+            grab(&self.projects).push((root, who, ch));
+        }
         fn pack(&self, note: u64, _full: bool) -> Result<Pack, No> {
             grab(&self.packs).get(&note).cloned().unwrap_or(Err(No::Arrete))
         }
@@ -1171,12 +1374,12 @@ mod tests {
     #[test]
     fn liens() {
         let (id, token) = (SecretKey::from_bytes(&[7; 32]).public(), [9u8; 16]);
-        let l = make_link(id, &token);
+        let l = make_link(id, &token, false);
         assert!(l.starts_with("https://raw.githubusercontent.com/Neoofix/Application-Note/main/docs/partage.svg#notes-") && l.len() < 200, "{l}");
-        assert_eq!(read_link(&l), Ok((id, token)));
+        assert_eq!(read_link(&l), Ok(Target { id, token, project: false }));
         let code = l.split_once('#').unwrap().1;
         for t in [format!("Salut ! tiens : <{l}> dis-moi"), format!("  {code}\n"), format!("voir mes notes-de-cours puis {l}."), format!("https://exemple.fr/#{code}")] {
-            assert_eq!(read_link(&t), Ok((id, token)), "{t}");
+            assert_eq!(read_link(&t), Ok(Target { id, token, project: false }), "{t}");
         }
         // coupé, une lettre changée, vide, autre chose
         for t in [&l[..l.len() - 5], &l.replace("#notes-Ae", "#notes-Af"), "https://x.fr/#notes-", &format!("{l}abcd")] {
@@ -1240,6 +1443,28 @@ mod tests {
         });
     }
 
+    /// Projet entier : l'ami voit son nom et sa taille, puis entre ; son lien suit un dossier renommé et s'arrête avec lui.
+    #[test]
+    fn projet_entier() {
+        let d = duo("projet");
+        block_on(async {
+            assert!(d.a.create_project("/ailleurs".into(), Mode::Ensemble).await.is_err());
+            let made = d.a.create_project("/x/Mon projet".into(), Mode::Ensemble).await.unwrap();
+            let l = grab(&d.a.conf).liens.iter().find(|l| l.jeton == made).cloned().unwrap();
+            let url = d.a.link_of(&l).unwrap();
+            assert!(read_link(&url).unwrap().project);
+            d.a.prune(&Store::load(tmp("vide")));
+            let o = d.b.open(&url, |_, _| {}).await.unwrap();
+            assert_eq!((o.title.as_str(), o.files, o.size, o.mode), ("Mon projet", Some(12), 3456, Mode::Ensemble));
+            assert!(grab(&d.fa.projects).is_empty(), "rien avant d'avoir accepté");
+            assert_eq!(enter(&d.b, o.id).await.unwrap_err(), "pas un projet");
+            wait("entré", || grab(&d.fa.projects).len() == 1);
+            d.a.edit(|c| c.liens[0].projet = Some("/x/parti".into())).unwrap();
+            assert_eq!(d.b.open(&url, |_, _| {}).await.unwrap_err(), No::Projet.friend());
+            d.a.remove(|l| l.projet.is_some()).unwrap();
+            assert!(d.b.open(&url, |_, _| {}).await.is_err());
+        });
+    }
     #[test]
     fn lien_arrete() {
         let d = duo("arret");
@@ -1254,7 +1479,7 @@ mod tests {
             assert_eq!(d.b.open(&l2, |_, _| {}).await.unwrap().title, "Deux");
             // jeton inventé avec la bonne adresse
             let id = grab(&d.a.conf).key().unwrap().public();
-            assert_eq!(d.b.open(&make_link(id, &[0; 16]), |_, _| {}).await.unwrap_err(), No::Arrete.friend());
+            assert_eq!(d.b.open(&make_link(id, &[0; 16], false), |_, _| {}).await.unwrap_err(), No::Arrete.friend());
             // verrouillée entre-temps, trop lourde
             grab(&d.fa.packs).insert(2, Err(No::Arrete));
             assert_eq!(d.b.open(&l2, |_, _| {}).await.unwrap_err(), No::Arrete.friend());
@@ -1268,7 +1493,7 @@ mod tests {
             // un nouveau lien : autre clé
             grab(&d.fa.packs).insert(2, Ok(note("Deux", "y")));
             let l3 = link(&d.a, 2, Mode::Copie).await;
-            assert_ne!(read_link(&l3).unwrap().0, id);
+            assert_ne!(read_link(&l3).unwrap().id, id);
             assert_eq!(d.b.open(&l3, |_, _| {}).await.unwrap().title, "Deux");
         });
     }
@@ -1425,10 +1650,10 @@ mod tests {
             let o = d.b.open(&l, |_, _| {}).await.unwrap();
             assert!(o.mode == Mode::Ensemble && o.title == "À deux" && o.who == "Léa" && o.excerpt.is_empty());
             drop_item(d.b.take(o.id));
-            assert!(d.b.join(o.id).await.is_err());
+            assert!(enter(&d.b, o.id).await.is_err());
             // acceptée
             let o = d.b.open(&l, |_, _| {}).await.unwrap();
-            d.b.join(o.id).await.unwrap();
+            enter(&d.b, o.id).await.unwrap();
         });
         wait("entrée", || !grab(&d.fa.guests).is_empty());
         let (id, mut a) = grab(&d.fa.guests).pop().unwrap();
@@ -1465,7 +1690,7 @@ mod tests {
         block_on(async {
             let l = grab(&d.a.conf).liens[0].clone();
             let o = d.b.open(&d.a.link_of(&l).unwrap(), |_, _| {}).await.unwrap();
-            d.b.join(o.id).await.unwrap();
+            enter(&d.b, o.id).await.unwrap();
         });
         wait("entrée", || !grab(&d.fa.guests).is_empty());
         let (_, mut a) = grab(&d.fa.guests).pop().unwrap();
@@ -1486,7 +1711,7 @@ mod tests {
             assert_eq!(d.a.create(99, Mode::Ensemble).await.unwrap_err(), "Pas celle-ci.");
             let l = link(&d.a, 1, Mode::Ensemble).await;
             let o = d.b.open(&l, |_, _| {}).await.unwrap();
-            d.b.join(o.id).await.unwrap();
+            enter(&d.b, o.id).await.unwrap();
         });
         wait("entrée", || grab(&d.fa.guests).len() == 1);
         *grab(&d.fb.back) = true;
@@ -1524,7 +1749,7 @@ mod tests {
             link(&d.a, 2, Mode::Copie).await;
             let l = link(&d.a, 1, Mode::Ensemble).await;
             let o = d.b.open(&l, |_, _| {}).await.unwrap();
-            d.b.join(o.id).await.unwrap();
+            enter(&d.b, o.id).await.unwrap();
         });
         wait("entrée", || grab(&d.fa.guests).len() == 1);
         d.a.remove(|l| l.note == 1).unwrap();
@@ -1539,7 +1764,7 @@ mod tests {
         block_on(async {
             let l = link(&d.a, 1, Mode::Ensemble).await;
             let o = d.b.open(&l, |_, _| {}).await.unwrap();
-            d.b.join(o.id).await.unwrap();
+            enter(&d.b, o.id).await.unwrap();
         });
         wait("entrée", || !grab(&d.fa.guests).is_empty());
         let (_, mut a) = grab(&d.fa.guests).pop().unwrap();

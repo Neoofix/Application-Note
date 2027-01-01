@@ -49,6 +49,8 @@ similar = { version = "3", default-features = false, features = ["std"] }
 # partage par lien : connexion directe et chiffrée entre deux ordinateurs (QUIC), sinon par un relais qui ne lit rien
 iroh = { version = "1.7", default-features = false, features = ["tls-ring", "platform-verifier"] }
 tokio = { version = "1", features = ["macros", "sync", "time"] }
+# projet partagé : reconnaître un fichier à son contenu (déjà tirée par iroh)
+blake3 = "1"
 
 # icône dans la zone de notification (Windows, macOS) : Notes reste ouverte pour les rappels.
 # Pas sous Linux : il faudrait libayatana-appindicator, absente de bien des systèmes.

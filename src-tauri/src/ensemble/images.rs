@@ -24,6 +24,8 @@ pub struct Images {
     /// Images demandées par d'autres, pas encore là.
     waiting: HashMap<String, HashSet<u32>>,
     total: usize,
+    /// Projet partagé : mêmes fichiers des deux côtés, les chemins passent tels quels (`commun.rs` envoie les images).
+    mirror: bool,
 }
 
 fn web(p: &str) -> bool {
@@ -59,6 +61,9 @@ fn places(place: &dyn Place, note: u64) -> Option<(PathBuf, PathBuf, Option<Path
 }
 
 impl Images {
+    pub fn new(mirror: bool) -> Images {
+        Images { mirror, ..Default::default() }
+    }
     fn link(&mut self, key: &str, path: &str) {
         self.path.insert(key.into(), path.into());
         self.key.insert(path.into(), key.into());
@@ -66,6 +71,9 @@ impl Images {
 
     /// Chemins d'ici -> noms communs.
     pub fn to_shared(&mut self, place: &dyn Place, note: u64, blocks: &mut [Block]) {
+        if self.mirror {
+            return;
+        }
         for b in blocks.iter_mut().filter(|b| b.kind == Kind::Img) {
             let Some(p) = b.img.clone().filter(|p| !web(p)) else { continue };
             if !self.key.contains_key(&p) {
@@ -96,6 +104,9 @@ impl Images {
 
     /// Noms communs -> chemins d'ici.
     pub fn to_local(&mut self, place: &dyn Place, note: u64, blocks: &mut [Block]) {
+        if self.mirror {
+            return;
+        }
         for b in blocks.iter_mut().filter(|b| b.kind == Kind::Img) {
             let Some(k) = b.img.clone().filter(|p| !web(p)) else { continue };
             if !self.path.contains_key(&k) {
@@ -127,6 +138,9 @@ impl Images {
     /// Images d'une modification reçue qu'on n'a pas encore : leur place est choisie, il reste à les demander.
     pub fn unknown<'a>(&mut self, place: &dyn Place, note: u64, keys: impl Iterator<Item = &'a String>) -> Vec<String> {
         let mut out = vec![];
+        if self.mirror {
+            return out;
+        }
         for k in keys.filter(|k| good(k)) {
             if self.path.contains_key(k) {
                 continue;

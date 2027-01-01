@@ -199,6 +199,11 @@ fn safe_rel(rel: &str) -> Option<PathBuf> {
     ok.then(|| p.to_path_buf())
 }
 
+/// Chemin complet d'un fichier du projet, écrit comme sur ce système.
+pub(crate) fn join_rel(root: &Path, rel: &str) -> String {
+    rel.split('/').fold(root.to_path_buf(), |p, c| p.join(c)).to_string_lossy().into_owned()
+}
+
 /// Crée un projet à partir d'un modèle : chemin relatif → contenu (« » = dossier vide si le chemin finit par /).
 /// Sans fichiers, crée un projet de notes avec une page d'accueil.
 pub fn create_from_template(parent: Option<&Path>, name: &str, files: &BTreeMap<String, String>) -> Result<PathBuf, String> {
@@ -383,7 +388,7 @@ pub fn create_folder(dir: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// Sous Windows et macOS, « note.txt » et « Note.txt » sont le même fichier (on peut juste changer
 /// la casse) ; sous Linux, ce sont souvent deux fichiers, et renommer écraserait l'autre.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

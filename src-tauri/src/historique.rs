@@ -746,6 +746,11 @@ impl History {
         out
     }
 
+    /// Une version de cette note contient-elle ce texte ?
+    #[cfg(test)]
+    pub fn holds(&self, id: u64, text: &str) -> bool {
+        self.list(id).iter().any(|v| self.get(id, v.v).is_ok_and(|c| txt::plain_text(&c.0.blocks).contains(text)))
+    }
     /// Contenu d'une version, et l'original du document Office : `None` pour une note normale,
     /// `Some(None)` s'il n'a pas été gardé.
     #[allow(clippy::type_complexity)]

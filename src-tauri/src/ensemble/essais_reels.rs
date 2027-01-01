@@ -115,8 +115,8 @@ impl Duo {
     fn plug(&mut self) {
         self.cut = Arc::default();
         let (x, y) = cable(("Ordinateur de Léa", "Ordinateur de Tom"), self.cut.clone(), Arc::default());
-        self.ha.host(self.id, x);
-        self.hb.join(y);
+        self.ha.host(self.id, x, false);
+        self.hb.join(y, None);
     }
     fn both(&self, want: &[&str]) {
         until("la note arrive", || self.b.saw("joined").is_some());
@@ -215,8 +215,8 @@ fn note_supprimee_ou_refusee() {
     a.s().data.notes.iter_mut().find(|n| n.id == locked).unwrap().sealed = Some("x".into());
     assert!(ha.check(locked).unwrap_err().contains("verrouillée"));
     let (x, y) = pair();
-    ha.host(locked, x);
-    d.hb.join(y);
+    ha.host(locked, x, false);
+    d.hb.join(y, None);
     until("refus", || d.b.saw("refused").is_some_and(|e| e["why"].as_str().unwrap().contains("verrouillée")));
     let _ = std::fs::remove_dir_all(da);
 }
@@ -301,8 +301,8 @@ fn essai_interface() {
             "plug" => {
                 cuts[who] = Arc::default();
                 let (x, y) = cable(("Léa", ["", "Tom", "Zoé"][who]), cuts[who].clone(), delay.clone());
-                apps[0].1.host(get("note"), x);
-                hub.join(y);
+                apps[0].1.host(get("note"), x, false);
+                hub.join(y, None);
                 Ok(Value::Null)
             }
             "cut" => {
