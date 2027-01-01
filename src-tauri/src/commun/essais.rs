@@ -593,3 +593,35 @@ fn au_hasard() {
         assert!(kept, "perdu : {w}\n{:#?}", t.a.files());
     }
 }
+
+/// Mesures sur un gros projet : `cargo test --release mesures_projet -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn mesures_projet() {
+    let t = Team::new();
+    for i in 0..4500 {
+        t.a.write(&format!("Dossier {}/Note {i}.md", i % 60), &format!("# Note {i}\n\n{}", "du texte ".repeat(400)));
+    }
+    std::fs::write(t.a.root.join("film.bin"), vec![3u8; 50 << 20]).unwrap();
+    let at = Instant::now();
+    let tree = Scanner::default().read(&t.a.root, &Tree::new()).unwrap();
+    println!("première lecture : {:?}", at.elapsed());
+    let at = Instant::now();
+    Scanner::default().read(&t.a.root, &tree).unwrap();
+    println!("lecture suivante : {:?}", at.elapsed());
+    let at = Instant::now();
+    let m = t.mate("Tom", Mode::Ensemble);
+    while m.f.state() != "ready" {
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(at.elapsed() < Duration::from_secs(100));
+    }
+    println!("tout reçu : {:?}", at.elapsed());
+    for _ in 0..3 {
+        let at = Instant::now();
+        m.f.write("Dossier 1/Note 1.md", &format!("{:?}", Instant::now()));
+        while t.a.read("Dossier 1/Note 1.md") != m.f.read("Dossier 1/Note 1.md") {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        println!("un changement arrive en {:?}", at.elapsed());
+    }
+}
