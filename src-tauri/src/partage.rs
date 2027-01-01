@@ -871,7 +871,14 @@ impl Hub {
         }
         if link.project {
             let ch = bridge(conn.clone(), s, r, who.clone(), 2);
-            let (id, dir) = make(title, who, make_link(link.id, &link.token, true), mode, ch).await?;
+            let (id, dir) = match make(title, who, make_link(link.id, &link.token, true), mode, ch).await {
+                Ok(x) => x,
+                Err(e) => {
+                    conn.close(0u32.into(), b"");
+                    ep.close().await;
+                    return Err(e);
+                }
+            };
             dial(id, String::new(), Some((ep, conn, link)));
             return Ok(Some(dir));
         }
@@ -1264,7 +1271,13 @@ mod tests {
     }
     /// Rejoint une note (aucun projet ici : `commun::essais`).
     async fn enter(h: &Arc<Hub>, id: u64) -> Result<Option<PathBuf>, String> {
-        h.join(id, |_, _, _, _, _| async { Err("pas un projet".into()) }).await
+        h.join(id, |_, _, _, _, ch| async move {
+            // le temps que l'accord arrive chez l'autre
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            drop(ch);
+            Err("pas un projet".into())
+        })
+        .await
     }
     impl Home for Fake {
         fn weigh(&self, root: &Path) -> Result<(String, usize, u64), String> {
