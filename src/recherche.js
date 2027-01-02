@@ -21,6 +21,7 @@ const GS_SETTINGS = [
   ["look", "Police par défaut", "font"],
   ["look", "Largeur de la page", "page large pleine"],
   ["look", "Onglets des notes", "tabs ctrl+tab"],
+  ["look", "Deuxième onglet : texte brut ou aperçu", "pdf word markdown html svg csv bloc-notes source"],
   ["look", "Barre latérale", "place disposition gauche droite haut bas masquer fenêtre à part"],
   ["look", "Barre du haut", "place disposition boutons ouvrir enregistrer"],
   ["look", "Barre d'outils", "place disposition mise en forme verticale flottante"],

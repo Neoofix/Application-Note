@@ -304,6 +304,8 @@ openWiki = async function (name) {
     // son rangé à côté de la note, hors projet (audio.rs)
     if (!path && active()) path = ((await invoke("audio_info", { id: active().id, srcs: [file], root: root || null }).catch(() => null)) || [])[0]?.path;
     const page = +(/page=(\d+)/.exec(anchor || "") || [])[1] || undefined;
+    // déjà à côté de la note (extension « Côte à côte ») : la page y change
+    if (path && extOf(path) === "pdf" && duo.view && duo.view.kind === "view" && duo.view.title === fileName(path) && extView(path, { page })) return;
     if (path && (extOf(path) === "pdf" ? fileOpen(path, { page }) : extView(path) || fileOpen(path))) return;
   }
   return impOpenWiki(name);

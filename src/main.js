@@ -2720,7 +2720,6 @@ async function start() {
 
   listen("open-note", (e) => receiveNote(e.payload, false));
   listen("open-file", (e) => fileOpen(e.payload.path, { why: e.payload.why }));
-  listen("app-error", (e) => toast(String(e.payload), "error"));
   listen("update-progress", (e) => { upd.progress = e.payload; renderUpdate(); });
   listen("default-app-chosen", (e) => {
     toast(e.payload ? "C'est fait : les fichiers .txt s'ouvrent maintenant avec Notes." : "Choix enregistré.", "ok");

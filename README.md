@@ -8,6 +8,7 @@
 - Les boutons de mise en forme s'allument quand ils sont actifs
 - **Enregistrer** crée un `.txt` sur le Bureau (y compris un Bureau OneDrive) ; ensuite chaque modification y est enregistrée toute seule
 - **Ouvrir** un `.txt` (ou le glisser dans la fenêtre) : les modifications sont enregistrées directement dedans
+- **Tout ouvrir** : PDF, images, sons, vidéos, zip, LibreOffice, epub, et même les fichiers inconnus. Un deuxième onglet montre le texte seul (ou l'aperçu), et changer l'un change l'autre
 - Renommer une note renomme son fichier, sans créer de doublon
 - Mode sombre par défaut, bouton pour couper les confirmations
 - Projets, Markdown, documents Word et Excel, éditeur de code, extensions

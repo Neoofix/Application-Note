@@ -17,7 +17,7 @@
    Clavier : → / Entrée = suivant, ← = précédent, Échap = quitter (dans la bulle pour le tutoriel). */
 
 /** Nouveautés annoncées après une mise à jour (à tenir à jour à chaque version). */
-const NOUVEAUTES = "Partage tout un projet par un lien : ton ami en reçoit une copie, ou vous y travaillez à deux. Vous avez les mêmes fichiers, et une note ouverte par vous deux s'écrit en direct. Clique sur le nom du projet, puis « Partager le projet… ».";
+const NOUVEAUTES = "Notes ouvre maintenant tous les fichiers : PDF, images, sons, vidéos, zip, LibreOffice, livres epub… À côté, un deuxième onglet montre le texte seul (ou l'aperçu d'une page web, le tableau d'un CSV) : changer l'un change l'autre (Ctrl+Alt+T pour passer de l'un à l'autre). Partage aussi tout un projet par un lien : ton ami en reçoit une copie, ou vous y travaillez à deux (clique sur le nom du projet, puis « Partager le projet… »).";
 
 const TOUR_STEPS = [
   {

@@ -546,7 +546,8 @@ Ctrl+W marchent tout seuls. Aussi : `vue.visible`, `vue.el`, `vue.update({ title
 ### Lecteurs de fichiers et menus : notes.viewers, notes.menus
 
 ```js
-// un fichier que Notes ne sait pas ouvrir, cliqué dans l'arbre ou dans un [[lien]]
+// un type de fichier cliqué dans l'arbre ou dans un [[lien]] ; `open` qui rend `false` laisse faire le lecteur de Notes.
+// Les PDF s'ouvrent dans le lecteur de Notes, qui propose le tien par un bouton.
 notes.viewers.register({ extensions: ["pdf"], open(chemin, { page }) { /* … */ } });
 // lignes ajoutées au clic droit : « note » (menu d'une note : { id, title, path, locked }), « tab » (onglet : pareil) ou « tree » (arbre du projet : { path, dir })
 notes.menus.add("tree", (c) => (c.dir ? [] : [{ label: "Compter les mots", icon: "type", run() {} }]));
