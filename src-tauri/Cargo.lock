@@ -3483,7 +3483,7 @@ dependencies = [
 
 [[package]]
 name = "notes"
-version = "1.11.0-1"
+version = "1.11.0-2"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2",
