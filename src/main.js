@@ -872,8 +872,8 @@ async function deleteNote() {
 async function openFile() {
   await flush();
   try {
-    const n = await invoke("open_file_dialog");
-    if (n) receiveNote(n, true);
+    const path = await invoke("open_file_dialog");
+    if (path) await openAny(path, true);
   } catch (e) { toast(String(e), "error"); }
 }
 
@@ -2701,9 +2701,10 @@ async function start() {
   const first = boot.opened ?? (typeof persoStartNote === "function" ? await persoStartNote(auto, boot) : auto);
   if (first) await selectNote(first, false);
   else showEditor(false);
+  lectRestore(boot.file);
   invoke("app_ready");
   // les extensions peuvent agir une fois Notes prête (ex. ouvrir la note du jour) ; opened : un fichier a été ouvert avec Notes
-  if (typeof emitExt === "function") emitExt("start", { opened: !!boot.opened, first: !!boot.tour });
+  if (typeof emitExt === "function") emitExt("start", { opened: !!(boot.opened || boot.file), first: !!boot.tour });
   (async () => {
     await new Promise((r) => setTimeout(r, 450));
     if (boot.welcome) await showWelcome();
@@ -2718,6 +2719,7 @@ async function start() {
   if (typeof installPending === "function") setTimeout(installPending, 1200);
 
   listen("open-note", (e) => receiveNote(e.payload, false));
+  listen("open-file", (e) => fileOpen(e.payload.path, { why: e.payload.why }));
   listen("app-error", (e) => toast(String(e.payload), "error"));
   listen("update-progress", (e) => { upd.progress = e.payload; renderUpdate(); });
   listen("default-app-chosen", (e) => {

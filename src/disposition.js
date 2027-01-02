@@ -801,6 +801,7 @@ function renderLayoutSettings(box) {
   box.innerHTML = `
     <h4>${svg("layout")} Onglets et disposition</h4>
     ${row("tabs", "Onglets des notes", "Chaque note ouverte a son onglet au-dessus de l'éditeur. Ctrl+Tab pour passer de l'une à l'autre, Ctrl+W pour fermer, clic droit pour épingler.")}
+    ${row("pairs", "Deuxième onglet : texte brut ou aperçu", "À côté d'un fichier mis en forme, un onglet avec son texte seul (Word, Markdown, PDF…), ou l'aperçu d'une page web, d'un SVG ou d'un CSV. Changer l'un change l'autre. Ctrl+Alt+T pour passer de l'un à l'autre.")}
     <div class="lay-map" id="sLayMap"></div>
     ${LAY_MOVE.map((z) => `<div class="s-row"><div><b>${LAY_ZONES[z].name}</b><small>${LAY_HELP[z]}</small></div>${seg(z)}</div>`).join("")}
     <div class="s-info">${svg("info")}<span>Le plus simple : prends une zone par sa poignée ${svg("grip")} et pose-la où tu veux. Au bord de la fenêtre, elle s'empile avec ce qui s'y trouve ; au milieu de l'éditeur ou hors de Notes, elle part à part. Tire le trait entre deux zones pour changer leur taille.</span></div>
@@ -812,7 +813,7 @@ function renderLayoutSettings(box) {
       const z = s.dataset.lay, cur = z === "side" && lay.sideHidden ? "hidden" : lay.float[z] ? "out" : laySideOf(lay.tree, z);
       s.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.v === cur); b.setAttribute("aria-pressed", String(b.dataset.v === cur)); });
     });
-    for (const [k, on] of [["tabs", typeof tabsEnabled === "function" && tabsEnabled()], ["inside", lay.inside]]) {
+    for (const [k, on] of [["tabs", typeof tabsEnabled === "function" && tabsEnabled()], ["pairs", typeof pairsOn === "function" && pairsOn()], ["inside", lay.inside]]) {
       const sw = box.querySelector(`[data-lay-switch="${k}"]`);
       if (sw) { sw.classList.toggle("on", on); sw.setAttribute("aria-checked", String(on)); }
     }
@@ -834,6 +835,7 @@ function renderLayoutSettings(box) {
     if (typeof tabsSetEnabled === "function") tabsSetEnabled(!tabsEnabled());
     render();
   });
+  box.querySelector('[data-lay-switch="pairs"]').addEventListener("click", () => { pairsSetEnabled(!pairsOn()); render(); });
   box.querySelector('[data-lay-switch="inside"]')?.addEventListener("click", () => {
     lay.inside = !lay.inside;
     const moved = Object.keys(lay.float).filter((z) => LAY_ZONES[z].win); // celles qui sont déjà à part changent aussi

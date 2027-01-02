@@ -689,7 +689,7 @@ async function basculerEnr() {
 // Ctrl+clic sur le lien : lu ici s'il est dans la note, sinon par l'application de l'ordinateur
 notes.viewers.register({ extensions: ["mp3", "m4a", "wav", "ogg", "opus", "aac", "flac"], open(chemin) {
   const nom = (p) => String(p).split(/[\\/]/).pop(), son = [...sons.values()].find((s) => s.info && nom(s.info.path) === nom(chemin));
-  if (son && !(enr && enr.son === son)) ecouter(son, son.reprise || 0); else if (!son) notes.fs.openExternal(chemin);
+  if (son && !(enr && enr.son === son)) ecouter(son, son.reprise || 0); else if (!son) return false; // le lecteur de Notes
 } });
 
 notes.ui.addStyle(".ext-tb.crs-on { color: var(--danger); }");

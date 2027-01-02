@@ -212,6 +212,9 @@ listen("images-dropped", (e) => {
   const z = typeof persoZoom === "function" ? persoZoom() : 1; // taille de l'interface
   const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x / z, y / z) : null;
   if (r && inEditor(r.startContainer)) at = blockOf(r.startContainer);
+  // pas de note où les mettre : ouvertes dans le lecteur
+  const n = active();
+  if (!n || el.sheet.hidden || n.readonly || isPlainNote(n) || extViews.shown) { paths.forEach((p) => fileOpen(p)); return; }
   addImages(paths, at);
 });
 

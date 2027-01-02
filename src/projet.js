@@ -602,19 +602,20 @@ async function openTreeFile(path) {
     const res = await modal({
       title: `Lancer « ${fileName(path)} » ?`,
       text: "Ce fichier est un programme (ou un raccourci), pas une note. Ne le lance que si tu sais d'où il vient.",
-      actions: [{ label: "Annuler", kind: "ghost", value: false, primary: true }, { label: "Lancer", kind: "danger", value: true }],
+      actions: [{ label: "Annuler", kind: "ghost", value: false, primary: true }, { label: "Voir dans Notes", value: "see" }, { label: "Lancer", kind: "danger", value: true }],
     });
-    if (res.value) invoke("open_external", { path }).catch((e) => toast(String(e), "error"));
+    if (res.value === "see") fileOpen(path);
+    else if (res.value) invoke("open_external", { path }).catch((e) => toast(String(e), "error"));
     return;
   }
-  if (typeof extView === "function" && extView(path)) return; // lecteur d'une extension (PDF…)
-  if (BINARY_EXT.has(ext)) { invoke("open_external", { path }).catch((e) => toast(String(e), "error")); return; }
+  if (ext !== "pdf" && extView(path)) return; // lecteur d'une extension
   await flush();
-  try { await openNoteQuiet(await invoke("open_path_cmd", { path })); } catch (e) {
-    // fichier que Notes ne sait pas lire : on l'ouvre avec Windows
-    if (/pas un fichier texte/.test(String(e))) invoke("open_external", { path }).catch(() => toast(String(e), "error"));
-    else toast(String(e), "error");
-  }
+  // ce que l'éditeur ne sait pas ouvrir va dans le lecteur de Notes
+  try {
+    const n = await invoke("open_path_cmd", { path });
+    await openNoteQuiet(n);
+    pairFirst(n);
+  } catch (e) { fileOpen(path, { why: String(e) }); }
 }
 
 proj.tree.addEventListener("click", (e) => {

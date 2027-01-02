@@ -26,7 +26,7 @@ mod docs;
 mod enex;
 #[cfg(test)]
 mod essais;
-mod html;
+pub(crate) mod html;
 mod keep;
 mod markdown;
 mod notion;

@@ -14,6 +14,7 @@ mod fenetres;
 mod git;
 mod historique;
 mod images;
+mod lecteur;
 mod importer;
 mod kanban;
 mod md;
@@ -55,6 +56,8 @@ type Db = Mutex<Store>;
 struct Startup {
     /// Note ouverte via un fichier passé au lancement ("Ouvrir avec Notes").
     opened: Mutex<Option<u64>>,
+    /// Ou fichier à montrer dans le lecteur (PDF, image…).
+    file: Mutex<Option<String>>,
     welcome: Mutex<bool>,
     /// Visite guidée à montrer : "first" (tout premier lancement) ou "update" (nouvelle version).
     tour: Mutex<Option<&'static str>>,
@@ -76,6 +79,7 @@ struct Boot {
     /// Visite guidée à montrer : "first" (tout premier lancement), "update" (nouvelle version) ou rien.
     tour: Option<&'static str>,
     opened: Option<u64>,
+    file: Option<String>,
     version: String,
     /// Sous Windows : Notes ouvre-t-elle déjà les .txt ? (None ailleurs)
     default_app: Option<bool>,
@@ -125,6 +129,7 @@ fn boot(db: State<Db>, startup: State<Startup>) -> Boot {
         welcome: std::mem::take(&mut *startup.welcome.lock().unwrap()),
         tour: startup.tour.lock().unwrap().take(),
         opened: startup.opened.lock().unwrap().take(),
+        file: startup.file.lock().unwrap().take(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         default_app: cfg!(windows).then(windows::is_default),
         desktop: dirs::desktop_dir().map(|d| d.to_string_lossy().into_owned()),
@@ -1528,7 +1533,7 @@ fn save_to_desktop(db: State<Db>, id: u64, title: String, blocks: Vec<Block>, pa
 }
 
 #[tauri::command]
-async fn open_file_dialog(app: AppHandle) -> Result<Option<Note>, String> {
+async fn open_file_dialog(app: AppHandle) -> Result<Option<PathBuf>, String> {
     let picked = app
         .dialog()
         .file()
@@ -1538,9 +1543,7 @@ async fn open_file_dialog(app: AppHandle) -> Result<Option<Note>, String> {
         .add_filter("Documents Microsoft Office", &["docx", "docm", "doc", "xlsx", "xlsm", "xls", "pptx", "pptm", "rtf"])
         .add_filter("Fichiers texte courants", windows::EXTENSIONS)
         .blocking_pick_file();
-    let Some(file) = picked else { return Ok(None) };
-    let path = file.into_path().map_err(|e| e.to_string())?;
-    open_path(&app, &path).map(Some)
+    picked.map(|f| f.into_path().map_err(|e| e.to_string())).transpose()
 }
 
 #[tauri::command]
@@ -1857,6 +1860,10 @@ fn show_in_folder(path: String) -> Result<(), String> {
 }
 
 fn open_path(app: &AppHandle, path: &Path) -> Result<Note, String> {
+    if lecteur::is_special(path) {
+        // l'interface l'ouvre avec le lecteur (`file_info`)
+        return Err(format!("« {} » s'ouvre dans le lecteur de Notes.", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
+    }
     let db = app.state::<Db>();
     let mut store = lock(&db);
     let note = store.open_file(path)?;
@@ -1887,8 +1894,9 @@ fn open_and_notify(app: &AppHandle, path: &Path) {
         Ok(note) => {
             let _ = app.emit("open-note", note);
         }
+        // pas une note : le lecteur de Notes sait ouvrir tout le reste
         Err(e) => {
-            let _ = app.emit("app-error", e);
+            let _ = app.emit("open-file", serde_json::json!({ "path": path, "why": e }));
         }
     }
 }
@@ -1986,8 +1994,9 @@ fn main() {
             let args: Vec<String> = std::env::args().collect();
             let cwd = std::env::current_dir().unwrap_or_default();
             if let Some(p) = file_arg(&args, &cwd).filter(|p| !windows::is_default_marker(p)) {
-                if let Ok(note) = store.open_file(&p) {
-                    *startup.opened.lock().unwrap() = Some(note.id);
+                match if lecteur::is_special(&p) { Err(String::new()) } else { store.open_file(&p) } {
+                    Ok(note) => *startup.opened.lock().unwrap() = Some(note.id),
+                    Err(_) => *startup.file.lock().unwrap() = Some(p.to_string_lossy().into_owned()),
                 }
             }
             let _ = store.save();
@@ -2182,6 +2191,11 @@ fn main() {
             project_config,
             project_drop_target,
             open_path_cmd,
+            lecteur::file_info,
+            lecteur::file_part,
+            lecteur::file_strings,
+            lecteur::file_archive,
+            lecteur::file_document,
             open_external,
             run_code,
             run_stop,
@@ -2381,7 +2395,10 @@ fn open_from_finder(app: &AppHandle, path: &Path) {
     let startup = app.state::<Startup>();
     if *startup.booted.lock().unwrap() {
         open_and_notify(app, path);
-    } else if let Ok(note) = open_path(app, path) {
-        *startup.opened.lock().unwrap() = Some(note.id);
+    } else {
+        match open_path(app, path) {
+            Ok(note) => *startup.opened.lock().unwrap() = Some(note.id),
+            Err(_) => *startup.file.lock().unwrap() = Some(path.to_string_lossy().into_owned()),
+        }
     }
 }

@@ -1,7 +1,7 @@
 {
   "id": "neoofix.cours",
   "name": "Enregistrer un cours",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Neoofix",
   "description": "Enregistre le son pendant que tu écris : clique ensuite dans la marge d'une ligne pour réécouter ce moment. Tout reste sur ton ordinateur.",
   "main": "extension.js",

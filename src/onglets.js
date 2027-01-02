@@ -117,6 +117,8 @@ function tabDot(n) {
 /** Onglets qui ne sont pas des notes (tableau, vue d'une extension), à droite des notes : fonctions qui
     renvoient [{ name, icon, tip, on, cls, open, close }]. `on` : elle est affichée à la place de l'éditeur. */
 const tabsExtras = [];
+/** Deuxième onglet d'une note (texte brut ou aperçu : lecteur.js), collé au sien : `(note) => { name, icon, tip, on, open, close }` ou rien. */
+let tabsPair = null;
 function tabsExtraEl(o) {
   const t = document.createElement("div");
   t.className = `tab ${o.cls || ""}${o.on ? " on" : ""}`;
@@ -137,7 +139,8 @@ function tabsRender() {
   const show = tabsEnabled() && tabs.list.length + extras.length > 0;
   bar.hidden = !show;
   if (!show) return;
-  const a = !el.sheet.hidden && !extras.some((x) => x.on) ? state.activeId : null;
+  const covered = typeof extViews !== "undefined" && extViews.shown;
+  const a = !el.sheet.hidden && !covered && !extras.some((x) => x.on) ? state.activeId : null;
   tabs.strip.innerHTML = tabs.list.map((t) => {
     const n = tabsNote(t.id);
     if (!n) return "";
@@ -150,6 +153,10 @@ function tabsRender() {
         : `<button type="button" class="tab-x" data-act="close" data-tip="Fermer (Ctrl+W)" aria-label="Fermer l'onglet">${svg("x")}</button>`)
       + `</div>`;
   }).join("");
+  if (tabsPair) for (const t of tabs.strip.querySelectorAll(".tab[data-id]")) {
+    const p = tabsPair(tabsNote(+t.dataset.id));
+    if (p) { t.classList.add("paired"); t.after(tabsExtraEl(p)); }
+  }
   tabs.strip.append(...extras.map(tabsExtraEl));
   const on = tabs.strip.querySelector(".tab.on");
   if (on) {
@@ -216,11 +223,11 @@ function tabsPin(id, pinned) {
   tabsSave();
 }
 function tabsCycle(dir) {
-  const a = state.activeId;
-  if (tabs.list.length < 2) return;
-  const i = tabs.list.findIndex((t) => t.id === a);
-  const next = tabs.list[(i + dir + tabs.list.length) % tabs.list.length];
-  if (next) tabsOpen(next.id);
+  // dans l'ordre affiché : notes, deuxièmes onglets, fichiers, tableau
+  const all = tabs.strip ? [...tabs.strip.querySelectorAll(".tab")] : [];
+  if (all.length < 2) return;
+  const next = all[(all.findIndex((t) => t.classList.contains("on")) + dir + all.length) % all.length];
+  if (next.dataset.id) tabsOpen(+next.dataset.id); else next.click();
 }
 function tabsMenu(id, at) {
   const i = tabs.list.findIndex((t) => t.id === id), t = tabs.list[i];
@@ -253,7 +260,7 @@ function tabsBind(bar) {
   const strip = bar.querySelector(".tabs-strip");
   let drag = null;
   strip.addEventListener("pointerdown", (e) => {
-    const tab = e.target.closest(".tab");
+    const tab = e.target.closest(".tab[data-id]");
     if (!tab) return;
     if (e.button === 1) { e.preventDefault(); return; } // pas de défilement automatique
     if (e.button !== 0 || e.target.closest(".tab-x")) return;
@@ -272,7 +279,7 @@ function tabsBind(bar) {
     if (typeof duoTabOver === "function" && duoTabOver(e)) return; // déposé à côté de l'éditeur (duo.js)
     // l'onglet passe devant / derrière ses voisins du même groupe (épinglés ou non)
     const pinned = drag.tab.classList.contains("pinned");
-    const same = [...strip.querySelectorAll(".tab")].filter((t) => t !== drag.tab && t.classList.contains("pinned") === pinned);
+    const same = [...strip.querySelectorAll(".tab[data-id]")].filter((t) => t !== drag.tab && t.classList.contains("pinned") === pinned);
     const after = same.find((t) => { const r = t.getBoundingClientRect(); return e.clientX < r.left + r.width / 2; });
     if (after) { if (drag.tab.nextElementSibling !== after) strip.insertBefore(drag.tab, after); }
     else if (same.length) { const last = same[same.length - 1]; if (last.nextElementSibling !== drag.tab) last.after(drag.tab); }
@@ -289,8 +296,9 @@ function tabsBind(bar) {
       if (typeof duoTabDrop === "function") { if (e.type === "pointerup") duoTabDrop(e, d.id); else duoTabOver(null); }
       d.tab.classList.remove("dragging");
       document.body.classList.remove("tabs-dragging");
-      const order = [...strip.querySelectorAll(".tab")].map((t) => +t.dataset.id);
+      const order = [...strip.querySelectorAll(".tab[data-id]")].map((t) => +t.dataset.id);
       tabs.list.sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id));
+      tabsRender();
       tabsSave();
     } else if (e.type === "pointerup") tabsOpen(d.id);
   };

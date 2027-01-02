@@ -1,7 +1,7 @@
 "use strict";
 /* ================== Suite de l'API des extensions ==================
    notes.side     volet à côté de l'éditeur (duo.js) : autre note, ou ce que l'extension y dessine
-   notes.viewers  lecteurs de fichiers que Notes n'ouvre pas (PDF…), depuis l'arbre et les [[liens]]
+   notes.viewers  lecteurs de fichiers d'une extension, avant celui de Notes (lecteur.js) ; `open` rend faux pour laisser la place
    notes.menus    lignes ajoutées au menu d'un onglet ou de l'arbre du projet
    notes.phone    photos, textes et notes échangés avec un téléphone (QR code, réseau local : telephone.js)
    notes.notify   notification du système
@@ -24,8 +24,7 @@ const extShared = new Map();
 function extView(path, o = {}) {
   const e = extOf(path), v = extViewers.find((x) => x.extensions.includes(e));
   if (!v) return false;
-  v.open(String(path), o);
-  return true;
+  return v.open(String(path), o) !== false;
 }
 /** Lignes de menu des extensions, au format d'`openMenu`. */
 function extMenuItems(where, ctx) {
@@ -81,19 +80,21 @@ function viewClose(v) {
   v.open = false;
   if (extViews.shown === v) viewHide(); else tabsRender();
 }
+/** Ferme l'onglet d'une vue (un fichier du lecteur a sa façon de se fermer). */
+const viewEnd = (v) => (v.close ? v.close() : viewClose(v));
 /** Retour à la note, le curseur là où il était. */
 function viewLeave() {
   viewHide();
   if (el.sheet.hidden || !active()) return;
   if (isPlainNote(active())) code.focus(); else restoreSelection();
 }
-tabsExtras.push(() => extViews.list.filter((v) => v.open).map((v) => ({ name: v.title, icon: v.icon, tip: v.tooltip, on: extViews.shown === v, open: () => viewShow(v), close: () => viewClose(v) })));
+tabsExtras.push(() => extViews.list.filter((v) => v.open).map((v) => ({ name: v.title, icon: v.icon, tip: v.tooltip, cls: v.cls, on: extViews.shown === v, open: () => viewShow(v), close: () => viewEnd(v) })));
 window.addEventListener("keydown", (e) => {
   const v = extViews.shown, ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (!v || !ctrl || e.altKey || document.querySelector(".backdrop, .tour, .np-menu")) return;
   let act = null;
-  if (e.key === "Tab") act = viewHide;
-  else if (!e.shiftKey && k === "w") act = () => viewClose(v);
+  if (e.key === "Tab") act = () => { if (tabsEnabled()) tabsCycle(e.shiftKey ? -1 : 1); else viewHide(); };
+  else if (!e.shiftKey && k === "w") act = () => viewEnd(v);
   // l'éditeur est caché derrière : ses raccourcis ne doivent pas y écrire
   else if ((!e.shiftKey && ["f", "h", "k"].includes(k)) || (e.shiftKey && e.code === "Digit9")) act = () => {};
   if (!act) return;

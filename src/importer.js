@@ -292,19 +292,19 @@ listen("import-dropped", async (e) => {
 });
 
 /* ---------- pièces jointes citées par [[rapport.pdf]] ---------- */
-// l'éditeur ne sait pas les afficher : ouvertes avec l'application de l'ordinateur
+// l'éditeur ne sait pas les afficher : ouvertes dans le lecteur de Notes (lecteur.js)
 const IMP_FILE = /\.(pdf|zip|pptx?|odt|ods|odp|epub|mp3|m4a|wav|ogg|amr|aac|flac|mp4|m4v|mov|webm|mkv|avi|3gp|heic|heif|tiff?|bmp|png|jpe?g|gif|webp)$/i;
 const impOpenWiki = openWiki;
 openWiki = async function (name) {
   const root = state.settings.project;
-  // [[cours.pdf#page=3]] : la page n'est comprise que par un lecteur d'extension
+  // [[cours.pdf#page=3]] : à la bonne page
   const [, file, anchor] = /^([^#]*)(?:#(.*))?$/s.exec(String(name).trim()) || [];
   if (file && IMP_FILE.test(file)) {
     let path = root ? await invoke("import_find_file", { root, name: file }).catch(() => null) : null;
     // son rangé à côté de la note, hors projet (audio.rs)
     if (!path && active()) path = ((await invoke("audio_info", { id: active().id, srcs: [file], root: root || null }).catch(() => null)) || [])[0]?.path;
-    if (path && typeof extView === "function" && extView(path, { page: +(/page=(\d+)/.exec(anchor || "") || [])[1] || undefined })) return;
-    if (path) { invoke("open_external", { path }).catch((e) => toast(String(e), "error")); return; }
+    const page = +(/page=(\d+)/.exec(anchor || "") || [])[1] || undefined;
+    if (path && (extOf(path) === "pdf" ? fileOpen(path, { page }) : extView(path) || fileOpen(path))) return;
   }
   return impOpenWiki(name);
 };
